@@ -8,6 +8,7 @@ import android.view.KeyEvent
 enum class ShellAction(val label: String, val globalAction: Int?) {
     NONE("Do nothing (pass through)", null),
     OPEN_BOB_OS("Open Bob OS", null),
+    TOGGLE_DOCK("Show or hide the dock", null),
     RECENTS("Recent apps (Huawei)", AccessibilityService.GLOBAL_ACTION_RECENTS),
     HOME("Home", AccessibilityService.GLOBAL_ACTION_HOME),
     BACK("Back", AccessibilityService.GLOBAL_ACTION_BACK),

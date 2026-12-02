@@ -74,6 +74,7 @@ import com.bobos.shell.lab.InputProbeView
 import com.bobos.shell.lab.WindowLauncher
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Bindings
+import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.ShellAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -207,7 +208,20 @@ private fun WindowLab() {
 
     Column {
         Header("Window Lab", "Tests whether real windows (PC mode) and side-by-side launching work on this firmware.")
+        var dockOn by remember { mutableStateOf(DockPins.isDockEnabled(context)) }
+        var pinTick by remember { mutableIntStateOf(0) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                dockOn = !dockOn
+                DockPins.setDockEnabled(context, dockOn)
+                val shell = BobShellService.instance
+                status = if (shell == null) {
+                    "Turn on 'Bob OS Shell' in Accessibility first (Pen & Keys has a button)."
+                } else {
+                    shell.syncDock()
+                    if (dockOn) "Dock is on. Pin apps below, then launch windows from the dock, not from this page." else "Dock hidden."
+                }
+            }) { Text(if (dockOn) "Hide test dock" else "Show test dock") }
             OutlinedButton(onClick = {
                 status = WindowLauncher.enableFreeformSettings(context).fold(
                     { "Freeform settings written. Reboot the tablet, then try 'Window'." },
@@ -228,6 +242,12 @@ private fun WindowLab() {
                         Text(app.label, fontWeight = FontWeight.SemiBold)
                         Text(app.packageName, fontSize = 12.sp, color = Color(0xFF8A94A3))
                     }
+                    val pinned = remember(pinTick) { DockPins.isPinned(context, app) }
+                    OutlinedButton(onClick = {
+                        DockPins.toggle(context, app)
+                        pinTick++
+                        BobShellService.instance?.syncDock()
+                    }) { Text(if (pinned) "Unpin" else "Pin to dock") }
                     OutlinedButton(onClick = {
                         status = WindowLauncher.launchNormal(context, app).fold({ "Opened ${app.label} normally" }, { "Failed: ${it.message}" })
                     }) { Text("Normal") }

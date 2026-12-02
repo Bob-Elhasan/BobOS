@@ -18,16 +18,28 @@ import com.bobos.shell.MainActivity
 class BobShellService : AccessibilityService() {
 
     private val consumed = HashSet<Int>()
+    private var dock: DockOverlay? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         running = true
+        instance = this
+        dock = DockOverlay(this)
+        if (DockPins.isDockEnabled(this)) dock?.show()
         InputLog.add("SHELL service connected")
     }
 
     override fun onDestroy() {
+        dock?.hide()
+        instance = null
         running = false
         super.onDestroy()
+    }
+
+    /** Shows, hides or refreshes the test dock to match the saved settings. */
+    fun syncDock() {
+        val d = dock ?: return
+        if (DockPins.isDockEnabled(this)) d.show() else d.hide()
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -58,6 +70,10 @@ class BobShellService : AccessibilityService() {
             ShellAction.OPEN_BOB_OS -> startActivity(
                 Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             )
+            ShellAction.TOGGLE_DOCK -> {
+                DockPins.setDockEnabled(this, !DockPins.isDockEnabled(this))
+                syncDock()
+            }
             else -> action.globalAction?.let { performGlobalAction(it) }
         }
     }
@@ -69,6 +85,10 @@ class BobShellService : AccessibilityService() {
     companion object {
         @Volatile
         var running: Boolean = false
+            private set
+
+        @Volatile
+        var instance: BobShellService? = null
             private set
     }
 }
