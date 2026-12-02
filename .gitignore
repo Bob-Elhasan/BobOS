@@ -8,3 +8,6 @@
 /captures
 /app/build
 output*.json
+/legacy/taskbar/app/build
+/legacy/taskbar/.gradle
+/legacy/taskbar/build

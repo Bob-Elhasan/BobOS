@@ -33,16 +33,25 @@ jobs:
           path: ~/.android/debug.keystore
           key: bobos-debug-keystore-v1
 
-      - name: Build APK
+      - name: Build Bob OS
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/*.apk BobOS.apk
+
+      - name: Build legacy Taskbar (PC mode testing until Bob OS PC mode lands)
+        working-directory: legacy/taskbar
         run: |
           chmod +x gradlew
           ./gradlew assembleFreeDebug --no-daemon
-          cp app/build/outputs/apk/free/debug/*.apk BobOS.apk
+          cp app/build/outputs/apk/free/debug/*.apk ../../BobOS-Taskbar-legacy.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: BobOS-apk
-          path: BobOS.apk
+          path: |
+            BobOS.apk
+            BobOS-Taskbar-legacy.apk
 
       # Publish to a fixed "latest" release so the tablet can download it
       # from https://github.com/<owner>/<repo>/releases/latest without logging in.
@@ -51,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest BobOS.apk \
+          gh release create latest BobOS.apk BobOS-Taskbar-legacy.apk \
             --title "Bob OS (build ${{ github.run_number }})" \
-            --notes "Built from ${{ github.sha }}. Download BobOS.apk and install it on the tablet." \
+            --notes "Built from ${{ github.sha }}. BobOS.apk is the Bob OS app (Device Lab, Huawei Hub, Bob Keyboard). BobOS-Taskbar-legacy.apk is the old Taskbar-based build." \
             --latest
