@@ -19,18 +19,21 @@ class BobShellService : AccessibilityService() {
 
     private val consumed = HashSet<Int>()
     private var dock: DockOverlay? = null
+    private var glassPanel: GlassTestPanel? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         running = true
         instance = this
         dock = DockOverlay(this)
+        glassPanel = GlassTestPanel(this)
         if (DockPins.isDockEnabled(this)) dock?.show()
         InputLog.add("SHELL service connected")
     }
 
     override fun onDestroy() {
         dock?.hide()
+        glassPanel?.hide()
         instance = null
         running = false
         super.onDestroy()
@@ -41,6 +44,10 @@ class BobShellService : AccessibilityService() {
         val d = dock ?: return
         if (DockPins.isDockEnabled(this)) d.show() else d.hide()
     }
+
+    fun showGlass(settings: GlassTestSettings) = glassPanel?.show(settings)
+
+    fun hideGlass() = glassPanel?.hide()
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode

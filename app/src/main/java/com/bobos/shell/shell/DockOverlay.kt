@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -15,6 +15,8 @@ import android.widget.Toast
 import com.bobos.shell.InputLog
 import com.bobos.shell.lab.AppEntry
 import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.ui.BobGlass
+import com.bobos.shell.ui.GlassDrawable
 
 /**
  * Test dock: a floating strip drawn over every app by the Bob OS Shell
@@ -42,11 +44,6 @@ class DockOverlay(private val context: Context) {
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = 18 * density
-                setColor(0xE60E1116.toInt())
-                setStroke((1 * density).toInt(), 0x334F8CFF)
-            }
             val pad = (8 * density).toInt()
             setPadding(pad, pad, pad, pad)
         }
@@ -64,6 +61,20 @@ class DockOverlay(private val context: Context) {
         params = lp
         populate(layout)
         wm.addView(layout, lp)
+        applyGlass(layout)
+    }
+
+    /** Bob Glass "clear" material, with real blur when the firmware allows it. */
+    private fun applyGlass(layout: LinearLayout) {
+        val enabled = BobGlass.crossWindowBlurEnabled(context)
+        val m = BobGlass.clear
+        val glass = GlassDrawable(density, if (enabled) m.tint else m.fallbackTint, BobGlass.Radius.XL)
+        layout.background = glass
+        if (!enabled) return
+        layout.post {
+            BobGlass.backgroundBlurDrawable(layout, (m.blurDp * density).toInt(), BobGlass.Radius.XL * density)
+                ?.let { layout.background = LayerDrawable(arrayOf(it, glass)) }
+        }
     }
 
     fun hide() {

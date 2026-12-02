@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Science
@@ -115,6 +116,7 @@ private enum class Section(val title: String, val icon: ImageVector) {
     WINDOWS("Window Lab", Icons.Filled.Apps),
     INPUT("Input Lab", Icons.Filled.TouchApp),
     BINDINGS("Pen & Keys", Icons.Filled.Gesture),
+    DESIGN("Design Lab", Icons.Filled.Palette),
     HUAWEI("Huawei Hub", Icons.Filled.Hub),
     KEYBOARD("Keyboard", Icons.Filled.Keyboard),
 }
@@ -142,6 +144,7 @@ private fun BobOsHub() {
                 Section.WINDOWS -> WindowLab()
                 Section.INPUT -> InputLab()
                 Section.BINDINGS -> BindingsScreen()
+                Section.DESIGN -> com.bobos.shell.ui.DesignLab()
                 Section.HUAWEI -> HuaweiHubScreen()
                 Section.KEYBOARD -> KeyboardScreen()
             }
