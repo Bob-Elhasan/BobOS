@@ -22,3 +22,10 @@ From the Bob OS Device Lab on the owner's tablet, 2026-12-02. These replace the 
 - Target 120/144 Hz: animations and overlays must hold frame time under ~7 ms.
 - The freeform feature flag is declared, which is the best possible sign for real PC-mode windows. Remaining step: set `enable_freeform_support` (needs WRITE_SECURE_SETTINGS) and run the Window Lab test.
 - The M-Pencil Pro registers as its own keyboard/mouse device, so its quick button, pinch and double-tap may be readable as key events. Confirm in Input Lab.
+
+## Input Lab results (2026-12-02)
+
+- **Pen tip** (`huawei,ts_pen`): pressure 0 to 1, tilt (about 0.1 to 0.7 rad), orientation, hover enter/exit. `AXIS_DISTANCE` stays 0 (no hover height). Buttons 0.
+- **Pen gestures** (`HUAWEI M-Pencil Pro Mouse`) arrive as Huawei key codes: 718 (scan 190, NumLock meta), 791 (scan 753), 793 (scan 755), 794 (scan 756). Which gesture is which is still to be confirmed.
+- **Keyboard** (`HUAWEI Magnetic Keyboard`): standard Linux scan codes for letters, digits, punctuation, Esc, Tab, Caps, Shift L/R, Alt L/R, Enter, Backspace, arrows. NumLock meta (0x200000) is always on. One Huawei key: code 745 (scan 204). No Ctrl, Meta (Logo) or function-row events were captured; either not pressed or consumed by HarmonyOS.
+- **Finger touches** report pressure above 1 (up to about 8): never use finger pressure for logic.

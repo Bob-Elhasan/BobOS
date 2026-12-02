@@ -27,13 +27,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItemDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -69,6 +74,9 @@ import com.bobos.shell.lab.AppEntry
 import com.bobos.shell.lab.DeviceReport
 import com.bobos.shell.lab.InputProbeView
 import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.shell.BobShellService
+import com.bobos.shell.shell.Bindings
+import com.bobos.shell.shell.ShellAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -107,6 +115,7 @@ private enum class Section(val title: String, val icon: ImageVector) {
     LAB("Device Lab", Icons.Filled.Science),
     WINDOWS("Window Lab", Icons.Filled.Apps),
     INPUT("Input Lab", Icons.Filled.TouchApp),
+    BINDINGS("Pen & Keys", Icons.Filled.Gesture),
     HUAWEI("Huawei Hub", Icons.Filled.Hub),
     KEYBOARD("Keyboard", Icons.Filled.Keyboard),
 }
@@ -133,6 +142,7 @@ private fun BobOsHub() {
                 Section.LAB -> DeviceLab()
                 Section.WINDOWS -> WindowLab()
                 Section.INPUT -> InputLab()
+                Section.BINDINGS -> BindingsScreen()
                 Section.HUAWEI -> HuaweiHubScreen()
                 Section.KEYBOARD -> KeyboardScreen()
             }
@@ -378,4 +388,65 @@ private fun KeyboardScreen() {
 @Composable
 private fun FilterChipCompat(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
+}
+
+// ------------------------------------------------------------------ Pen & Keys
+
+@Composable
+private fun BindingsScreen() {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Header(
+                "Pen & Keys",
+                "Give M-Pencil Pro gestures and Huawei keys an action in every app. Uses the Bob OS Shell accessibility service.",
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (BobShellService.running) "Shell service: running" else "Shell service: off. Turn on 'Bob OS Shell' in Accessibility.",
+                    color = if (BobShellService.running) Accent else Color(0xFFFFB454),
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                OutlinedButton(onClick = {
+                    HuaweiHub.open(context, HuaweiHub.shortcuts(context).first { it.title == "Accessibility" })
+                }) { Text("Open Accessibility") }
+                OutlinedButton(onClick = { tick++ }) { Text("Refresh") }
+            }
+        }
+        item {
+            Text(
+                "Tip: with the service on, Input Lab shows GLOBAL lines for keys pressed in any app. " +
+                    "Do each pen gesture once (double-tap, pinch, rotate, quick button) and note which code appears.",
+                color = Color(0xFF8A94A3),
+            )
+        }
+        items(Bindings.measured, key = { it.code }) { known ->
+            var action by remember(tick) { mutableStateOf(Bindings.get(context, known.code)) }
+            var open by remember { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF161A20), RoundedCornerShape(10.dp)).padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(known.label, fontWeight = FontWeight.SemiBold)
+                    Text(known.source, fontSize = 12.sp, color = Color(0xFF8A94A3))
+                }
+                Box {
+                    OutlinedButton(onClick = { open = true }) { Text(action.label) }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        ShellAction.entries.forEach { a ->
+                            DropdownMenuItem(text = { Text(a.label) }, onClick = {
+                                Bindings.set(context, known.code, a)
+                                action = a
+                                open = false
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

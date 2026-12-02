@@ -43,7 +43,7 @@ class InputProbeView(context: Context, private val onLog: (String) -> Unit) : Vi
     }
 
     private fun keyLine(prefix: String, e: KeyEvent): String =
-        "$prefix ${KeyEvent.keyCodeToString(e.keyCode)} (code=${e.keyCode}, scan=${e.scanCode}, meta=0x${Integer.toHexString(e.metaState)}, " +
+        "$prefix ${com.bobos.shell.shell.Bindings.describe(e.keyCode)} (code=${e.keyCode}, scan=${e.scanCode}, meta=0x${Integer.toHexString(e.metaState)}, " +
             "repeat=${e.repeatCount}, char='${e.getUnicodeChar(e.metaState).takeIf { it > 0 }?.toChar() ?: ""}', device=${e.device?.name})"
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
