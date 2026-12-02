@@ -70,7 +70,7 @@ object BobGlass {
  */
 class GlassDrawable(
     private val density: Float,
-    var tint: Int,
+    var glassTint: Int,
     var cornerDp: Float,
 ) : Drawable() {
 
@@ -87,7 +87,7 @@ class GlassDrawable(
         val r = cornerDp * density
         rect.set(b.left + 0.5f * density, b.top + 0.5f * density, b.right - 0.5f * density, b.bottom - 0.5f * density)
 
-        fill.color = tint
+        fill.color = glassTint
         canvas.drawRoundRect(rect, r, r, fill)
 
         sheen.shader = LinearGradient(
