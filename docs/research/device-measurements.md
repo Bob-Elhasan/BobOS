@@ -29,3 +29,9 @@ From the Bob OS Device Lab on the owner's tablet, 2026-12-02. These replace the 
 - **Pen gestures** (`HUAWEI M-Pencil Pro Mouse`) arrive as Huawei key codes: 718 (scan 190, NumLock meta), 791 (scan 753), 793 (scan 755), 794 (scan 756). Which gesture is which is still to be confirmed.
 - **Keyboard** (`HUAWEI Magnetic Keyboard`): standard Linux scan codes for letters, digits, punctuation, Esc, Tab, Caps, Shift L/R, Alt L/R, Enter, Backspace, arrows. NumLock meta (0x200000) is always on. One Huawei key: code 745 (scan 204). No Ctrl, Meta (Logo) or function-row events were captured; either not pressed or consumed by HarmonyOS.
 - **Finger touches** report pressure above 1 (up to about 8): never use finger pressure for logic.
+
+## Freeform windows: WORKING (2026-12-03)
+
+- `pm grant ... WRITE_SECURE_SETTINGS` returns exit 0 from the shell user (uid 2000) but HarmonyOS silently leaves `granted=false`. Do not rely on ADB permission grants; run privileged commands as the shell user (Shizuku) instead.
+- `settings put global enable_freeform_support 1` from the shell works. After a reboot, Window Lab's freeform launch (`setLaunchWindowingMode(5)` through HiddenApiBypass plus `setLaunchBounds`) opened Gmail as a **real AOSP freeform window** at the requested bounds (center, 2/3 width, 3/4 height) with a caption bar (maximize, close).
+- PC mode can therefore use real windows. Still to confirm: drag to move, edge resize, multiple windows at once, and whether the setting survives later reboots.
