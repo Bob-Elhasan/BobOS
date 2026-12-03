@@ -112,6 +112,8 @@ adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug focus
 shot 06-keyboard 6
+adb shell input tap 382 1775
+shot 12-emoji 4
 
 adb shell am start -n $PKG/.MainActivity
 shot 07-bob-os-app 6

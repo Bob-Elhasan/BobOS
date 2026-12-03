@@ -11,7 +11,7 @@ package com.bobos.shell.keyboard
 
 enum class Special {
     SHIFT, CAPS, BACKSPACE, ENTER, TAB, ESC, CTRL, ALT, LANG, SPACE,
-    LEFT, RIGHT, UP, DOWN, HIDE,
+    LEFT, RIGHT, UP, DOWN, HIDE, EMOJI,
 }
 
 sealed class Key(open val width: Float) {
@@ -41,6 +41,26 @@ object PcLayout {
             Key.Action(Special.LEFT),
             Key.Action(Special.DOWN),
             Key.Action(Special.RIGHT),
+        ),
+    )
+}
+
+/** iPad full-size layout: the default. */
+object IpadLayout {
+    private fun chars(s: String) = s.map { Key.Glyph(it) }
+
+    val rows: List<List<Key>> = listOf(
+        chars("`1234567890-=") + Key.Action(Special.BACKSPACE, 1.6f),
+        listOf(Key.Action(Special.TAB, 1.5f)) + chars("qwertyuiop[]") + Key.Glyph('\\', 1.1f),
+        listOf(Key.Action(Special.CAPS, 1.8f)) + chars("asdfghjkl;'") + Key.Action(Special.ENTER, 1.8f),
+        listOf(Key.Action(Special.SHIFT, 2.3f)) + chars("zxcvbnm,./") + Key.Action(Special.SHIFT, 2.3f),
+        listOf(
+            Key.Action(Special.LANG, 1.3f),
+            Key.Action(Special.EMOJI, 1.3f),
+            Key.Action(Special.SPACE, 8.7f),
+            Key.Action(Special.LEFT),
+            Key.Action(Special.RIGHT),
+            Key.Action(Special.HIDE, 1.3f),
         ),
     )
 }

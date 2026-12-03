@@ -75,4 +75,10 @@ object ShellPrefs {
 
     fun setBobPanels(context: Context, v: Boolean) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_panels", v).apply()
+
+    /** Bob OS bottom-edge gestures (dock, home, switcher, previous app). */
+    fun bobGestures(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("bob_gestures", true)
+
+    fun setBobGestures(context: Context, v: Boolean) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_gestures", v).apply()
 }

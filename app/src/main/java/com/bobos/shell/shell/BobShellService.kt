@@ -48,6 +48,7 @@ class BobShellService : AccessibilityService() {
     private var switcher: AppSwitcher? = null
     private var panels: Panels? = null
     private var edges: EdgePulls? = null
+    private var gestures: BottomGestures? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val controlReceiver = object : BroadcastReceiver() {
@@ -69,6 +70,17 @@ class BobShellService : AccessibilityService() {
         switcher = AppSwitcher(this)
         panels = Panels(this)
         edges = EdgePulls(this) { kind -> togglePanel(kind) }
+        gestures = BottomGestures(
+            this,
+            onDock = { if (DockPins.isDockEnabled(this)) dock?.revealFromGesture() },
+            onHome = {
+                panels?.hide()
+                switcher?.hide()
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            },
+            onSwitcher = { if (switcher?.isShowing != true) toggleSwitcher() },
+            onPreviousApp = { openPreviousApp() },
+        )
         glassPanel = GlassTestPanel(this)
         paused = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_PAUSED, false)
         registerReceiver(controlReceiver, IntentFilter().apply {
@@ -90,6 +102,7 @@ class BobShellService : AccessibilityService() {
         switcher?.hide()
         panels?.hide()
         edges?.hide()
+        gestures?.hide()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -115,6 +128,7 @@ class BobShellService : AccessibilityService() {
             switcher?.hide()
             panels?.hide()
             edges?.hide()
+            gestures?.hide()
         } else {
             syncDock()
             syncEdges()
@@ -142,7 +156,7 @@ class BobShellService : AccessibilityService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_bobos)
+            .setSmallIcon(R.drawable.ic_stat_bobos)
             .setContentTitle(if (paused) "Bob OS shell paused" else "Bob OS shell running")
             .setContentText(if (paused) "Dock, overlays and shortcuts are off." else "Tap Pause if anything misbehaves.")
             .setOngoing(true)
@@ -169,6 +183,13 @@ class BobShellService : AccessibilityService() {
     /** Top-corner pull zones on or off, per settings. */
     fun syncEdges() {
         if (!paused && ShellPrefs.bobPanels(this)) edges?.show() else edges?.hide()
+        if (!paused && ShellPrefs.bobGestures(this)) gestures?.refresh().also { gestures?.show() } else gestures?.hide()
+    }
+
+    /** Swipe along the bottom edge: back to the app used before this one. */
+    private fun openPreviousApp() {
+        val prev = RecentApps.forDock(this, setOfNotNull(foregroundPkg), limit = 1).firstOrNull() ?: return
+        com.bobos.shell.lab.WindowLauncher.launchNormal(this, prev)
     }
 
     fun togglePanel(kind: PanelKind) {

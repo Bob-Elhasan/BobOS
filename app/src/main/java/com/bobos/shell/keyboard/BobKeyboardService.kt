@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.bobos.shell.ui.BobGlass
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 /**
@@ -34,6 +35,30 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private var state = KeyboardState()
     private var keyboardView: KeyboardView? = null
+    private var emojiView: androidx.compose.ui.platform.ComposeView? = null
+
+    /** iOS-style emoji keyboard in place of the keys, same height. */
+    private fun showEmoji(show: Boolean) {
+        val kv = keyboardView ?: return
+        val ev = emojiView ?: return
+        if (show) {
+            val h = (kv.height / density).dp
+            ev.setContent {
+                EmojiPanel(
+                    height = h,
+                    context = this,
+                    onEmoji = { currentInputConnection?.commitText(it, 1) },
+                    onDelete = { sendChord(KeyEvent.KEYCODE_DEL, 0) },
+                    onAbc = { showEmoji(false) },
+                )
+            }
+            ev.visibility = View.VISIBLE
+            kv.visibility = View.INVISIBLE
+        } else {
+            ev.visibility = View.GONE
+            kv.visibility = View.VISIBLE
+        }
+    }
     private var lastShiftTap = 0L
     private var lastSpaceAt = 0L
     private var autoShifted = false
@@ -96,12 +121,20 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             setBackgroundColor(if (blurOn) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt())
         }
         root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (46 * density).toInt()))
+        val container = android.widget.FrameLayout(this)
         keyboardView = KeyboardView(this).also {
             it.listener = this
             it.state = state
             it.translucent = blurOn
-            root.addView(it)
+            it.rows = if (prefs.getString("layout", "ipad") == "pc") PcLayout.rows else IpadLayout.rows
+            container.addView(it)
         }
+        emojiView = androidx.compose.ui.platform.ComposeView(this).also {
+            imeHost.attach(it)
+            it.visibility = View.GONE
+            container.addView(it)
+        }
+        root.addView(container)
         return root
     }
 
@@ -268,6 +301,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             Special.UP -> sendChord(KeyEvent.KEYCODE_DPAD_UP, nav)
             Special.DOWN -> sendChord(KeyEvent.KEYCODE_DPAD_DOWN, nav)
             Special.HIDE -> requestHideSelf(0)
+            Special.EMOJI -> showEmoji(true)
         }
         render()
     }
@@ -406,6 +440,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         )
         autoShifted = false
         lastSpaceAt = 0L
+        showEmoji(false)
         updateAutoShift()
         render()
     }

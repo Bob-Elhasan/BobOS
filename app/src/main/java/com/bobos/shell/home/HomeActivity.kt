@@ -252,6 +252,14 @@ private fun Home(state: HomeState) {
                 // Hold on empty space: customize, like iOS and Nova.
                 detectTapGestures(onLongPress = { state.customize = true })
             }
+            .pointerInput(Unit) {
+                // Swipe up on empty space: All apps.
+                var dragged = 0f
+                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = { if (dragged < -120f) state.allApps = true },
+                ) { _, amount -> dragged += amount }
+            }
             .onPreviewKeyEvent { e ->
                 // Type anywhere on home to search, like Spotlight.
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

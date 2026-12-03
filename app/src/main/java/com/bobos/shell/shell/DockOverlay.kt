@@ -77,7 +77,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -116,7 +116,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         onHome = isHome
         if (root == null) return
         refresh()
-        if (isHome && DockPins.hideMode(context) != DockHideMode.ALWAYS_HIDE) revealDock()
+        if (isHome && DockPins.hideMode(context) != DockHideMode.ALWAYS_HIDE) revealDock(keep = true)
+        else if (shouldAutoHide()) scheduleAutoHide(250)
     }
 
     /** After rotation: back to bottom center, above the gesture bar. */
@@ -140,6 +141,13 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         } else if (!shouldAutoHide()) {
             revealDock()
         }
+    }
+
+    /** Short swipe up from the bottom edge. Stays until you tap elsewhere or open something. */
+    fun revealFromGesture() {
+        if (root == null) show()
+        revealDock(keep = false)
+        scheduleAutoHide(5000)
     }
 
     /** For the "Show or hide the dock" pen or key action while the dock is enabled. */
@@ -267,9 +275,43 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             false
         }
         cell.setOnClickListener { open(app, alternate = false) }
-        cell.setOnLongClickListener {
-            open(app, alternate = true)
+        // Hold and drag to reorder; drop a recent app among the pinned ones to pin it.
+        cell.setOnLongClickListener { v ->
+            handler.removeCallbacks(hideRunnable)
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            v.startDragAndDrop(
+                android.content.ClipData.newPlainText("bobos-dock", app.packageName),
+                View.DragShadowBuilder(image),
+                app,
+                0,
+            )
+            image.alpha = 0.35f
             true
+        }
+        cell.setOnDragListener { _, e ->
+            when (e.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                    image.animate().scaleX(1.15f).scaleY(1.15f).setDuration(120).start()
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                    image.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    true
+                }
+                android.view.DragEvent.ACTION_DROP -> {
+                    val dragged = e.localState as? AppEntry
+                    if (dragged != null && dragged.packageName != app.packageName) DockPins.moveBefore(context, dragged, app)
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    image.alpha = 1f
+                    image.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    if (e.result) handler.post { refresh() }
+                    true
+                }
+                else -> true
+            }
         }
         // Right mouse button and pen side button.
         cell.setOnContextClickListener {
@@ -357,6 +399,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     /** Thin reveal strip just above the gesture bar; only exists when auto-hide is on. */
     @SuppressLint("ClickableViewAccessibility")
     private fun addStrip() {
+        // Replaced by Bob OS bottom gestures: a short swipe up reveals the dock.
+        if (true) return
         if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW || strip != null) return
         val v = View(context)
         val lp = WindowManager.LayoutParams(
@@ -383,7 +427,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     }
 
     private fun updateStrip() {
-        if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW) {
+        if (true) {
             strip?.let { runCatching { wm.removeView(it) } }
             strip = null
             return
@@ -401,6 +445,11 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     /** Any interaction with the dock keeps it up. */
     private inner class DockLayout(context: Context) : LinearLayout(context) {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            // Tap anywhere else while the dock floats over an app: it gets out of the way.
+            if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                if (shouldAutoHide()) hideDock()
+                return false
+            }
             handler.removeCallbacks(hideRunnable)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) scheduleAutoHide(2800)
             return super.dispatchTouchEvent(ev)
@@ -447,6 +496,16 @@ object DockPins {
         if (current.removeAll { it.packageName == app.packageName }.not()) current += app
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString(KEY, current.joinToString("\n") { "${it.label}|${it.packageName}|${it.activity}" })
+            .apply()
+    }
+
+    /** Moves [app] to just before [target]; pins it if it wasn't pinned. */
+    fun moveBefore(context: Context, app: AppEntry, target: AppEntry) {
+        val list = load(context).filter { it.packageName != app.packageName }.toMutableList()
+        val i = list.indexOfFirst { it.packageName == target.packageName }
+        if (i < 0) list += app else list.add(i, app)
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString(KEY, list.joinToString("\n") { "${it.label}|${it.packageName}|${it.activity}" })
             .apply()
     }
 

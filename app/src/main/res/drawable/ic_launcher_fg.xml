@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft shadow under the letter. -->
+    <path
+        android:fillColor="#40000000"
+        android:fillType="evenOdd"
+        android:pathData="M36,32a6,6 0,0 1,12 0v16.5a19,19 0,1 1,-12 17.5z M55,57a9,9 0,1 0,0.01 0z"
+        android:translateY="2" />
+    <!-- The "b": a rounded stem joined to a ring. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M36,30a6,6 0,0 1,12 0v16.5a19,19 0,1 1,-12 17.5z M55,55a9,9 0,1 0,0.01 0z" />
+</vector>

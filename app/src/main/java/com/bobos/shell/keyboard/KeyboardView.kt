@@ -57,7 +57,14 @@ class KeyboardView(context: Context) : View(context) {
             invalidate()
         }
 
-    private val rows = PcLayout.rows
+    /** Key rows; the service picks iPad (default) or PC. */
+    var rows: List<List<Key>> = IpadLayout.rows
+        set(value) {
+            field = value
+            requestLayout()
+            onSizeChanged(width, height, width, height)
+            invalidate()
+        }
     private val density = resources.displayMetrics.density
     private val rowHeightPx = 56f * density
     private val gapPx = 7f * density
@@ -208,6 +215,7 @@ class KeyboardView(context: Context) : View(context) {
                     Special.UP -> "▲" to false
                     Special.DOWN -> "▼" to false
                     Special.HIDE -> "⌨" to true
+                    Special.EMOJI -> "☺" to true
                 }
                 val p = if (icon) iconText else functionText
                 val base = p.textSize
