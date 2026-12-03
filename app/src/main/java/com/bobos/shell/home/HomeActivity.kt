@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -255,7 +256,7 @@ private fun Home(state: HomeState) {
             .pointerInput(Unit) {
                 // Swipe up on empty space: All apps.
                 var dragged = 0f
-                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                detectVerticalDragGestures(
                     onDragStart = { dragged = 0f },
                     onDragEnd = { if (dragged < -120f) state.allApps = true },
                 ) { _, amount -> dragged += amount }
