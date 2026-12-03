@@ -38,7 +38,7 @@ import com.bobos.shell.ui.GlassDrawable
  * Tap: open (full screen or window, per setting). Long-press, right-click or
  * pen button: open the other way.
  */
-class DockOverlay(private val context: Context) {
+class DockOverlay(private val context: Context, private val onSwitcher: () -> Unit) {
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
@@ -153,7 +153,35 @@ class DockOverlay(private val context: Context) {
         }
     }
 
+    /** Home and app switcher buttons at the start of the dock. */
+    private fun systemButton(label: String, description: String, action: () -> Unit): View = TextView(context).apply {
+        text = label
+        textSize = 22f
+        gravity = Gravity.CENTER
+        setTextColor(0xF2FFFFFF.toInt())
+        contentDescription = description
+        tooltipText = description
+        val size = (44 * density).toInt()
+        layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (6 * density).toInt() }
+        setOnClickListener {
+            action()
+            scheduleAutoHide()
+        }
+    }
+
     private fun populate(layout: LinearLayout) {
+        layout.addView(systemButton("⌂", "Home") {
+            (context as? android.accessibilityservice.AccessibilityService)
+                ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        })
+        layout.addView(systemButton("▦", "App switcher") { onSwitcher() })
+        layout.addView(View(context).apply {
+            background = GradientDrawable().apply { setColor(0x40FFFFFF) }
+            layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
+                marginStart = (2 * density).toInt()
+                marginEnd = (10 * density).toInt()
+            }
+        })
         val pinned = DockPins.load(context)
         val recents = RecentApps.forDock(context, pinned.map { it.packageName }.toSet())
         if (pinned.isEmpty() && recents.isEmpty()) {

@@ -35,6 +35,8 @@ class BobShellService : AccessibilityService() {
     private var foregroundPkg: String? = null
     private var dock: DockOverlay? = null
     private var glassPanel: GlassTestPanel? = null
+    private var switcher: AppSwitcher? = null
+    private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -49,7 +51,8 @@ class BobShellService : AccessibilityService() {
         super.onServiceConnected()
         running = true
         instance = this
-        dock = DockOverlay(this)
+        dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
+        switcher = AppSwitcher(this)
         glassPanel = GlassTestPanel(this)
         paused = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_PAUSED, false)
         registerReceiver(controlReceiver, IntentFilter().apply {
@@ -65,6 +68,7 @@ class BobShellService : AccessibilityService() {
         runCatching { unregisterReceiver(controlReceiver) }
         dock?.hide()
         glassPanel?.hide()
+        switcher?.hide()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -86,6 +90,7 @@ class BobShellService : AccessibilityService() {
         if (value) {
             dock?.hide()
             glassPanel?.hide()
+            switcher?.hide()
         } else {
             syncDock()
         }
@@ -136,6 +141,22 @@ class BobShellService : AccessibilityService() {
 
     fun hideGlass() = glassPanel?.hide()
 
+    /** Opens the switcher with a fresh preview of the app in front, or closes it. */
+    fun toggleSwitcher() {
+        val sw = switcher ?: return
+        if (paused) return
+        if (sw.isShowing) {
+            sw.hide()
+            return
+        }
+        val pkg = foregroundPkg
+        if (pkg != null && pkg != HOME_PACKAGE && pkg != packageName) {
+            Thumbnails.capture(this, pkg) { sw.show() }
+        } else {
+            sw.show()
+        }
+    }
+
     // ------------------------------------------------------------------ keys
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -185,6 +206,7 @@ class BobShellService : AccessibilityService() {
                     dock?.toggleVisible()
                 }
             }
+            ShellAction.APP_SWITCHER -> toggleSwitcher()
             ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> performGlobalAction(
                 if (undo) GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else action.globalAction!!,
             )
@@ -232,6 +254,13 @@ class BobShellService : AccessibilityService() {
         if (!isApp || pkg == foregroundPkg) return
         foregroundPkg = pkg
         RecentApps.record(this, pkg)
+        // Preview for the switcher, once the app has drawn.
+        if (!isHome && pkg != packageName && !paused) {
+            captureHandler.removeCallbacksAndMessages(null)
+            captureHandler.postDelayed({
+                if (foregroundPkg == pkg && switcher?.isShowing != true) Thumbnails.capture(this, pkg)
+            }, 1200)
+        }
         if (!paused) dock?.onForeground(pkg, isHome)
     }
 

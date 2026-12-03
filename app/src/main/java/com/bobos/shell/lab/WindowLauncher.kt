@@ -8,6 +8,22 @@ import android.graphics.Rect
 import android.provider.Settings
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
+/** Window positions for snap layouts and workspaces. */
+enum class Snap(val label: String) {
+    FULL("Full screen"),
+    CENTER("Center window"),
+    LEFT("Left half"),
+    RIGHT("Right half"),
+    LEFT_TWO_THIRDS("Left two-thirds"),
+    RIGHT_THIRD("Right third"),
+    LEFT_THIRD("Left third"),
+    RIGHT_TWO_THIRDS("Right two-thirds"),
+    TOP_LEFT("Top left"),
+    TOP_RIGHT("Top right"),
+    BOTTOM_LEFT("Bottom left"),
+    BOTTOM_RIGHT("Bottom right"),
+}
+
 /** One launchable app. */
 data class AppEntry(val label: String, val packageName: String, val activity: String)
 
@@ -57,6 +73,47 @@ object WindowLauncher {
         )
         if (modeSet.isSuccess) "Launch sent with windowing mode 5" else "Launch sent, but windowing mode call failed: ${modeSet.exceptionOrNull()?.message}"
     }
+
+    /** Screen area for a snap position, inside the status bar and gesture bar, with 8 dp gaps. */
+    fun boundsFor(context: Context, snap: Snap): Rect {
+        val wm = context.getSystemService(android.view.WindowManager::class.java)
+        val metrics = wm.currentWindowMetrics
+        val b = metrics.bounds
+        val insets = metrics.windowInsets.getInsets(
+            android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.systemGestures() or
+                android.view.WindowInsets.Type.navigationBars(),
+        )
+        val gap = (8 * context.resources.displayMetrics.density).toInt()
+        val l = b.left + gap
+        val t = b.top + insets.top + gap
+        val r = b.right - gap
+        val bt = b.bottom - insets.bottom - gap
+        val w = r - l
+        val h = bt - t
+        val midX = l + w / 2
+        val midY = t + h / 2
+        val third = w / 3
+        val half = gap / 2
+        return when (snap) {
+            Snap.FULL -> Rect(l, t, r, bt)
+            Snap.CENTER -> Rect(l + w / 8, t + h / 10, r - w / 8, bt - h / 10)
+            Snap.LEFT -> Rect(l, t, midX - half, bt)
+            Snap.RIGHT -> Rect(midX + half, t, r, bt)
+            Snap.LEFT_TWO_THIRDS -> Rect(l, t, l + 2 * third - half, bt)
+            Snap.RIGHT_THIRD -> Rect(l + 2 * third + half, t, r, bt)
+            Snap.LEFT_THIRD -> Rect(l, t, l + third - half, bt)
+            Snap.RIGHT_TWO_THIRDS -> Rect(l + third + half, t, r, bt)
+            Snap.TOP_LEFT -> Rect(l, t, midX - half, midY - half)
+            Snap.TOP_RIGHT -> Rect(midX + half, t, r, midY - half)
+            Snap.BOTTOM_LEFT -> Rect(l, midY + half, midX - half, bt)
+            Snap.BOTTOM_RIGHT -> Rect(midX + half, midY + half, r, bt)
+        }
+    }
+
+    /** Opens an app at a snap position. FULL opens it normally. */
+    fun launchSnapped(context: Context, app: AppEntry, snap: Snap): Result<String> =
+        if (snap == Snap.FULL) launchNormal(context, app).map { "full screen" }
+        else launchFreeform(context, app, boundsFor(context, snap))
 
     /** Needs `adb shell pm grant com.bobos.shell android.permission.WRITE_SECURE_SETTINGS`. */
     fun enableFreeformSettings(context: Context): Result<Unit> = runCatching {
