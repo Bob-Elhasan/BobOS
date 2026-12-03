@@ -49,6 +49,8 @@ class BobShellService : AccessibilityService() {
     private var panels: Panels? = null
     private var edges: EdgePulls? = null
     private var gestures: BottomGestures? = null
+    private var flyout: SnapFlyout? = null
+    private var snap: SnapController? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val controlReceiver = object : BroadcastReceiver() {
@@ -57,6 +59,7 @@ class BobShellService : AccessibilityService() {
                 ACTION_PAUSE -> setPaused(true)
                 ACTION_RESUME -> setPaused(false)
                 ACTION_SWITCHER -> toggleSwitcher()
+                ACTION_FLYOUT -> flyout?.show(TaskWindow(0, 0, "com.android.settings", android.graphics.Rect(), true, true))
                 ACTION_PANEL -> togglePanel(if (intent.getStringExtra("kind") == "controls") PanelKind.CONTROLS else PanelKind.NOTIFICATIONS)
             }
         }
@@ -69,6 +72,7 @@ class BobShellService : AccessibilityService() {
         dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
         panels = Panels(this)
+        flyout = SnapFlyout(this).also { snap = SnapController(this, it) }
         edges = EdgePulls(this) { kind -> togglePanel(kind) }
         gestures = BottomGestures(
             this,
@@ -88,6 +92,7 @@ class BobShellService : AccessibilityService() {
             addAction(ACTION_RESUME)
             addAction(ACTION_SWITCHER)
             addAction(ACTION_PANEL)
+            if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) addAction(ACTION_FLYOUT)
         })
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
         syncEdges()
@@ -103,6 +108,7 @@ class BobShellService : AccessibilityService() {
         panels?.hide()
         edges?.hide()
         gestures?.hide()
+        snap?.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -186,6 +192,15 @@ class BobShellService : AccessibilityService() {
         if (!paused && ShellPrefs.bobGestures(this)) gestures?.refresh().also { gestures?.show() } else gestures?.hide()
     }
 
+    /** Snap layouts for the front-most window (needs Shizuku). */
+    fun showWindowMenu() {
+        if (!Privileged.ready) {
+            android.widget.Toast.makeText(this, "Snap layouts need Shizuku. Set it up in Bob OS settings.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        Windows.list { tasks -> tasks.firstOrNull { it.visible && it.freeform }?.let { flyout?.show(it) } }
+    }
+
     /** Swipe along the bottom edge: back to the app used before this one. */
     private fun openPreviousApp() {
         val prev = RecentApps.forDock(this, setOfNotNull(foregroundPkg), limit = 1).firstOrNull() ?: return
@@ -264,6 +279,7 @@ class BobShellService : AccessibilityService() {
                 }
             }
             ShellAction.APP_SWITCHER -> toggleSwitcher()
+            ShellAction.WINDOW_MENU -> showWindowMenu()
             ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> if (ShellPrefs.bobPanels(this)) {
                 togglePanel(if (action == ShellAction.NOTIFICATIONS) PanelKind.NOTIFICATIONS else PanelKind.CONTROLS)
             } else performGlobalAction(
@@ -311,6 +327,7 @@ class BobShellService : AccessibilityService() {
                 imeVisible = ime
                 dock?.setImeVisible(ime)
             }
+            if (!paused) runCatching { snap?.onWindowsChanged(windows) }
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -349,6 +366,7 @@ class BobShellService : AccessibilityService() {
         const val ACTION_RESUME = "com.bobos.shell.RESUME"
         const val ACTION_SWITCHER = "com.bobos.shell.SWITCHER"
         const val ACTION_PANEL = "com.bobos.shell.PANEL"
+        const val ACTION_FLYOUT = "com.bobos.shell.FLYOUT"
 
         @Volatile
         var running: Boolean = false

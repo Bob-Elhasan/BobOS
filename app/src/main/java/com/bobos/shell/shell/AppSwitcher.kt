@@ -91,9 +91,26 @@ class AppSwitcher(private val service: BobShellService) {
 
     fun toggle() = if (isShowing) hide() else show()
 
+    /** Real open windows by package, when Shizuku is on. */
+    private var tasks: Map<String, TaskWindow> = emptyMap()
+
     fun show() {
         if (view != null) return
-        val apps = RecentApps.forDock(service, emptySet(), limit = 16)
+        if (Privileged.ready) {
+            Windows.list { list ->
+                val open = list.filter { RecentApps.isLaunchable(service, it.packageName) }.distinctBy { it.packageName }
+                tasks = open.associateBy { it.packageName }
+                val apps = open.mapNotNull { com.bobos.shell.home.AppCatalog.find(service, it.packageName) }
+                showWith(apps.ifEmpty { RecentApps.forDock(service, emptySet(), limit = 16) })
+            }
+        } else {
+            tasks = emptyMap()
+            showWith(RecentApps.forDock(service, emptySet(), limit = 16))
+        }
+    }
+
+    private fun showWith(apps: List<AppEntry>) {
+        if (view != null) return
         val h = ComposeOverlayHost()
         val v = ComposeView(service)
         h.attach(v)
@@ -127,6 +144,7 @@ class AppSwitcher(private val service: BobShellService) {
     }
 
     private fun close(app: AppEntry) {
+        tasks[app.packageName]?.let { Windows.close(it) }
         RecentApps.forget(service, app.packageName)
         Thumbnails.forget(app.packageName)
         runCatching { service.getSystemService(ActivityManager::class.java).killBackgroundProcesses(app.packageName) }

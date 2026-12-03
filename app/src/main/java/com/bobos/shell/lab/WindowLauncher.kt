@@ -110,6 +110,22 @@ object WindowLauncher {
         }
     }
 
+    /** Where a snap position sits on screen, as fractions (left, top, right, bottom). */
+    fun fraction(snap: Snap): FloatArray = when (snap) {
+        Snap.FULL -> floatArrayOf(0f, 0f, 1f, 1f)
+        Snap.CENTER -> floatArrayOf(0.125f, 0.1f, 0.875f, 0.9f)
+        Snap.LEFT -> floatArrayOf(0f, 0f, 0.5f, 1f)
+        Snap.RIGHT -> floatArrayOf(0.5f, 0f, 1f, 1f)
+        Snap.LEFT_TWO_THIRDS -> floatArrayOf(0f, 0f, 0.667f, 1f)
+        Snap.RIGHT_THIRD -> floatArrayOf(0.667f, 0f, 1f, 1f)
+        Snap.LEFT_THIRD -> floatArrayOf(0f, 0f, 0.333f, 1f)
+        Snap.RIGHT_TWO_THIRDS -> floatArrayOf(0.333f, 0f, 1f, 1f)
+        Snap.TOP_LEFT -> floatArrayOf(0f, 0f, 0.5f, 0.5f)
+        Snap.TOP_RIGHT -> floatArrayOf(0.5f, 0f, 1f, 0.5f)
+        Snap.BOTTOM_LEFT -> floatArrayOf(0f, 0.5f, 0.5f, 1f)
+        Snap.BOTTOM_RIGHT -> floatArrayOf(0.5f, 0.5f, 1f, 1f)
+    }
+
     /** Opens an app at a snap position. FULL opens it normally. */
     fun launchSnapped(context: Context, app: AppEntry, snap: Snap): Result<String> =
         if (snap == Snap.FULL) launchNormal(context, app).map { "full screen" }

@@ -143,6 +143,39 @@ fun CustomizeSheet(onClose: () -> Unit) {
                     }
                 }
 
+                Group("Power features") {
+                    val st = remember { com.bobos.shell.shell.Privileged.state(context.packageManager) }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Shizuku", color = Label, fontSize = 16.sp)
+                            Text(st.label, color = Secondary, fontSize = 13.sp)
+                        }
+                        val action = when (st) {
+                            com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> "Get Shizuku"
+                            com.bobos.shell.shell.Privileged.State.NOT_RUNNING -> "Open Shizuku"
+                            com.bobos.shell.shell.Privileged.State.NO_PERMISSION -> "Allow"
+                            com.bobos.shell.shell.Privileged.State.READY -> null
+                        }
+                        if (action != null) {
+                            Text(
+                                action, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable {
+                                    when (st) {
+                                        com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                        com.bobos.shell.shell.Privileged.State.NOT_RUNNING ->
+                                            context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                                ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        else -> com.bobos.shell.shell.Privileged.requestPermission()
+                                    }
+                                }.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
                 ActionRow("All Bob OS settings") {
                     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }

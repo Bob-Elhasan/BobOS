@@ -129,6 +129,11 @@ adb shell dumpsys accessibility | grep -iE "enabled|bobos" | head -20 > "$OUT/ac
 adb shell settings get secure default_input_method > "$OUT/ime.txt"
 ls -la "$OUT"
 
+adb shell input keyevent KEYCODE_HOME
+adb shell am broadcast -a com.bobos.shell.FLYOUT -p $PKG >/dev/null
+shot 14-snap-layouts 4
+adb shell input keyevent KEYCODE_HOME
+
 # ---- Recon: window-management commands available to the shell user (Shizuku runs as this user).
 R="$OUT/recon.txt"
 {

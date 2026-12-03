@@ -83,6 +83,15 @@
                 android:resource="@xml/shell_service" />
         </service>
 
+        <!-- Shizuku: runs window commands as the ADB shell user (no root). -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- Lists Bob OS under "Notification access". -->
         <service
             android:name=".shell.BobNotificationService"
