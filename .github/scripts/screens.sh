@@ -128,3 +128,23 @@ adb logcat -d | grep -iE "bobos|AndroidRuntime" | tail -300 > "$OUT/bobos-log.tx
 adb shell dumpsys accessibility | grep -iE "enabled|bobos" | head -20 > "$OUT/accessibility.txt"
 adb shell settings get secure default_input_method > "$OUT/ime.txt"
 ls -la "$OUT"
+
+# ---- Recon: window-management commands available to the shell user (Shizuku runs as this user).
+R="$OUT/recon.txt"
+{
+  echo "== am help (task/stack)"; adb shell am help 2>&1 | grep -iE -A3 "task |stack " | head -80
+  echo "== freeform setting"; adb shell settings put global enable_freeform_support 1; adb shell settings get global enable_freeform_support
+  echo "== launch settings freeform"; adb shell am start --windowingMode 5 -n com.android.settings/.Settings 2>&1
+  sleep 4
+  echo "== recents dump"; adb shell dumpsys activity recents 2>&1 | grep -E "Recent #|taskId|mBounds|windowingMode|realActivity" | head -40
+  echo "== activities dump"; adb shell dumpsys activity activities 2>&1 | grep -E "Task id|bounds|mode=|realActivity|ActivityRecord" | head -40
+} > "$R" 2>&1
+TID=$(adb shell dumpsys activity recents | grep -m1 -oE "taskId=[0-9]+" | cut -d= -f2)
+{
+  echo "== first task id: $TID"
+  echo "== am task resize"; adb shell am task resize $TID 100 100 1400 900 2>&1
+  echo "== cmd activity task resize"; adb shell cmd activity task resize $TID 100 100 1400 900 2>&1
+  echo "== am stack list"; adb shell am stack list 2>&1 | head -20
+  echo "== wm help"; adb shell wm help 2>&1 | head -60
+} >> "$R" 2>&1
+adb exec-out screencap -p > "$OUT/13-freeform-recon.png"
