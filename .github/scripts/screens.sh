@@ -12,9 +12,9 @@ shot() {
   echo "captured $1"
 }
 
-# Match the tablet: 2800x1840 landscape at 287 dpi.
-adb shell wm size 2800x1840
+# Match the tablet: the emulator skin is 2800x1840; density 287 like SLG-W09.
 adb shell wm density 287
+adb shell wm size
 adb shell settings put system user_rotation 1
 adb shell settings put system accelerometer_rotation 0
 
@@ -73,28 +73,29 @@ done
 adb shell input keyevent KEYCODE_HOME
 shot 01-home 4
 
+adb shell input keyevent KEYCODE_BACK
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug allapps
-shot 02-all-apps 3
+shot 02-all-apps 5
 
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug search:se
-shot 03-search 3
+shot 03-search 5
 
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug workspace
-shot 04-new-workspace 3
+shot 04-new-workspace 5
 
 adb shell input keyevent KEYCODE_HOME
 adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG
-shot 05-switcher 3
-adb shell input keyevent KEYCODE_ESCAPE
+shot 05-switcher 6
 adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null 2>&1
+sleep 3
 
 # Keyboard: focus the Bob OS keyboard test field via the settings app's keyboard page.
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug focus
-shot 06-keyboard 4
+shot 06-keyboard 6
 
 adb shell am start -n $PKG/.MainActivity
-shot 07-bob-os-app 3
+shot 07-bob-os-app 6
 
 # Portrait.
 adb shell input keyevent KEYCODE_HOME

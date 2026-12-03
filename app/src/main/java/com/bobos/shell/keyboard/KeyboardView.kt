@@ -210,9 +210,15 @@ class KeyboardView(context: Context) : View(context) {
                     Special.HIDE -> "⌨" to true
                 }
                 val p = if (icon) iconText else functionText
+                val base = p.textSize
+                // Shrink long labels ("caps lock", "return") to fit narrow keys.
+                val maxW = rect.width() - 12 * density
+                val w = p.measureText(label)
+                if (w > maxW && w > 0f) p.textSize = base * (maxW / w)
                 p.color = if (active) 0xFF1B1C1F.toInt() else 0xFFFFFFFF.toInt()
                 canvas.drawText(label, rect.centerX(), baseline(rect, p), p)
                 p.color = 0xFFFFFFFF.toInt()
+                p.textSize = base
             }
         }
     }

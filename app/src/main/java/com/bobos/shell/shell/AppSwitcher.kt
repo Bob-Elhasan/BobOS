@@ -30,7 +30,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlignHorizontalLeft
+import androidx.compose.material.icons.filled.AlignHorizontalRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -172,12 +179,6 @@ class AppSwitcher(private val service: BobShellService) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Open apps", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em)
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        "Enter open · arrows move · Del close · [ ] snap · Esc back",
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.width(20.dp))
                     GlassButton("Clear all") {
                         apps.forEach { close(it) }
                         hide()
@@ -228,17 +229,6 @@ class AppSwitcher(private val service: BobShellService) {
                     ) { _, amount -> dragY = (dragY + amount).coerceAtMost(40f) }
                 },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp).clickable { onOpen() }) {
-                AppCatalog.icon(service, app.packageName)?.let {
-                    Image(it.asImageBitmap(), null, Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(app.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                MiniButton("◧", "Snap left") { onSnap(Snap.LEFT) }
-                MiniButton("◨", "Snap right") { onSnap(Snap.RIGHT) }
-                MiniButton("❐", "Open in window") { onSnap(Snap.CENTER) }
-                MiniButton("✕", "Close") { onClose() }
-            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -256,18 +246,33 @@ class AppSwitcher(private val service: BobShellService) {
                     AppCatalog.icon(service, app.packageName)?.let { Image(it.asImageBitmap(), app.label, Modifier.size(72.dp)) }
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                AppCatalog.icon(service, app.packageName)?.let {
+                    Image(it.asImageBitmap(), null, Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    app.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { onOpen() },
+                )
+                IconAction(Icons.Filled.AlignHorizontalLeft, "Snap left") { onSnap(Snap.LEFT) }
+                IconAction(Icons.Filled.AlignHorizontalRight, "Snap right") { onSnap(Snap.RIGHT) }
+                IconAction(Icons.Filled.OpenInNew, "Open in a window") { onSnap(Snap.CENTER) }
+                IconAction(Icons.Filled.Close, "Close app") { onClose() }
+            }
         }
     }
 
+    /** 40 dp icon button (44 dp hit area with the row's spacing). */
     @Composable
-    private fun MiniButton(label: String, description: String, onClick: () -> Unit) {
+    private fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit) {
         Box(
             Modifier
-                .size(30.dp)
+                .size(40.dp)
                 .clip(RoundedCornerShape(BobGlass.Radius.SM.dp))
                 .clickable(onClickLabel = description) { onClick() },
             contentAlignment = Alignment.Center,
-        ) { Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp) }
+        ) { Icon(icon, description, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp)) }
     }
 
     @Composable

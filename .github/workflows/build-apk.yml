@@ -92,7 +92,7 @@ jobs:
           arch: x86_64
           ram-size: 4096M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -skin 2800x1840
           disable-animations: false
           script: bash .github/scripts/screens.sh
 
@@ -101,3 +101,10 @@ jobs:
         with:
           name: screens
           path: screens/
+
+      # Screens also go on the release page, so they can be viewed on the tablet.
+      - name: Attach screens to the latest release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload latest screens/*.png --clobber || true

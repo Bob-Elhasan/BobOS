@@ -375,13 +375,13 @@ private fun GlassPill(label: String, onClick: () -> Unit) {
             .border(1.dp, Rim, RoundedCornerShape(BobGlass.Radius.SM.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) { Text(label, color = Label, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(label, color = Label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) }
 }
 
 @Composable
 private fun SectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em)
+        Text(title, color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em, maxLines = 1)
         Spacer(Modifier.weight(1f))
         if (action != null) {
             Text(action, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(onClick = onAction).padding(6.dp))
@@ -405,7 +405,7 @@ private fun SearchField(state: HomeState, focus: FocusRequester, onSubmit: (List
                 .border(1.dp, Rim, shape)
                 .padding(horizontal = 22.dp, vertical = 14.dp),
         ) {
-            if (state.query.isEmpty()) Text("Search apps (just start typing)", color = Secondary, fontSize = 17.sp)
+            if (state.query.isEmpty()) Text("Search apps", color = Secondary, fontSize = 17.sp, maxLines = 1)
             BasicTextField(
                 value = state.query,
                 onValueChange = { state.query = it },
@@ -553,7 +553,7 @@ private fun AllAppsPanel(apps: List<AppEntry>, actions: AppActions, onClose: () 
                         .background(ControlFill)
                         .padding(horizontal = 18.dp, vertical = 11.dp),
                 ) {
-                    if (filter.isEmpty()) Text("Search ${apps.size} apps", color = Secondary, fontSize = 16.sp)
+                    if (filter.isEmpty()) Text("Search ${apps.size} apps", color = Secondary, fontSize = 16.sp, maxLines = 1)
                     BasicTextField(
                         value = filter,
                         onValueChange = { filter = it },
