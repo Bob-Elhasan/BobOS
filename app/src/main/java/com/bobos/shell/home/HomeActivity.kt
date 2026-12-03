@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -249,7 +250,7 @@ private fun Home(state: HomeState) {
             .fillMaxSize()
             .pointerInput(Unit) {
                 // Hold on empty space: customize, like iOS and Nova.
-                androidx.compose.foundation.gestures.detectTapGestures(onLongPress = { state.customize = true })
+                detectTapGestures(onLongPress = { state.customize = true })
             }
             .onPreviewKeyEvent { e ->
                 // Type anywhere on home to search, like Spotlight.
