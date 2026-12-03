@@ -15,7 +15,7 @@ shot() {
 # Match the tablet: the emulator skin is 2800x1840; density 287 like SLG-W09.
 adb shell wm density 287
 adb shell wm size
-adb shell settings put system user_rotation 1
+adb shell settings put system user_rotation 0
 adb shell settings put system accelerometer_rotation 0
 
 adb install -r -g BobOS.apk
@@ -99,8 +99,11 @@ shot 07-bob-os-app 6
 
 # Portrait.
 adb shell input keyevent KEYCODE_HOME
-adb shell settings put system user_rotation 0
+adb shell settings put system user_rotation 1
 shot 08-home-portrait 4
 
-adb logcat -d -t 400 '*:E' > "$OUT/errors.txt" 2>/dev/null
+adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null
+adb logcat -d | grep -iE "bobos|AndroidRuntime" | tail -300 > "$OUT/bobos-log.txt" 2>/dev/null
+adb shell dumpsys accessibility | grep -iE "enabled|bobos" | head -20 > "$OUT/accessibility.txt"
+adb shell settings get secure default_input_method > "$OUT/ime.txt"
 ls -la "$OUT"
