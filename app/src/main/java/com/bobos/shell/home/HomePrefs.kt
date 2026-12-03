@@ -20,7 +20,29 @@ enum class WorkspaceLayout(val label: String, val snaps: List<Snap>) {
     QUAD("Four quarters", listOf(Snap.TOP_LEFT, Snap.TOP_RIGHT, Snap.BOTTOM_LEFT, Snap.BOTTOM_RIGHT)),
 }
 
+/** Home screen look, all user-adjustable from the Customize sheet. */
+data class HomeLook(val clock: String, val columns: Int, val iconDp: Int, val showWorkspaces: Boolean)
+
 object HomePrefs {
+    fun look(context: Context): HomeLook {
+        val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return HomeLook(
+            clock = p.getString("clock", "large")!!,
+            columns = p.getInt("columns", 4),
+            iconDp = p.getInt("icon_dp", 68),
+            showWorkspaces = p.getBoolean("show_workspaces", true),
+        )
+    }
+
+    fun setLook(context: Context, look: HomeLook) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString("clock", look.clock)
+            .putInt("columns", look.columns)
+            .putInt("icon_dp", look.iconDp)
+            .putBoolean("show_workspaces", look.showWorkspaces)
+            .apply()
+    }
+
     private const val FILE = "bob_home"
     private const val FAVORITES = "favorites"
     private const val WORKSPACES = "workspaces"

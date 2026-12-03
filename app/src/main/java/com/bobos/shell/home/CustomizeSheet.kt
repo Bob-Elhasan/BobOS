@@ -1,0 +1,197 @@
+package com.bobos.shell.home
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.bobos.shell.MainActivity
+import com.bobos.shell.shell.BobShellService
+import com.bobos.shell.shell.DockHideMode
+import com.bobos.shell.shell.DockPins
+import com.bobos.shell.shell.ShellPrefs
+import com.bobos.shell.ui.BobGlass
+
+private val Label = Color(0xF5FFFFFF)
+private val Secondary = Color(0xA3FFFFFF)
+private val Accent = Color(BobGlass.ACCENT)
+private val Fill = Color(0x1AFFFFFF)
+
+/**
+ * Hold on empty home space to open this. Every change applies live:
+ * the home screen behind and the dock update as you tap.
+ */
+@Composable
+fun CustomizeSheet(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var look by remember { mutableStateOf(HomePrefs.look(context)) }
+    var dockIcon by remember { mutableStateOf(DockPins.iconSizeDp(context)) }
+    var dockWidth by remember { mutableStateOf(DockPins.widthFraction(context)) }
+    var dockRecents by remember { mutableStateOf(DockPins.showRecents(context)) }
+    var dockHide by remember { mutableStateOf(DockPins.hideMode(context)) }
+    var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
+    var panels by remember { mutableStateOf(ShellPrefs.bobPanels(context)) }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+
+    fun saveLook(l: HomeLook) {
+        look = l
+        HomePrefs.setLook(context, l)
+    }
+
+    fun refreshDock() = BobShellService.instance?.syncDock()
+
+    val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        AnimatedVisibility(
+            visible = shown,
+            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = BobGlass.springSheet.stiffness)) { it / 2 } + fadeIn(),
+        ) {
+            Column(
+                Modifier
+                    .padding(bottom = 24.dp)
+                    .width(760.dp)
+                    .heightIn(max = 820.dp)
+                    .clip(shape)
+                    .background(Color(0xE614161B))
+                    .border(1.dp, Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF))), shape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(28.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Customize", color = Label, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em, modifier = Modifier.weight(1f))
+                    Text("Done", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(8.dp))
+                }
+                Spacer(Modifier.height(20.dp))
+
+                Group("Wallpaper") {
+                    ActionRow("Change wallpaper") {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+
+                Group("Home screen") {
+                    Choice("Clock", listOf("large" to "Large", "small" to "Small", "hidden" to "Hidden"), look.clock) { saveLook(look.copy(clock = it)) }
+                    Choice("Favorites columns", listOf(3, 4, 5, 6).map { it to "$it" }, look.columns) { saveLook(look.copy(columns = it)) }
+                    Choice("Icon size", listOf(56 to "Small", 68 to "Medium", 80 to "Large"), look.iconDp) { saveLook(look.copy(iconDp = it)) }
+                    Choice("Workspaces", listOf(true to "Show", false to "Hide"), look.showWorkspaces) { saveLook(look.copy(showWorkspaces = it)) }
+                }
+
+                Group("Dock") {
+                    Choice("Icon size", listOf(44 to "S", 56 to "M", 64 to "L", 72 to "XL"), dockIcon) {
+                        dockIcon = it; DockPins.setIconSizeDp(context, it); refreshDock()
+                    }
+                    Choice("Width", listOf(0f to "Fit", 0.5f to "Half", 0.7f to "Wide", 0.9f to "Full"), dockWidth) {
+                        dockWidth = it; DockPins.setWidthFraction(context, it); refreshDock()
+                    }
+                    Choice("Recent apps", listOf(true to "Show", false to "Hide"), dockRecents) {
+                        dockRecents = it; DockPins.setShowRecents(context, it); refreshDock()
+                    }
+                    Choice("Hiding", DockHideMode.entries.map { it to it.label }, dockHide) {
+                        dockHide = it; DockPins.setHideMode(context, it); refreshDock()
+                    }
+                    Choice("Tap opens apps", listOf(false to "Full screen", true to "In a window"), dockWindows) {
+                        dockWindows = it; DockPins.setOpensInWindow(context, it)
+                    }
+                }
+
+                Group("Notifications and controls") {
+                    Choice("Pull from top corners", listOf(true to "Bob OS panels", false to "Huawei's"), panels) {
+                        panels = it; ShellPrefs.setBobPanels(context, it); BobShellService.instance?.syncEdges()
+                    }
+                }
+
+                ActionRow("All Bob OS settings") {
+                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Group(title: String, content: @Composable () -> Unit) {
+    Text(title.uppercase(), color = Secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.04.em)
+    Spacer(Modifier.height(8.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Fill).padding(horizontal = 16.dp, vertical = 6.dp),
+    ) { content() }
+    Spacer(Modifier.height(22.dp))
+}
+
+@Composable
+private fun ActionRow(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** A labeled row of segmented choices. */
+@Composable
+private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Label, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x14FFFFFF)).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            options.forEach { (value, text) ->
+                val on = value == selected
+                Text(
+                    text,
+                    color = if (on) Color(0xFF14161B) else Label,
+                    fontSize = 14.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (on) Color.White else Color.Transparent)
+                        .clickable { onSelect(value) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}

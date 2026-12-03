@@ -157,7 +157,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     /** Bob Glass "clear" material, with real blur when the firmware allows it. */
     private fun applyGlass(layout: LinearLayout) {
         val enabled = BobGlass.crossWindowBlurEnabled(context)
-        val m = BobGlass.clear
+        // Regular glass: dark enough to stay readable over white apps.
+        val m = BobGlass.regular
         val glass = GlassDrawable(density, if (enabled) m.tint else m.fallbackTint, BobGlass.Radius.XL)
         layout.background = glass
         if (!enabled) return

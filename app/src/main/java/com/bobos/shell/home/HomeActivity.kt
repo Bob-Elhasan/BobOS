@@ -149,6 +149,7 @@ class HomeActivity : ComponentActivity() {
             cmd == "workspace" -> state.newWorkspace = true
             cmd.startsWith("search:") -> state.query = cmd.removePrefix("search:")
             cmd == "focus" -> state.focusSearch++
+            cmd == "customize" -> state.customize = true
         }
     }
 
@@ -178,6 +179,7 @@ class HomeState {
     var query by mutableStateOf("")
     var allApps by mutableStateOf(false)
     var newWorkspace by mutableStateOf(false)
+    var customize by mutableStateOf(false)
     var reload by mutableIntStateOf(0)
     var focusSearch by mutableIntStateOf(0)
 
@@ -185,6 +187,7 @@ class HomeState {
         query = ""
         allApps = false
         newWorkspace = false
+        customize = false
     }
 }
 
@@ -244,6 +247,10 @@ private fun Home(state: HomeState) {
     Box(
         Modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                // Hold on empty space: customize, like iOS and Nova.
+                androidx.compose.foundation.gestures.detectTapGestures(onLongPress = { state.customize = true })
+            }
             .onPreviewKeyEvent { e ->
                 // Type anywhere on home to search, like Spotlight.
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -282,6 +289,10 @@ private fun Home(state: HomeState) {
             AllAppsPanel(apps, actions) { state.allApps = false }
         }
 
+        if (state.customize) {
+            CustomizeSheet(onClose = { state.customize = false; state.reload++ })
+        }
+
         if (state.newWorkspace) {
             NewWorkspaceDialog(apps, onDismiss = { state.newWorkspace = false }) { w ->
                 HomePrefs.addWorkspace(context, w)
@@ -306,7 +317,7 @@ private fun Home(state: HomeState) {
 // --------------------------------------------------------------- top bar
 
 @Composable
-private fun Clock() {
+private fun Clock(large: Boolean = true) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -318,8 +329,8 @@ private fun Clock() {
         Text(
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
             color = Label,
-            fontSize = 96.sp,
-            lineHeight = 100.sp,
+            fontSize = if (large) 96.sp else 56.sp,
+            lineHeight = if (large) 100.sp else 60.sp,
             fontWeight = FontWeight.Light,
             letterSpacing = (-0.03).em,
         )
@@ -359,24 +370,27 @@ private fun HomeLayout(
 ) {
     val context = LocalContext.current
     val favApps = favorites.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+    val look = remember(state.reload) { HomePrefs.look(context) }
 
     @Composable
     fun LeftColumn(modifier: Modifier) {
         Column(modifier) {
-            Clock()
-            Spacer(Modifier.height(36.dp))
+            if (look.clock != "hidden") {
+                Clock(large = look.clock == "large")
+                Spacer(Modifier.height(36.dp))
+            }
             SearchField(state, searchFocus) { results -> results.firstOrNull()?.let { actions.open(it, null) } }
             Spacer(Modifier.height(32.dp))
             if (state.query.isNotBlank()) {
                 val results = remember(state.query) { AppCatalog.search(context, state.query) }
                 SectionTitle("Results")
-                AppGrid(results.take(20), actions, columns = 4)
+                AppGrid(results.take(20), actions, columns = look.columns, iconDp = look.iconDp)
             } else {
                 SectionTitle("Favorites", action = "All apps") { state.allApps = true }
                 if (favApps.isEmpty()) {
                     Text("Add apps from All apps: long-press, right-click or pen-press one.", color = Secondary, fontSize = 15.sp)
                 } else {
-                    AppGrid(favApps, actions, columns = 4)
+                    AppGrid(favApps, actions, columns = look.columns, iconDp = look.iconDp)
                 }
             }
         }
@@ -394,7 +408,9 @@ private fun HomeLayout(
         Modifier.fillMaxSize().statusBarsPadding().padding(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 120.dp),
     ) {
         val landscape = maxWidth > maxHeight
-        if (landscape) {
+        if (!look.showWorkspaces) {
+            LeftColumn(Modifier.fillMaxWidth(if (landscape) 0.5f else 1f).fillMaxHeight())
+        } else if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 LeftColumn(Modifier.weight(0.42f).fillMaxHeight())
                 Spacer(Modifier.width(64.dp))
@@ -498,19 +514,19 @@ private class AppActions(
 )
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>, actions: AppActions, columns: Int = 0) {
+private fun AppGrid(apps: List<AppEntry>, actions: AppActions, columns: Int = 0, iconDp: Int = 68) {
     LazyVerticalGrid(
         columns = if (columns > 0) GridCells.Fixed(columns) else GridCells.Adaptive(minSize = 108.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(apps, key = { it.packageName + "/" + it.activity }) { AppIcon(it, actions) }
+        items(apps, key = { it.packageName + "/" + it.activity }) { AppIcon(it, actions, iconDp) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppIcon(app: AppEntry, actions: AppActions) {
+private fun AppIcon(app: AppEntry, actions: AppActions, iconDp: Int = 68) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val hover = remember { MutableInteractionSource() }
@@ -540,7 +556,7 @@ private fun AppIcon(app: AppEntry, actions: AppActions) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AppCatalog.icon(context, app.packageName)?.let {
-                Image(it.asImageBitmap(), app.label, Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                Image(it.asImageBitmap(), app.label, Modifier.size(iconDp.dp).graphicsLayer { scaleX = scale; scaleY = scale })
             }
             Spacer(Modifier.height(8.dp))
             Text(app.label, color = Label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))

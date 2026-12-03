@@ -49,6 +49,7 @@ class BobNotificationService : NotificationListenerService() {
         val pm = packageManager
         val list = runCatching { activeNotifications }.getOrNull().orEmpty()
             .filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .filter { it.packageName != packageName }
             .mapNotNull { sbn ->
                 val n = sbn.notification
                 val extras = n.extras

@@ -64,8 +64,8 @@ adb shell ime set $PKG/.keyboard.BobKeyboardService
 adb shell cmd package set-home-activity $PKG/.home.HomeActivity
 adb shell cmd notification allow_listener $PKG/$PKG.shell.BobNotificationService
 adb shell appops set $PKG WRITE_SETTINGS allow
-adb shell cmd notification post -S bigtext -t "Mona" chat1 "Can you send the slides before 3? I will review them on the train." >/dev/null
-adb shell cmd notification post -S bigtext -t "Build passed" ci1 "Bob OS build 25 is ready to install." >/dev/null
+adb shell "cmd notification post -S bigtext -t 'Mona' chat1 'Can you send the slides before 3? I will review them on the train.'" >/dev/null
+adb shell "cmd notification post -S bigtext -t 'Build passed' ci1 'Bob OS build 25 is ready to install.'" >/dev/null
 adb shell settings put global enable_freeform_support 1
 
 # Open a few apps so recents and previews exist.
@@ -102,6 +102,11 @@ adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev
 shot 10-controls 4
 adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev/null
 sleep 2
+
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug customize
+shot 11-customize 4
+adb shell input keyevent KEYCODE_BACK
 
 # Keyboard: focus the Bob OS keyboard test field via the settings app's keyboard page.
 adb shell input keyevent KEYCODE_HOME
