@@ -116,7 +116,7 @@ fun SettingsShell(groups: List<PageGroup>) {
         ) {
             Text(page.title, color = Label, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em)
             Spacer(Modifier.height(24.dp))
-            Box(Modifier.fillMaxWidth().then(if (page.scrolls) Modifier else Modifier.weight(1f))) { page.content() }
+            Column(Modifier.fillMaxWidth().then(if (page.scrolls) Modifier else Modifier.weight(1f))) { page.content() }
         }
     }
 }
@@ -169,7 +169,7 @@ fun SettingsGroup(title: String? = null, footer: String? = null, content: @Compo
 
 /** A permission or feature with live status and a button that fixes it. */
 @Composable
-fun StatusRow(title: String, why: String, on: Boolean, action: String = "Turn on", onFix: () -> Unit) {
+fun StatusRow(title: String, why: String, on: Boolean, action: String = "Turn on", actionable: Boolean = true, onFix: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(if (on) Positive else Color(0xFFFFB454)))
         Spacer(Modifier.width(14.dp))
@@ -179,6 +179,8 @@ fun StatusRow(title: String, why: String, on: Boolean, action: String = "Turn on
         }
         if (on) {
             Text("On", color = Secondary, fontSize = 15.sp)
+        } else if (!actionable) {
+            Text(action, color = Secondary, fontSize = 15.sp)
         } else {
             Text(
                 action, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -281,7 +283,7 @@ fun WindowsPage() {
             "Snap layouts" to "Drag a window to the top, or use the pen or a key",
             "Keep windows on screen" to "Windows pulled off the edge come back",
             "Real app switcher" to "Shows open windows and closes them for real",
-        ).forEach { (t, d) -> StatusRow(t, d, state == Privileged.State.READY, action = "Needs Shizuku") {} }
+        ).forEach { (t, d) -> StatusRow(t, d, state == Privileged.State.READY, action = "Needs Shizuku", actionable = false) {} }
     }
 }
 
