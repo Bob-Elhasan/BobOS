@@ -3,5 +3,5 @@
     <string name="app_name">Bob OS</string>
     <string name="keyboard_name">Bob Keyboard</string>
     <string name="shell_service_name">Bob OS Shell</string>
-    <string name="shell_service_description">Lets Bob OS catch keyboard shortcuts and M-Pencil gestures in every app and run the actions you choose. Bob OS does not read screen content.</string>
+    <string name="shell_service_description">Lets Bob OS catch keyboard shortcuts and M-Pencil gestures in every app, show its dock, and know which window is open (for example the notification panel) so actions can be undone. Bob OS does not read, store or send screen content.</string>
 </resources>

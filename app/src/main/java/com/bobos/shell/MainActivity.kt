@@ -225,6 +225,19 @@ private fun WindowLab() {
                     if (dockOn) "Dock is on. Pin apps below, then launch windows from the dock, not from this page." else "Dock hidden."
                 }
             }) { Text(if (dockOn) "Hide test dock" else "Show test dock") }
+            var hideMode by remember { mutableStateOf(DockPins.hideMode(context)) }
+            var inWindow by remember { mutableStateOf(DockPins.opensInWindow(context)) }
+            com.bobos.shell.shell.DockHideMode.entries.forEach { m ->
+                FilterChip(selected = hideMode == m, onClick = {
+                    hideMode = m
+                    DockPins.setHideMode(context, m)
+                    BobShellService.instance?.syncDock()
+                }, label = { Text(m.label) })
+            }
+            FilterChip(selected = inWindow, onClick = {
+                inWindow = !inWindow
+                DockPins.setOpensInWindow(context, inWindow)
+            }, label = { Text(if (inWindow) "Dock opens windows" else "Dock opens full screen") })
             OutlinedButton(onClick = {
                 status = WindowLauncher.enableFreeformSettings(context).fold(
                     { "Freeform settings written. Reboot the tablet, then try 'Window'." },

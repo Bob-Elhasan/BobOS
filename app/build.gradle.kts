@@ -56,4 +56,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
 }

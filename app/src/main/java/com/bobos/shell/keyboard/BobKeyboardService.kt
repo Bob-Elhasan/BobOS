@@ -79,7 +79,30 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         setBackgroundColor(0xF21B1C1F.toInt())
     }
 
+    /** Never take over the whole screen in landscape. */
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    private var hardWasAttached = false
+
+    /**
+     * Magnetic keyboard detached while typing: show the on-screen keyboard
+     * right away instead of waiting for the next tap in a text field.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val wasAttached = hardWasAttached
+        super.onConfigurationChanged(newConfig)
+        val attached = hardKeyboardAttached()
+        hardWasAttached = attached
+        if (wasAttached && !attached && currentInputStarted) {
+            updateInputViewShown()
+            requestShowSelf(0)
+        } else if (!wasAttached && attached) {
+            updateInputViewShown()
+        }
+    }
+
     override fun onEvaluateInputViewShown(): Boolean {
+        hardWasAttached = hardKeyboardAttached()
         val shown = super.onEvaluateInputViewShown()
         setCandidatesViewShown(!shown && hardKeyboardAttached())
         return shown

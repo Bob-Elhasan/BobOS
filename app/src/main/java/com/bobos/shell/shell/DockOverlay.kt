@@ -4,15 +4,23 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import com.bobos.shell.InputLog
 import com.bobos.shell.lab.AppEntry
 import com.bobos.shell.lab.WindowLauncher
@@ -20,39 +28,55 @@ import com.bobos.shell.ui.BobGlass
 import com.bobos.shell.ui.GlassDrawable
 
 /**
- * Test dock: a floating strip drawn over every app by the Bob OS Shell
- * accessibility service. Launching from here, instead of from a full-screen
- * Bob OS page, lets several freeform windows stay open at once.
+ * Bob OS dock (docs/PC-MODE.md).
  *
- * Tap an icon: open in a new window (cascaded). Long-press: open full screen.
- * Drag the handle to move the dock.
+ * Fixed at bottom center, just above Huawei's gesture bar. Pinned apps, a
+ * divider, then recently opened apps. Auto-hides over apps; a thin reveal
+ * strip above the gesture bar brings it back on touch, pen hover or mouse
+ * hover.
+ *
+ * Tap: open (full screen or window, per setting). Long-press, right-click or
+ * pen button: open the other way.
  */
 class DockOverlay(private val context: Context) {
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
-    private var root: LinearLayout? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var root: DockLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var strip: View? = null
+    private var stripParams: WindowManager.LayoutParams? = null
+
     private var cascade = 0
+    private var visible = true
+    private var foregroundPkg: String? = null
+    private var onHome = true
+    private val hideRunnable = Runnable { hideDock() }
 
     val isShowing: Boolean get() = root != null
+
+    // ----------------------------------------------------------- lifecycle
 
     fun show() {
         if (root != null) {
             refresh()
             return
         }
-        val layout = LinearLayout(context).apply {
+        RecentApps.seedFromUsage(context)
+        val layout = DockLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val pad = (8 * density).toInt()
-            setPadding(pad, pad, pad, pad)
+            val padH = (10 * density).toInt()
+            val padV = (8 * density).toInt()
+            setPadding(padH, padV, padH, padV)
         }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -63,6 +87,57 @@ class DockOverlay(private val context: Context) {
         populate(layout)
         wm.addView(layout, lp)
         applyGlass(layout)
+        visible = true
+        addStrip()
+        scheduleAutoHide()
+    }
+
+    fun hide() {
+        handler.removeCallbacksAndMessages(null)
+        root?.let { runCatching { wm.removeView(it) } }
+        strip?.let { runCatching { wm.removeView(it) } }
+        root = null
+        strip = null
+    }
+
+    fun refresh() {
+        root?.let {
+            it.removeAllViews()
+            populate(it)
+        }
+        updateStrip()
+        if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW) revealDock() else scheduleAutoHide()
+    }
+
+    /** Called by the shell service when another app comes to the front. */
+    fun onForeground(pkg: String, isHome: Boolean) {
+        foregroundPkg = pkg
+        onHome = isHome
+        if (root == null) return
+        refresh()
+        if (isHome && DockPins.hideMode(context) != DockHideMode.ALWAYS_HIDE) revealDock()
+    }
+
+    /** After rotation: back to bottom center, above the gesture bar. */
+    fun onDisplayChanged() {
+        val p = params ?: return
+        val r = root ?: return
+        p.x = 0
+        p.y = restingY()
+        runCatching { wm.updateViewLayout(r, p) }
+        updateStrip()
+    }
+
+    /** For the "Show or hide the dock" pen or key action while the dock is enabled. */
+    fun toggleVisible() = if (visible) hideDock() else revealDock(keep = true)
+
+    // ------------------------------------------------------------- layout
+
+    private fun restingY(): Int {
+        val insets = wm.currentWindowMetrics.windowInsets.getInsets(
+            WindowInsets.Type.systemGestures() or WindowInsets.Type.navigationBars(),
+        )
+        return insets.bottom + (8 * density).toInt()
     }
 
     /** Bob Glass "clear" material, with real blur when the firmware allows it. */
@@ -78,104 +153,98 @@ class DockOverlay(private val context: Context) {
         }
     }
 
-    /** Sits just above Huawei's gesture bar so it never steals the home swipe. */
-    private fun restingY(): Int {
-        val insets = wm.currentWindowMetrics.windowInsets.getInsets(
-            WindowInsets.Type.systemGestures() or WindowInsets.Type.navigationBars(),
-        )
-        return insets.bottom + (10 * density).toInt()
-    }
-
-    /** After rotation: back to bottom center, above the gesture bar. */
-    fun onDisplayChanged() {
-        val p = params ?: return
-        val r = root ?: return
-        p.x = 0
-        p.y = restingY()
-        runCatching { wm.updateViewLayout(r, p) }
-    }
-
-    fun hide() {
-        root?.let { runCatching { wm.removeView(it) } }
-        root = null
-    }
-
-    fun refresh() {
-        root?.let {
-            it.removeAllViews()
-            populate(it)
+    private fun populate(layout: LinearLayout) {
+        val pinned = DockPins.load(context)
+        val recents = RecentApps.forDock(context, pinned.map { it.packageName }.toSet())
+        if (pinned.isEmpty() && recents.isEmpty()) {
+            layout.addView(TextView(context).apply {
+                text = "Pin apps in Bob OS → Window Lab"
+                setTextColor(0xCCFFFFFF.toInt())
+                setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+            })
+            return
         }
+        pinned.forEach { layout.addView(iconView(it)) }
+        if (pinned.isNotEmpty() && recents.isNotEmpty()) {
+            layout.addView(View(context).apply {
+                background = GradientDrawable().apply { setColor(0x40FFFFFF) }
+                layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
+                    marginStart = (4 * density).toInt()
+                    marginEnd = (10 * density).toInt()
+                }
+            })
+        }
+        recents.forEach { layout.addView(iconView(it)) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun populate(layout: LinearLayout) {
-        val size = (52 * density).toInt()
-        val gap = (6 * density).toInt()
-
-        // Drag handle.
-        val handle = TextView(context).apply {
-            text = "⠿"
-            textSize = 22f
-            setTextColor(0xFF8A94A3.toInt())
-            setPadding(gap, 0, gap * 2, 0)
-        }
-        var startX = 0f
-        var startY = 0f
-        var originX = 0
-        var originY = 0
-        handle.setOnTouchListener { _, e ->
-            val p = params ?: return@setOnTouchListener false
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = e.rawX; startY = e.rawY; originX = p.x; originY = p.y
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    p.x = originX + (e.rawX - startX).toInt()
-                    p.y = originY - (e.rawY - startY).toInt()
-                    root?.let { wm.updateViewLayout(it, p) }
-                }
+    private fun iconView(app: AppEntry): View {
+        val icon = (44 * density).toInt()
+        val cell = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (6 * density).toInt()
             }
+            contentDescription = app.label
+            tooltipText = app.label
+        }
+        val image = ImageView(context).apply {
+            runCatching { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+            layoutParams = LinearLayout.LayoutParams(icon, icon)
+        }
+        val dot = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xE6FFFFFF.toInt())
+            }
+            val size = (4 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { topMargin = (3 * density).toInt() }
+            visibility = if (app.packageName == foregroundPkg) View.VISIBLE else View.INVISIBLE
+        }
+        cell.addView(image)
+        cell.addView(dot)
+
+        // Feedback on touch-down, like iOS.
+        cell.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> image.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> image.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+            false
+        }
+        // Mouse and pen hover magnify the icon.
+        cell.setOnHoverListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER -> image.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).start()
+                MotionEvent.ACTION_HOVER_EXIT -> image.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+            false
+        }
+        cell.setOnClickListener { open(app, alternate = false) }
+        cell.setOnLongClickListener {
+            open(app, alternate = true)
             true
         }
-        layout.addView(handle)
-
-        val pm = context.packageManager
-        val apps = DockPins.load(context)
-        if (apps.isEmpty()) {
-            layout.addView(TextView(context).apply {
-                text = "Pin apps in Window Lab"
-                setTextColor(0xFFE8ECF2.toInt())
-                setPadding(gap, 0, gap * 2, 0)
-            })
+        // Right mouse button and pen side button.
+        cell.setOnContextClickListener {
+            open(app, alternate = true)
+            true
         }
-        apps.forEach { app ->
-            val icon = ImageView(context).apply {
-                runCatching { setImageDrawable(pm.getApplicationIcon(app.packageName)) }
-                contentDescription = app.label
-                layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = gap }
-                setOnClickListener { openWindow(app) }
-                setOnLongClickListener {
-                    WindowLauncher.launchNormal(context, app)
-                    true
-                }
-            }
-            layout.addView(icon)
-        }
-
-        // Close button.
-        layout.addView(TextView(context).apply {
-            text = "✕"
-            textSize = 18f
-            setTextColor(0xFF8A94A3.toInt())
-            setPadding(gap * 2, 0, gap, 0)
-            setOnClickListener {
-                DockPins.setDockEnabled(context, false)
-                hide()
-            }
-        })
+        return cell
     }
 
-    private fun openWindow(app: AppEntry) {
+    // -------------------------------------------------------------- launch
+
+    private fun open(app: AppEntry, alternate: Boolean) {
+        val window = DockPins.opensInWindow(context) != alternate
+        val result = if (window) openWindow(app) else WindowLauncher.launchNormal(context, app).map { "full screen" }
+        InputLog.add("DOCK ${app.label}: ${result.getOrElse { "failed: ${it.message}" }}")
+        result.onFailure { Toast.makeText(context, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show() }
+        scheduleAutoHide()
+    }
+
+    private fun openWindow(app: AppEntry): Result<String> {
         val m = context.resources.displayMetrics
         val w = (m.widthPixels * 0.55f).toInt()
         val h = (m.heightPixels * 0.62f).toInt()
@@ -183,17 +252,137 @@ class DockOverlay(private val context: Context) {
         val left = (m.widthPixels * 0.08f).toInt() + (cascade % 6) * step
         val top = (m.heightPixels * 0.06f).toInt() + (cascade % 6) * step
         cascade++
-        val result = WindowLauncher.launchFreeform(context, app, Rect(left, top, left + w, top + h))
-        InputLog.add("DOCK ${app.label}: ${result.getOrElse { "failed: ${it.message}" }}")
-        result.onFailure { Toast.makeText(context, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show() }
+        return WindowLauncher.launchFreeform(context, app, Rect(left, top, left + w, top + h))
+    }
+
+    // ----------------------------------------------------------- auto-hide
+
+    private fun shouldAutoHide(): Boolean = when (DockPins.hideMode(context)) {
+        DockHideMode.ALWAYS_SHOW -> false
+        DockHideMode.OVER_APPS -> !onHome
+        DockHideMode.ALWAYS_HIDE -> true
+    }
+
+    private fun scheduleAutoHide(delayMs: Long = 2200) {
+        handler.removeCallbacks(hideRunnable)
+        if (shouldAutoHide()) handler.postDelayed(hideRunnable, delayMs)
+    }
+
+    private fun spring(view: View, property: DynamicAnimation.ViewProperty, target: Float, end: (() -> Unit)? = null) {
+        SpringAnimation(view, property, target).apply {
+            spring = SpringForce(target).setDampingRatio(BobGlass.springDefault.damping).setStiffness(BobGlass.springDefault.stiffness)
+            if (end != null) addEndListener { _, canceled, _, _ -> if (!canceled) end() }
+            start()
+        }
+    }
+
+    private fun setTouchable(touchable: Boolean) {
+        val p = params ?: return
+        val r = root ?: return
+        p.flags = if (touchable) {
+            p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        runCatching { wm.updateViewLayout(r, p) }
+    }
+
+    private fun hideDock() {
+        val r = root ?: return
+        if (!visible) return
+        visible = false
+        val distance = r.height + restingY() + 12 * density
+        spring(r, DynamicAnimation.TRANSLATION_Y, distance) { if (!visible) setTouchable(false) }
+        spring(r, DynamicAnimation.ALPHA, 0f)
+    }
+
+    private fun revealDock(keep: Boolean = false) {
+        val r = root ?: return
+        handler.removeCallbacks(hideRunnable)
+        if (!visible) {
+            visible = true
+            setTouchable(true)
+            spring(r, DynamicAnimation.TRANSLATION_Y, 0f)
+            spring(r, DynamicAnimation.ALPHA, 1f)
+        }
+        if (!keep) scheduleAutoHide(2800)
+    }
+
+    /** Thin reveal strip just above the gesture bar; only exists when auto-hide is on. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addStrip() {
+        if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW || strip != null) return
+        val v = View(context)
+        val lp = WindowManager.LayoutParams(
+            (context.resources.displayMetrics.widthPixels * 0.5f).toInt(),
+            (8 * density).toInt(),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = restingY() - (8 * density).toInt()
+        }
+        v.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) revealDock()
+            true
+        }
+        v.setOnHoverListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_HOVER_ENTER) revealDock()
+            true
+        }
+        strip = v
+        stripParams = lp
+        runCatching { wm.addView(v, lp) }
+    }
+
+    private fun updateStrip() {
+        if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW) {
+            strip?.let { runCatching { wm.removeView(it) } }
+            strip = null
+            return
+        }
+        if (strip == null) {
+            if (root != null) addStrip()
+            return
+        }
+        val p = stripParams ?: return
+        p.width = (context.resources.displayMetrics.widthPixels * 0.5f).toInt()
+        p.y = restingY() - (8 * density).toInt()
+        strip?.let { runCatching { wm.updateViewLayout(it, p) } }
+    }
+
+    /** Any interaction with the dock keeps it up. */
+    private inner class DockLayout(context: Context) : LinearLayout(context) {
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            handler.removeCallbacks(hideRunnable)
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) scheduleAutoHide(2800)
+            return super.dispatchTouchEvent(ev)
+        }
+
+        override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> handler.removeCallbacks(hideRunnable)
+                MotionEvent.ACTION_HOVER_EXIT -> scheduleAutoHide(1500)
+            }
+            return super.dispatchGenericMotionEvent(ev)
+        }
     }
 }
 
-/** Apps pinned to the test dock. */
+enum class DockHideMode(val label: String) {
+    ALWAYS_SHOW("Always show"),
+    OVER_APPS("Auto-hide over apps"),
+    ALWAYS_HIDE("Auto-hide everywhere"),
+}
+
+/** Dock settings and pinned apps. */
 object DockPins {
     private const val FILE = "bob_dock"
     private const val KEY = "pins"
     private const val ENABLED = "enabled"
+    private const val HIDE_MODE = "hide_mode"
+    private const val WINDOWS = "open_in_window"
 
     fun load(context: Context): List<AppEntry> =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "")!!
@@ -217,5 +406,22 @@ object DockPins {
 
     fun setDockEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
+    }
+
+    fun hideMode(context: Context): DockHideMode {
+        val name = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(HIDE_MODE, null)
+        return DockHideMode.entries.firstOrNull { it.name == name } ?: DockHideMode.OVER_APPS
+    }
+
+    fun setHideMode(context: Context, mode: DockHideMode) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(HIDE_MODE, mode.name).apply()
+    }
+
+    /** Default: full screen. Long-press, right-click or pen button opens the other way. */
+    fun opensInWindow(context: Context) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(WINDOWS, false)
+
+    fun setOpensInWindow(context: Context, value: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(WINDOWS, value).apply()
     }
 }

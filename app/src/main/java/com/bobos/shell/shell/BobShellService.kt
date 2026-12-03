@@ -31,6 +31,8 @@ import com.bobos.shell.R
 class BobShellService : AccessibilityService() {
 
     private val consumed = HashSet<Int>()
+    private var lastAction: ShellAction? = null
+    private var foregroundPkg: String? = null
     private var dock: DockOverlay? = null
     private var glassPanel: GlassTestPanel? = null
 
@@ -158,27 +160,86 @@ class BobShellService : AccessibilityService() {
         return false
     }
 
+    /**
+     * Runs an action, or undoes it if it is already open, so the same pen
+     * gesture or key opens and closes: notifications, quick settings, recents,
+     * power menu, Bob OS and the dock all toggle.
+     */
     private fun run(action: ShellAction) {
-        InputLog.add("SHELL action: ${action.label}")
+        val undo = isOpen(action)
+        InputLog.add("SHELL action: ${action.label}${if (undo) " (close)" else ""}")
         when (action) {
             ShellAction.NONE -> Unit
-            ShellAction.OPEN_BOB_OS -> startActivity(
-                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-            )
-            ShellAction.TOGGLE_DOCK -> {
-                DockPins.setDockEnabled(this, !DockPins.isDockEnabled(this))
-                syncDock()
+            ShellAction.OPEN_BOB_OS -> if (undo) {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            } else {
+                startActivity(
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                )
             }
+            ShellAction.TOGGLE_DOCK -> {
+                if (!DockPins.isDockEnabled(this)) {
+                    DockPins.setDockEnabled(this, true)
+                    syncDock()
+                } else {
+                    dock?.toggleVisible()
+                }
+            }
+            ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> performGlobalAction(
+                if (undo) GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else action.globalAction!!,
+            )
+            ShellAction.RECENTS, ShellAction.POWER_MENU -> performGlobalAction(
+                if (undo) GLOBAL_ACTION_BACK else action.globalAction!!,
+            )
             else -> action.globalAction?.let { performGlobalAction(it) }
         }
+        lastAction = if (undo) null else action
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Is the thing this action opens currently open? */
+    private fun isOpen(action: ShellAction): Boolean = when (action) {
+        ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> isShadeOpen()
+        ShellAction.RECENTS -> lastAction == ShellAction.RECENTS && foregroundPkg == HOME_PACKAGE
+        ShellAction.POWER_MENU -> lastAction == ShellAction.POWER_MENU && isSystemDialogOpen()
+        ShellAction.OPEN_BOB_OS -> foregroundPkg == packageName
+        else -> false
+    }
+
+    private fun screenHeight() = resources.displayMetrics.heightPixels
+
+    /** The pulled-down shade is a system window covering most of the screen. */
+    private fun isShadeOpen(): Boolean = runCatching {
+        windows.any { w ->
+            val r = android.graphics.Rect()
+            w.getBoundsInScreen(r)
+            w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && r.height() > screenHeight() / 2
+        }
+    }.getOrDefault(false)
+
+    private fun isSystemDialogOpen(): Boolean = runCatching {
+        windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && it.isActive }
+    }.getOrDefault(false)
+
+    // ----------------------------------------------------------- foreground
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        // Ignore Bob OS's own overlays and the keyboard.
+        if (pkg == "com.android.systemui") return
+        val isHome = pkg == HOME_PACKAGE
+        val isApp = isHome || pkg == packageName || RecentApps.isLaunchable(this, pkg)
+        if (!isApp || pkg == foregroundPkg) return
+        foregroundPkg = pkg
+        RecentApps.record(this, pkg)
+        if (!paused) dock?.onForeground(pkg, isHome)
+    }
 
     override fun onInterrupt() = Unit
 
     companion object {
         private const val CHANNEL = "bob_shell"
+        private const val HOME_PACKAGE = "com.huawei.android.launcher"
         private const val NOTIFICATION_ID = 42
         private const val PREFS = "bob_shell"
         private const val KEY_PAUSED = "paused"
