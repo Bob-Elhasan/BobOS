@@ -22,10 +22,16 @@ object Thumbnails {
         cache.remove(pkg)
     }
 
-    fun capture(service: AccessibilityService, pkg: String, onDone: (() -> Unit)? = null) {
+    /**
+     * [stillValid] is checked when the image arrives: if another app came to
+     * the front meanwhile, the image is thrown away instead of being stored
+     * under the wrong app.
+     */
+    fun capture(service: AccessibilityService, pkg: String, stillValid: () -> Boolean = { true }, onDone: (() -> Unit)? = null) {
         val now = SystemClock.uptimeMillis()
         // The platform allows roughly one screenshot every 333 ms.
         if (now - lastCapture < 400) {
+            android.util.Log.w("BobOS", "preview for $pkg skipped: too soon")
             onDone?.invoke()
             return
         }
@@ -41,10 +47,14 @@ object Thumbnails {
                             val wrapped = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
                             val soft = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                             hb.close()
-                            if (soft != null) {
+                            if (soft != null && !stillValid()) {
+                                android.util.Log.w("BobOS", "preview for $pkg discarded: app changed")
+                                soft.recycle()
+                            } else if (soft != null) {
                                 val w = 640
                                 val h = (soft.height * (w.toFloat() / soft.width)).toInt()
                                 cache.put(pkg, soft.scale(w, h))
+                                android.util.Log.i("BobOS", "preview for $pkg captured")
                                 soft.recycle()
                             }
                         }
@@ -52,6 +62,7 @@ object Thumbnails {
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        android.util.Log.w("BobOS", "preview for $pkg failed: error $errorCode")
                         onDone?.invoke()
                     }
                 },

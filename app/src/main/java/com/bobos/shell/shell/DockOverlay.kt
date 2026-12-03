@@ -128,6 +128,19 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         updateStrip()
     }
 
+    private var imeUp = false
+
+    /** The on-screen keyboard is up: get out of its way, come back after. */
+    fun setImeVisible(visible: Boolean) {
+        imeUp = visible
+        if (visible) {
+            handler.removeCallbacks(hideRunnable)
+            hideDock()
+        } else if (!shouldAutoHide()) {
+            revealDock()
+        }
+    }
+
     /** For the "Show or hide the dock" pen or key action while the dock is enabled. */
     fun toggleVisible() = if (visible) hideDock() else revealDock(keep = true)
 
@@ -326,6 +339,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     private fun revealDock(keep: Boolean = false) {
         val r = root ?: return
+        if (imeUp) return
         handler.removeCallbacks(hideRunnable)
         if (!visible) {
             visible = true

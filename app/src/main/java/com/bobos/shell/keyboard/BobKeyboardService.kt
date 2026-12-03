@@ -34,7 +34,6 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private var state = KeyboardState()
     private var keyboardView: KeyboardView? = null
-    private var languageLabel: TextView? = null
     private var lastShiftTap = 0L
     private var lastSpaceAt = 0L
     private var autoShifted = false
@@ -64,7 +63,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(if (blurOn) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt())
         }
-        root.addView(buildShortcutBar())
+        root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (46 * density).toInt()))
         keyboardView = KeyboardView(this).also {
             it.listener = this
             it.state = state
@@ -114,60 +113,42 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     }
 
-    /** iPad shortcut bar: edit actions left, language center, clipboard right. */
-    @SuppressLint("ClickableViewAccessibility")
+    private val languageName = androidx.compose.runtime.mutableStateOf(Language.ENGLISH.displayName)
+    private val barHosts = ArrayList<com.bobos.shell.shell.ComposeOverlayHost>()
+
+    /** iPad shortcut bar: edit actions left, language center, clipboard right. Real vector icons. */
     private fun buildShortcutBar(): View {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val pad = (10 * density).toInt()
-            setPadding(pad, (4 * density).toInt(), pad, 0)
-            minimumHeight = (44 * density).toInt()
+        val view = androidx.compose.ui.platform.ComposeView(this)
+        val host = com.bobos.shell.shell.ComposeOverlayHost()
+        host.attach(view)
+        barHosts += host
+        view.setContent {
+            ShortcutBar(
+                language = languageName.value,
+                onUndo = { sendChord(KeyEvent.KEYCODE_Z, CTRL) },
+                onRedo = { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) },
+                onPaste = { currentInputConnection?.performContextMenuAction(android.R.id.paste) },
+                onLanguage = { toggleLanguage() },
+                onCut = { currentInputConnection?.performContextMenuAction(android.R.id.cut) },
+                onCopy = { currentInputConnection?.performContextMenuAction(android.R.id.copy) },
+                onSelectAll = { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) },
+                onSwitchKeyboard = {
+                    (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+                },
+            )
         }
-        fun button(label: String, description: String, action: () -> Unit) = TextView(this).apply {
-            text = label
-            contentDescription = description
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams((48 * density).toInt(), (40 * density).toInt())
-            isClickable = true
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                action()
-            }
-            setOnTouchListener { v, e ->
-                v.alpha = if (e.actionMasked == MotionEvent.ACTION_DOWN) 0.45f else 1f
-                false
-            }
-        }
-        bar.addView(button("↶", "Undo") { sendChord(KeyEvent.KEYCODE_Z, CTRL) })
-        bar.addView(button("↷", "Redo") { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) })
-        bar.addView(button("📋", "Paste") { currentInputConnection?.performContextMenuAction(android.R.id.paste) })
+        return view
+    }
 
-        val lang = TextView(this).apply {
-            text = state.language.displayName
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(0x99FFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            setOnClickListener { toggleLanguage() }
-        }
-        languageLabel = lang
-        bar.addView(lang)
-
-        bar.addView(button("✂", "Cut") { currentInputConnection?.performContextMenuAction(android.R.id.cut) })
-        bar.addView(button("⧉", "Copy") { currentInputConnection?.performContextMenuAction(android.R.id.copy) })
-        bar.addView(button("⬚", "Select all") { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) })
-        bar.addView(button("⌨", "Switch keyboard") {
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
-        })
-        return bar
+    override fun onDestroy() {
+        barHosts.forEach { it.destroy() }
+        barHosts.clear()
+        super.onDestroy()
     }
 
     private fun render() {
         keyboardView?.state = state
-        languageLabel?.text = state.language.displayName
+        languageName.value = state.language.displayName
     }
 
     // ------------------------------------------------------------ on-screen

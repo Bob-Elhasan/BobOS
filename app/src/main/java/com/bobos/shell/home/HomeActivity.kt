@@ -26,6 +26,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,6 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
 import com.bobos.shell.MainActivity
 import com.bobos.shell.lab.AppEntry
 import com.bobos.shell.lab.Snap
@@ -257,48 +260,19 @@ private fun Home(state: HomeState) {
                 false
             },
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
-        ) {
-            TopBar(onSwitcher = { BobShellService.instance?.toggleSwitcher() ?: run { toast = "Turn on Bob OS Shell in Accessibility" } })
-            Spacer(Modifier.height(28.dp))
-            SearchField(state, searchFocus) { results ->
-                results.firstOrNull()?.let { actions.open(it, null) }
-            }
-            Spacer(Modifier.height(28.dp))
-
-            if (state.query.isNotBlank()) {
-                val results = remember(state.query, reload) { AppCatalog.search(context, state.query) }
-                SectionTitle("Results")
-                AppGrid(results.take(24), actions)
-            } else {
-                SectionTitle("Workspaces", action = "New workspace") { state.newWorkspace = true }
-                WorkspaceRow(
-                    workspaces,
-                    onLaunch = { w -> HomePrefs.launch(context, w) { toast = it } },
-                    onDelete = { w ->
-                        HomePrefs.removeWorkspace(context, w.name)
-                        refreshLists()
-                    },
-                    onNew = { state.newWorkspace = true },
-                )
-                Spacer(Modifier.height(24.dp))
-                SectionTitle("Favorites", action = "All apps") { state.allApps = true }
-                val favApps = favorites.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
-                if (favApps.isEmpty()) {
-                    Text(
-                        "Open All apps and long-press, right-click or pen-press an app to add it here.",
-                        color = Secondary,
-                        fontSize = 15.sp,
-                    )
-                } else {
-                    AppGrid(favApps, actions)
-                }
-            }
-        }
+        HomeLayout(
+            state = state,
+            searchFocus = searchFocus,
+            apps = apps,
+            favorites = favorites,
+            workspaces = workspaces,
+            actions = actions,
+            onLaunchWorkspace = { w -> HomePrefs.launch(context, w) { toast = it } },
+            onDeleteWorkspace = { w ->
+                HomePrefs.removeWorkspace(context, w.name)
+                refreshLists()
+            },
+        )
 
         AnimatedVisibility(
             visible = state.allApps,
@@ -332,8 +306,7 @@ private fun Home(state: HomeState) {
 // --------------------------------------------------------------- top bar
 
 @Composable
-private fun TopBar(onSwitcher: () -> Unit) {
-    val context = LocalContext.current
+private fun Clock() {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -341,27 +314,103 @@ private fun TopBar(onSwitcher: () -> Unit) {
             delay(1000L * (60 - (now.time / 1000 % 60)))
         }
     }
-    Row(verticalAlignment = Alignment.Bottom) {
-        Column {
-            Text(
-                SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
-                color = Label,
-                fontSize = 64.sp,
-                fontWeight = FontWeight.Light,
-                letterSpacing = (-0.03).em,
-            )
-            Text(
-                SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now),
-                color = Secondary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-            )
+    Column {
+        Text(
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
+            color = Label,
+            fontSize = 96.sp,
+            lineHeight = 100.sp,
+            fontWeight = FontWeight.Light,
+            letterSpacing = (-0.03).em,
+        )
+        Text(
+            SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now),
+            color = Secondary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/** Glass circle with an icon: the only chrome on the home screen. */
+@Composable
+private fun GlassIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(GlassFill)
+            .border(1.dp, Rim, androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { androidx.compose.material3.Icon(icon, description, tint = Label, modifier = Modifier.size(22.dp)) }
+}
+
+@Composable
+private fun HomeLayout(
+    state: HomeState,
+    searchFocus: FocusRequester,
+    apps: List<AppEntry>,
+    favorites: List<String>,
+    workspaces: List<Workspace>,
+    actions: AppActions,
+    onLaunchWorkspace: (Workspace) -> Unit,
+    onDeleteWorkspace: (Workspace) -> Unit,
+) {
+    val context = LocalContext.current
+    val favApps = favorites.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+
+    @Composable
+    fun LeftColumn(modifier: Modifier) {
+        Column(modifier) {
+            Clock()
+            Spacer(Modifier.height(36.dp))
+            SearchField(state, searchFocus) { results -> results.firstOrNull()?.let { actions.open(it, null) } }
+            Spacer(Modifier.height(32.dp))
+            if (state.query.isNotBlank()) {
+                val results = remember(state.query) { AppCatalog.search(context, state.query) }
+                SectionTitle("Results")
+                AppGrid(results.take(20), actions, columns = 4)
+            } else {
+                SectionTitle("Favorites", action = "All apps") { state.allApps = true }
+                if (favApps.isEmpty()) {
+                    Text("Add apps from All apps: long-press, right-click or pen-press one.", color = Secondary, fontSize = 15.sp)
+                } else {
+                    AppGrid(favApps, actions, columns = 4)
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
-        GlassPill("App switcher", onSwitcher)
-        Spacer(Modifier.width(10.dp))
-        GlassPill("Bob OS settings") {
-            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    @Composable
+    fun WorkspacesColumn(modifier: Modifier, columns: Int) {
+        Column(modifier) {
+            SectionTitle("Workspaces")
+            WorkspaceGrid(workspaces, columns, onLaunchWorkspace, onDeleteWorkspace) { state.newWorkspace = true }
+        }
+    }
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxSize().statusBarsPadding().padding(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 120.dp),
+    ) {
+        val landscape = maxWidth > maxHeight
+        if (landscape) {
+            Row(Modifier.fillMaxSize()) {
+                LeftColumn(Modifier.weight(0.42f).fillMaxHeight())
+                Spacer(Modifier.width(64.dp))
+                WorkspacesColumn(Modifier.weight(0.58f).fillMaxHeight().padding(top = 24.dp), columns = 2)
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                LeftColumn(Modifier.weight(0.55f))
+                Spacer(Modifier.height(24.dp))
+                WorkspacesColumn(Modifier.weight(0.45f), columns = 2)
+            }
+        }
+        Box(Modifier.align(Alignment.TopEnd)) {
+            GlassIconButton(androidx.compose.material.icons.Icons.Filled.Settings, "Bob OS settings") {
+                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
         }
     }
 }
@@ -449,9 +498,9 @@ private class AppActions(
 )
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>, actions: AppActions) {
+private fun AppGrid(apps: List<AppEntry>, actions: AppActions, columns: Int = 0) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 108.dp),
+        columns = if (columns > 0) GridCells.Fixed(columns) else GridCells.Adaptive(minSize = 108.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -491,7 +540,7 @@ private fun AppIcon(app: AppEntry, actions: AppActions) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AppCatalog.icon(context, app.packageName)?.let {
-                Image(it.asImageBitmap(), app.label, Modifier.size(60.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                Image(it.asImageBitmap(), app.label, Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale })
             }
             Spacer(Modifier.height(8.dp))
             Text(app.label, color = Label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))
@@ -576,31 +625,87 @@ private fun AllAppsPanel(apps: List<AppEntry>, actions: AppActions, onClose: () 
 
 // ------------------------------------------------------------ workspaces
 
+/** Where each snap position sits on screen, as fractions, for the layout preview. */
+private fun snapFraction(snap: Snap): FloatArray = when (snap) {
+    Snap.FULL -> floatArrayOf(0f, 0f, 1f, 1f)
+    Snap.CENTER -> floatArrayOf(0.125f, 0.1f, 0.875f, 0.9f)
+    Snap.LEFT -> floatArrayOf(0f, 0f, 0.5f, 1f)
+    Snap.RIGHT -> floatArrayOf(0.5f, 0f, 1f, 1f)
+    Snap.LEFT_TWO_THIRDS -> floatArrayOf(0f, 0f, 0.667f, 1f)
+    Snap.RIGHT_THIRD -> floatArrayOf(0.667f, 0f, 1f, 1f)
+    Snap.LEFT_THIRD -> floatArrayOf(0f, 0f, 0.333f, 1f)
+    Snap.RIGHT_TWO_THIRDS -> floatArrayOf(0.333f, 0f, 1f, 1f)
+    Snap.TOP_LEFT -> floatArrayOf(0f, 0f, 0.5f, 0.5f)
+    Snap.TOP_RIGHT -> floatArrayOf(0.5f, 0f, 1f, 0.5f)
+    Snap.BOTTOM_LEFT -> floatArrayOf(0f, 0.5f, 0.5f, 1f)
+    Snap.BOTTOM_RIGHT -> floatArrayOf(0.5f, 0.5f, 1f, 1f)
+}
+
+/** A miniature of the screen with each app's window drawn where it will open. */
 @Composable
-private fun WorkspaceRow(list: List<Workspace>, onLaunch: (Workspace) -> Unit, onDelete: (Workspace) -> Unit, onNew: () -> Unit) {
+private fun LayoutPreview(slots: List<Pair<String, Snap>>, modifier: Modifier) {
     val context = LocalContext.current
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val gap = 4.dp
+        slots.forEach { (pkg, snap) ->
+            val f = snapFraction(snap)
+            val x = maxWidth * f[0]
+            val y = maxHeight * f[1]
+            val w = maxWidth * (f[2] - f[0])
+            val h = maxHeight * (f[3] - f[1])
+            Box(
+                Modifier
+                    .padding(start = x + gap / 2, top = y + gap / 2)
+                    .size(w - gap, h - gap)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x26FFFFFF))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppCatalog.icon(context, pkg)?.let { Image(it.asImageBitmap(), null, Modifier.size(32.dp)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WorkspaceGrid(
+    list: List<Workspace>,
+    columns: Int,
+    onLaunch: (Workspace) -> Unit,
+    onDelete: (Workspace) -> Unit,
+    onNew: () -> Unit,
+) {
+    val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         items(list, key = { it.name }) { w ->
             var menu by remember { mutableStateOf(false) }
+            val hover = remember { MutableInteractionSource() }
+            val hovered by hover.collectIsHoveredAsState()
+            val lift by animateFloatAsState(if (hovered) 1.02f else 1f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium), label = "lift")
             Box {
                 Column(
                     Modifier
-                        .width(220.dp)
-                        .clip(RoundedCornerShape(BobGlass.Radius.MD.dp))
+                        .fillMaxWidth()
+                        .graphicsLayer { scaleX = lift; scaleY = lift }
+                        .clip(shape)
                         .background(GlassFill)
-                        .border(1.dp, Rim, RoundedCornerShape(BobGlass.Radius.MD.dp))
-                        .combinedClickableCompat(onClick = { onLaunch(w) }, onLongClick = { menu = true })
+                        .border(1.dp, Rim, shape)
+                        .hoverable(hover)
+                        .combinedClickable(onClick = { onLaunch(w) }, onLongClick = { menu = true })
                         .padding(14.dp),
                 ) {
-                    Text(w.name, color = Label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        w.slots.forEach { (pkg, _) ->
-                            AppCatalog.icon(context, pkg)?.let { Image(it.asImageBitmap(), null, Modifier.size(28.dp)) }
-                        }
+                    LayoutPreview(w.slots, Modifier.fillMaxWidth().aspectRatio(1.52f))
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(w.name, color = Label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("${w.slots.size} apps", color = Secondary, fontSize = 13.sp)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text("${w.slots.size} windows", color = Secondary, fontSize = 12.sp)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch(w) })
@@ -611,14 +716,19 @@ private fun WorkspaceRow(list: List<Workspace>, onLaunch: (Workspace) -> Unit, o
         item {
             Box(
                 Modifier
-                    .width(160.dp)
-                    .heightIn(min = 94.dp)
-                    .clip(RoundedCornerShape(BobGlass.Radius.MD.dp))
-                    .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(BobGlass.Radius.MD.dp))
-                    .clickable(onClick = onNew)
-                    .padding(14.dp),
+                    .fillMaxWidth()
+                    .aspectRatio(1.52f * 0.92f)
+                    .clip(shape)
+                    .border(1.5.dp, Color(0x40FFFFFF), shape)
+                    .clickable(onClick = onNew),
                 contentAlignment = Alignment.Center,
-            ) { Text("+ New workspace", color = Secondary, fontSize = 15.sp) }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Add, null, tint = Secondary, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("New workspace", color = Secondary, fontSize = 15.sp)
+                }
+            }
         }
     }
 }

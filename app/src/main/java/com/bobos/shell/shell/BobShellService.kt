@@ -33,6 +33,7 @@ class BobShellService : AccessibilityService() {
     private val consumed = HashSet<Int>()
     private var lastAction: ShellAction? = null
     private var foregroundPkg: String? = null
+    private var imeVisible = false
     private var dock: DockOverlay? = null
     private var glassPanel: GlassTestPanel? = null
     private var switcher: AppSwitcher? = null
@@ -153,7 +154,7 @@ class BobShellService : AccessibilityService() {
         }
         val pkg = foregroundPkg
         if (pkg != null && pkg != HOME_PACKAGE && pkg != packageName) {
-            Thumbnails.capture(this, pkg) { sw.show() }
+            Thumbnails.capture(this, pkg, stillValid = { foregroundPkg == pkg }) { sw.show() }
         } else {
             sw.show()
         }
@@ -247,6 +248,15 @@ class BobShellService : AccessibilityService() {
     // ----------------------------------------------------------- foreground
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Keyboard shown or hidden: the dock must never cover it.
+            val ime = runCatching { windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } }.getOrDefault(false)
+            if (ime != imeVisible) {
+                imeVisible = ime
+                dock?.setImeVisible(ime)
+            }
+            return
+        }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         // Ignore Bob OS's own overlays and the keyboard.
@@ -260,7 +270,9 @@ class BobShellService : AccessibilityService() {
         if (!isHome && pkg != packageName && !paused) {
             captureHandler.removeCallbacksAndMessages(null)
             captureHandler.postDelayed({
-                if (foregroundPkg == pkg && switcher?.isShowing != true) Thumbnails.capture(this, pkg)
+                if (foregroundPkg == pkg && switcher?.isShowing != true) {
+                    Thumbnails.capture(this, pkg, stillValid = { foregroundPkg == pkg && switcher?.isShowing != true })
+                }
             }, 1200)
         }
         if (!paused) dock?.onForeground(pkg, isHome)
