@@ -123,39 +123,23 @@ private enum class Section(val title: String, val icon: ImageVector) {
 
 @Composable
 private fun BobOsHub() {
-    var section by remember { mutableStateOf(Section.LAB) }
-    Row(Modifier.fillMaxSize()) {
-        NavigationRail(containerColor = Color(0xFF0B0D11)) {
-            Spacer(Modifier.height(12.dp))
-            Text("Bob OS", fontWeight = FontWeight.Bold, color = Accent, modifier = Modifier.padding(8.dp))
-            Spacer(Modifier.height(12.dp))
-            Section.entries.forEach { s ->
-                NavigationRailItem(
-                    selected = section == s,
-                    onClick = { section = s },
-                    icon = { Icon(s.icon, contentDescription = s.title) },
-                    label = { Text(s.title, fontSize = 11.sp) },
-                )
-            }
-        }
-        Box(Modifier.fillMaxSize().padding(20.dp)) {
-            when (section) {
-                Section.LAB -> DeviceLab()
-                Section.WINDOWS -> WindowLab()
-                Section.INPUT -> InputLab()
-                Section.BINDINGS -> BindingsScreen()
-                Section.DESIGN -> com.bobos.shell.ui.DesignLab()
-                Section.HUAWEI -> HuaweiHubScreen()
-                Section.KEYBOARD -> KeyboardScreen()
-            }
-        }
-    }
+    com.bobos.shell.settings.SettingsShell(
+        com.bobos.shell.settings.bobOsPages(
+            keyboard = { KeyboardScreen() },
+            penKeys = { BindingsScreen() },
+            huawei = { HuaweiHubScreen() },
+            deviceLab = { DeviceLab() },
+            windowLab = { WindowLab() },
+            inputLab = { InputLab() },
+            designLab = { com.bobos.shell.ui.DesignLab() },
+        ),
+    )
 }
 
 @Composable
-private fun Header(title: String, subtitle: String) {
-    Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-    Text(subtitle, color = Color(0xFF8A94A3), modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+private fun Header(@Suppress("UNUSED_PARAMETER") title: String, subtitle: String) {
+    // The Settings shell shows the page title; pages only add their one-line description.
+    Text(subtitle, color = Color(0xFF8A94A3), modifier = Modifier.padding(bottom = 16.dp))
 }
 
 private fun copy(context: Context, label: String, text: String) {

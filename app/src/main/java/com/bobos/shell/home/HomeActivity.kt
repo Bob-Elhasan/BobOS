@@ -304,6 +304,8 @@ private fun Home(state: HomeState) {
     }
 
     LaunchedEffect(state.allApps) { activity.setWallpaperBlur(state.allApps) }
+    val sheetOpen = state.allApps || state.customize || state.pickWidget || state.newWorkspace
+    LaunchedEffect(sheetOpen) { BobShellService.instance?.suppressDock(sheetOpen) }
     LaunchedEffect(state.focusSearch) { if (state.focusSearch > 0) runCatching { searchFocus.requestFocus() } }
     LaunchedEffect(toast) {
         if (toast != null) {

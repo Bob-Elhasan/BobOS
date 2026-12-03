@@ -117,6 +117,8 @@ shot 12-emoji 4
 
 adb shell am start -n $PKG/.MainActivity
 shot 07-bob-os-app 6
+adb shell input tap 300 520
+shot 17-settings-home-dock 4
 
 # Portrait.
 adb shell input keyevent KEYCODE_HOME

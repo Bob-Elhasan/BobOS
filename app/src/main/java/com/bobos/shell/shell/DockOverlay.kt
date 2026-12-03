@@ -131,6 +131,19 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     }
 
     private var imeUp = false
+    private var suppressed = false
+
+    /** A full-screen sheet is open on Home: step aside, come back when it closes. */
+    fun setSuppressed(value: Boolean) {
+        if (suppressed == value) return
+        suppressed = value
+        if (value) {
+            handler.removeCallbacks(hideRunnable)
+            hideDock()
+        } else if (!shouldAutoHide()) {
+            revealDock(keep = true)
+        }
+    }
 
     /** The on-screen keyboard is up: get out of its way, come back after. */
     fun setImeVisible(visible: Boolean) {
@@ -176,16 +189,16 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         }
     }
 
-    /** Home and app switcher buttons at the start of the dock. */
-    private fun systemButton(label: String, description: String, action: () -> Unit): View = TextView(context).apply {
-        text = label
-        textSize = 22f
-        gravity = Gravity.CENTER
-        setTextColor(0xF2FFFFFF.toInt())
+    /** Home and app switcher buttons at the start of the dock (vector icons). */
+    private fun systemButton(iconRes: Int, description: String, action: () -> Unit): View = ImageView(context).apply {
+        setImageResource(iconRes)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        val pad = (DockPins.iconSizeDp(context) * 0.26f * density).toInt()
+        setPadding(pad, pad, pad, pad)
+        alpha = 0.92f
         contentDescription = description
         tooltipText = description
         val size = (DockPins.iconSizeDp(context) * density).toInt()
-        textSize = DockPins.iconSizeDp(context) * 0.45f
         layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (10 * density).toInt() }
         setOnClickListener {
             action()
@@ -195,11 +208,11 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     private fun populate(layout: LinearLayout) {
         layout.minimumWidth = (context.resources.displayMetrics.widthPixels * DockPins.widthFraction(context)).toInt()
-        layout.addView(systemButton("⌂", "Home") {
+        layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_home, "Home") {
             (context as? android.accessibilityservice.AccessibilityService)
                 ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         })
-        layout.addView(systemButton("▦", "App switcher") { onSwitcher() })
+        layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
         layout.addView(View(context).apply {
             background = GradientDrawable().apply { setColor(0x40FFFFFF) }
             layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
@@ -385,7 +398,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     private fun revealDock(keep: Boolean = false) {
         val r = root ?: return
-        if (imeUp) return
+        if (imeUp || suppressed) return
         handler.removeCallbacks(hideRunnable)
         if (!visible) {
             visible = true

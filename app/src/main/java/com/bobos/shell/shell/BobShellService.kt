@@ -186,6 +186,8 @@ class BobShellService : AccessibilityService() {
 
     fun hideGlass() = glassPanel?.hide()
 
+    fun suppressDock(value: Boolean) = dock?.setSuppressed(value)
+
     /** Top-corner pull zones on or off, per settings. */
     fun syncEdges() {
         if (!paused && ShellPrefs.bobPanels(this)) edges?.show() else edges?.hide()

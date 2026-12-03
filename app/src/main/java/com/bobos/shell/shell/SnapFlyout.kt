@@ -99,7 +99,7 @@ class SnapFlyout(private val context: Context) {
                 Modifier
                     .padding(top = 48.dp)
                     .clip(shape)
-                    .background(Color(0xE614161B))
+                    .background(Color(0xF714161B))
                     .border(1.dp, Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF))), shape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(18.dp),

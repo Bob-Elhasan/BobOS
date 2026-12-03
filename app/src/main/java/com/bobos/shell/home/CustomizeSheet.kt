@@ -59,22 +59,8 @@ private val Fill = Color(0x1AFFFFFF)
 @Composable
 fun CustomizeSheet(onClose: () -> Unit) {
     val context = LocalContext.current
-    var look by remember { mutableStateOf(HomePrefs.look(context)) }
-    var dockIcon by remember { mutableStateOf(DockPins.iconSizeDp(context)) }
-    var dockWidth by remember { mutableStateOf(DockPins.widthFraction(context)) }
-    var dockRecents by remember { mutableStateOf(DockPins.showRecents(context)) }
-    var dockHide by remember { mutableStateOf(DockPins.hideMode(context)) }
-    var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
-    var panels by remember { mutableStateOf(ShellPrefs.bobPanels(context)) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-
-    fun saveLook(l: HomeLook) {
-        look = l
-        HomePrefs.setLook(context, l)
-    }
-
-    fun refreshDock() = BobShellService.instance?.syncDock()
 
     val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
     Box(
@@ -106,75 +92,7 @@ fun CustomizeSheet(onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(20.dp))
 
-                Group("Wallpaper") {
-                    ActionRow("Change wallpaper") {
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                }
-
-                Group("Home screen") {
-                    Choice("Clock", listOf("large" to "Large", "small" to "Small", "hidden" to "Hidden"), look.clock) { saveLook(look.copy(clock = it)) }
-                    Choice("Favorites columns", listOf(3, 4, 5, 6).map { it to "$it" }, look.columns) { saveLook(look.copy(columns = it)) }
-                    Choice("Icon size", listOf(56 to "Small", 68 to "Medium", 80 to "Large"), look.iconDp) { saveLook(look.copy(iconDp = it)) }
-                    Choice("Workspaces", listOf(true to "Show", false to "Hide"), look.showWorkspaces) { saveLook(look.copy(showWorkspaces = it)) }
-                }
-
-                Group("Dock") {
-                    Choice("Icon size", listOf(44 to "S", 56 to "M", 64 to "L", 72 to "XL"), dockIcon) {
-                        dockIcon = it; DockPins.setIconSizeDp(context, it); refreshDock()
-                    }
-                    Choice("Width", listOf(0f to "Fit", 0.5f to "Half", 0.7f to "Wide", 0.9f to "Full"), dockWidth) {
-                        dockWidth = it; DockPins.setWidthFraction(context, it); refreshDock()
-                    }
-                    Choice("Recent apps", listOf(true to "Show", false to "Hide"), dockRecents) {
-                        dockRecents = it; DockPins.setShowRecents(context, it); refreshDock()
-                    }
-                    Choice("Hiding", DockHideMode.entries.map { it to it.label }, dockHide) {
-                        dockHide = it; DockPins.setHideMode(context, it); refreshDock()
-                    }
-                    Choice("Tap opens apps", listOf(false to "Full screen", true to "In a window"), dockWindows) {
-                        dockWindows = it; DockPins.setOpensInWindow(context, it)
-                    }
-                }
-
-                Group("Notifications and controls") {
-                    Choice("Pull from top corners", listOf(true to "Bob OS panels", false to "Huawei's"), panels) {
-                        panels = it; ShellPrefs.setBobPanels(context, it); BobShellService.instance?.syncEdges()
-                    }
-                }
-
-                Group("Power features") {
-                    val st = remember { com.bobos.shell.shell.Privileged.state(context.packageManager) }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Shizuku", color = Label, fontSize = 16.sp)
-                            Text(st.label, color = Secondary, fontSize = 13.sp)
-                        }
-                        val action = when (st) {
-                            com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> "Get Shizuku"
-                            com.bobos.shell.shell.Privileged.State.NOT_RUNNING -> "Open Shizuku"
-                            com.bobos.shell.shell.Privileged.State.NO_PERMISSION -> "Allow"
-                            com.bobos.shell.shell.Privileged.State.READY -> null
-                        }
-                        if (action != null) {
-                            Text(
-                                action, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable {
-                                    when (st) {
-                                        com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                        com.bobos.shell.shell.Privileged.State.NOT_RUNNING ->
-                                            context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                                ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                        else -> com.bobos.shell.shell.Privileged.requestPermission()
-                                    }
-                                }.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
+                CustomizeOptions()
 
                 ActionRow("All Bob OS settings") {
                     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -226,5 +144,105 @@ private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: 
                 )
             }
         }
+    }
+}
+
+/** Every home, dock and panel option. Used by the Customize sheet and by Bob OS Settings. */
+@Composable
+fun CustomizeOptions() {
+    val context = LocalContext.current
+    var look by remember { mutableStateOf(HomePrefs.look(context)) }
+    var dockIcon by remember { mutableStateOf(DockPins.iconSizeDp(context)) }
+    var dockWidth by remember { mutableStateOf(DockPins.widthFraction(context)) }
+    var dockRecents by remember { mutableStateOf(DockPins.showRecents(context)) }
+    var dockHide by remember { mutableStateOf(DockPins.hideMode(context)) }
+    var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
+    var panels by remember { mutableStateOf(ShellPrefs.bobPanels(context)) }
+    var gestures by remember { mutableStateOf(ShellPrefs.bobGestures(context)) }
+
+    fun saveLook(l: HomeLook) {
+        look = l
+        HomePrefs.setLook(context, l)
+    }
+
+    fun refreshDock() = BobShellService.instance?.syncDock()
+
+    Column {
+    Group("Wallpaper") {
+        ActionRow("Change wallpaper") {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    Group("Home screen") {
+        Choice("Clock", listOf("large" to "Large", "small" to "Small", "hidden" to "Hidden"), look.clock) { saveLook(look.copy(clock = it)) }
+        Choice("Favorites columns", listOf(3, 4, 5, 6).map { it to "$it" }, look.columns) { saveLook(look.copy(columns = it)) }
+        Choice("Icon size", listOf(56 to "Small", 68 to "Medium", 80 to "Large"), look.iconDp) { saveLook(look.copy(iconDp = it)) }
+        Choice("Workspaces", listOf(true to "Show", false to "Hide"), look.showWorkspaces) { saveLook(look.copy(showWorkspaces = it)) }
+    }
+
+    Group("Dock") {
+        Choice("Icon size", listOf(44 to "S", 56 to "M", 64 to "L", 72 to "XL"), dockIcon) {
+            dockIcon = it; DockPins.setIconSizeDp(context, it); refreshDock()
+        }
+        Choice("Width", listOf(0f to "Fit", 0.5f to "Half", 0.7f to "Wide", 0.9f to "Full"), dockWidth) {
+            dockWidth = it; DockPins.setWidthFraction(context, it); refreshDock()
+        }
+        Choice("Recent apps", listOf(true to "Show", false to "Hide"), dockRecents) {
+            dockRecents = it; DockPins.setShowRecents(context, it); refreshDock()
+        }
+        Choice("Hiding", DockHideMode.entries.map { it to it.label }, dockHide) {
+            dockHide = it; DockPins.setHideMode(context, it); refreshDock()
+        }
+        Choice("Tap opens apps", listOf(false to "Full screen", true to "In a window"), dockWindows) {
+            dockWindows = it; DockPins.setOpensInWindow(context, it)
+        }
+    }
+
+    Group("Gestures") {
+        Choice("Bottom edge", listOf(true to "Bob OS gestures", false to "Huawei's"), gestures) {
+            gestures = it; ShellPrefs.setBobGestures(context, it); BobShellService.instance?.syncEdges()
+        }
+    }
+
+    Group("Notifications and controls") {
+        Choice("Pull from top corners", listOf(true to "Bob OS panels", false to "Huawei's"), panels) {
+            panels = it; ShellPrefs.setBobPanels(context, it); BobShellService.instance?.syncEdges()
+        }
+    }
+
+    Group("Power features") {
+        val st = remember { com.bobos.shell.shell.Privileged.state(context.packageManager) }
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Shizuku", color = Label, fontSize = 16.sp)
+                Text(st.label, color = Secondary, fontSize = 13.sp)
+            }
+            val action = when (st) {
+                com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> "Get Shizuku"
+                com.bobos.shell.shell.Privileged.State.NOT_RUNNING -> "Open Shizuku"
+                com.bobos.shell.shell.Privileged.State.NO_PERMISSION -> "Allow"
+                com.bobos.shell.shell.Privileged.State.READY -> null
+            }
+            if (action != null) {
+                Text(
+                    action, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable {
+                        when (st) {
+                            com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(
+                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                            com.bobos.shell.shell.Privileged.State.NOT_RUNNING ->
+                                context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                    ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            else -> com.bobos.shell.shell.Privileged.requestPermission()
+                        }
+                    }.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+
     }
 }
