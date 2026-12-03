@@ -34,9 +34,20 @@ class BobShellService : AccessibilityService() {
     private var lastAction: ShellAction? = null
     private var foregroundPkg: String? = null
     private var imeVisible = false
+    private var foregroundKey: String? = null
+
+    /** The app set as the home screen right now (Bob OS Home or Huawei's launcher). */
+    private fun defaultHomePackage(): String? = runCatching {
+        packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+    }.getOrNull()
     private var dock: DockOverlay? = null
     private var glassPanel: GlassTestPanel? = null
     private var switcher: AppSwitcher? = null
+    private var panels: Panels? = null
+    private var edges: EdgePulls? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val controlReceiver = object : BroadcastReceiver() {
@@ -45,6 +56,7 @@ class BobShellService : AccessibilityService() {
                 ACTION_PAUSE -> setPaused(true)
                 ACTION_RESUME -> setPaused(false)
                 ACTION_SWITCHER -> toggleSwitcher()
+                ACTION_PANEL -> togglePanel(if (intent.getStringExtra("kind") == "controls") PanelKind.CONTROLS else PanelKind.NOTIFICATIONS)
             }
         }
     }
@@ -55,14 +67,18 @@ class BobShellService : AccessibilityService() {
         instance = this
         dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
+        panels = Panels(this)
+        edges = EdgePulls(this) { kind -> togglePanel(kind) }
         glassPanel = GlassTestPanel(this)
         paused = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_PAUSED, false)
         registerReceiver(controlReceiver, IntentFilter().apply {
             addAction(ACTION_PAUSE)
             addAction(ACTION_RESUME)
             addAction(ACTION_SWITCHER)
+            addAction(ACTION_PANEL)
         })
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
+        syncEdges()
         postStatusNotification()
         InputLog.add("SHELL service connected (paused=$paused)")
     }
@@ -72,6 +88,8 @@ class BobShellService : AccessibilityService() {
         dock?.hide()
         glassPanel?.hide()
         switcher?.hide()
+        panels?.hide()
+        edges?.hide()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -82,6 +100,7 @@ class BobShellService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         dock?.onDisplayChanged()
+        syncEdges()
         glassPanel?.hide()
     }
 
@@ -94,8 +113,11 @@ class BobShellService : AccessibilityService() {
             dock?.hide()
             glassPanel?.hide()
             switcher?.hide()
+            panels?.hide()
+            edges?.hide()
         } else {
             syncDock()
+            syncEdges()
         }
         postStatusNotification()
         InputLog.add("SHELL ${if (value) "paused" else "resumed"}")
@@ -143,6 +165,17 @@ class BobShellService : AccessibilityService() {
     }
 
     fun hideGlass() = glassPanel?.hide()
+
+    /** Top-corner pull zones on or off, per settings. */
+    fun syncEdges() {
+        if (!paused && ShellPrefs.bobPanels(this)) edges?.show() else edges?.hide()
+    }
+
+    fun togglePanel(kind: PanelKind) {
+        if (paused) return
+        switcher?.hide()
+        panels?.toggle(kind)
+    }
 
     /** Opens the switcher with a fresh preview of the app in front, or closes it. */
     fun toggleSwitcher() {
@@ -210,7 +243,9 @@ class BobShellService : AccessibilityService() {
                 }
             }
             ShellAction.APP_SWITCHER -> toggleSwitcher()
-            ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> performGlobalAction(
+            ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> if (ShellPrefs.bobPanels(this)) {
+                togglePanel(if (action == ShellAction.NOTIFICATIONS) PanelKind.NOTIFICATIONS else PanelKind.CONTROLS)
+            } else performGlobalAction(
                 if (undo) GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else action.globalAction!!,
             )
             ShellAction.RECENTS, ShellAction.POWER_MENU -> performGlobalAction(
@@ -223,7 +258,7 @@ class BobShellService : AccessibilityService() {
 
     /** Is the thing this action opens currently open? */
     private fun isOpen(action: ShellAction): Boolean = when (action) {
-        ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> isShadeOpen()
+        ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> !ShellPrefs.bobPanels(this) && isShadeOpen()
         ShellAction.RECENTS -> lastAction == ShellAction.RECENTS && foregroundPkg == HOME_PACKAGE
         ShellAction.POWER_MENU -> lastAction == ShellAction.POWER_MENU && isSystemDialogOpen()
         ShellAction.OPEN_BOB_OS -> foregroundPkg == packageName
@@ -261,9 +296,12 @@ class BobShellService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         // Ignore Bob OS's own overlays and the keyboard.
         if (pkg == "com.android.systemui") return
-        val isHome = pkg == HOME_PACKAGE
+        val cls = event.className?.toString().orEmpty()
+        val isHome = pkg == HOME_PACKAGE || pkg == defaultHomePackage() && (pkg != packageName || cls.endsWith("HomeActivity"))
         val isApp = isHome || pkg == packageName || RecentApps.isLaunchable(this, pkg)
-        if (!isApp || pkg == foregroundPkg) return
+        val key = "$pkg/$isHome"
+        if (!isApp || key == foregroundKey) return
+        foregroundKey = key
         foregroundPkg = pkg
         RecentApps.record(this, pkg)
         // Preview for the switcher, once the app has drawn.
@@ -289,6 +327,7 @@ class BobShellService : AccessibilityService() {
         const val ACTION_PAUSE = "com.bobos.shell.PAUSE"
         const val ACTION_RESUME = "com.bobos.shell.RESUME"
         const val ACTION_SWITCHER = "com.bobos.shell.SWITCHER"
+        const val ACTION_PANEL = "com.bobos.shell.PANEL"
 
         @Volatile
         var running: Boolean = false

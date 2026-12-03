@@ -67,10 +67,11 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         RecentApps.seedFromUsage(context)
         val layout = DockLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val padH = (10 * density).toInt()
-            val padV = (8 * density).toInt()
+            gravity = Gravity.CENTER
+            val padH = (18 * density).toInt()
+            val padV = (12 * density).toInt()
             setPadding(padH, padV, padH, padV)
+            minimumWidth = (context.resources.displayMetrics.widthPixels * DockPins.widthFraction(context)).toInt()
         }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -174,8 +175,9 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         setTextColor(0xF2FFFFFF.toInt())
         contentDescription = description
         tooltipText = description
-        val size = (44 * density).toInt()
-        layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (6 * density).toInt() }
+        val size = (DockPins.iconSizeDp(context) * density).toInt()
+        textSize = DockPins.iconSizeDp(context) * 0.45f
+        layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (10 * density).toInt() }
         setOnClickListener {
             action()
             scheduleAutoHide()
@@ -183,6 +185,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
     }
 
     private fun populate(layout: LinearLayout) {
+        layout.minimumWidth = (context.resources.displayMetrics.widthPixels * DockPins.widthFraction(context)).toInt()
         layout.addView(systemButton("⌂", "Home") {
             (context as? android.accessibilityservice.AccessibilityService)
                 ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
@@ -196,7 +199,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             }
         })
         val pinned = DockPins.load(context)
-        val recents = RecentApps.forDock(context, pinned.map { it.packageName }.toSet())
+        val recents = if (DockPins.showRecents(context)) RecentApps.forDock(context, pinned.map { it.packageName }.toSet()) else emptyList()
         if (pinned.isEmpty() && recents.isEmpty()) {
             layout.addView(TextView(context).apply {
                 text = "Pin apps in Bob OS → Window Lab"
@@ -220,12 +223,12 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     @SuppressLint("ClickableViewAccessibility")
     private fun iconView(app: AppEntry): View {
-        val icon = (44 * density).toInt()
+        val icon = (DockPins.iconSizeDp(context) * density).toInt()
         val cell = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = (6 * density).toInt()
+                marginEnd = (10 * density).toInt()
             }
             contentDescription = app.label
             tooltipText = app.label
@@ -425,6 +428,9 @@ object DockPins {
     private const val ENABLED = "enabled"
     private const val HIDE_MODE = "hide_mode"
     private const val WINDOWS = "open_in_window"
+    private const val ICON_SIZE = "icon_size"
+    private const val WIDTH = "width_fraction"
+    private const val RECENTS = "show_recents"
 
     fun load(context: Context): List<AppEntry> =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "")!!
@@ -458,6 +464,23 @@ object DockPins {
     fun setHideMode(context: Context, mode: DockHideMode) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(HIDE_MODE, mode.name).apply()
     }
+
+    /** Dock icon size in dp. Default 56 (large, easy for finger and pen). */
+    fun iconSizeDp(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(ICON_SIZE, 56)
+
+    fun setIconSizeDp(context: Context, dp: Int) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(ICON_SIZE, dp).apply()
+
+    /** Minimum dock width as a share of the screen. Default 0.5. */
+    fun widthFraction(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getFloat(WIDTH, 0.5f)
+
+    fun setWidthFraction(context: Context, f: Float) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(WIDTH, f).apply()
+
+    fun showRecents(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(RECENTS, true)
+
+    fun setShowRecents(context: Context, v: Boolean) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(RECENTS, v).apply()
 
     /** Default: full screen. Long-press, right-click or pen button opens the other way. */
     fun opensInWindow(context: Context) =

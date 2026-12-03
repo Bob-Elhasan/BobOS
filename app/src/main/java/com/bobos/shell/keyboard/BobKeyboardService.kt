@@ -45,9 +45,37 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     /** Lifecycle for Compose inside the keyboard window. */
     private val imeHost = com.bobos.shell.shell.ComposeOverlayHost()
 
+    /**
+     * Huawei's magnetic keyboard does not always change the configuration when
+     * it is pulled off, so also watch the input device itself.
+     */
+    private val deviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = onKeyboardMaybeChanged()
+        override fun onInputDeviceRemoved(deviceId: Int) = onKeyboardMaybeChanged()
+        override fun onInputDeviceChanged(deviceId: Int) = onKeyboardMaybeChanged()
+    }
+
+    private fun physicalKeyboardPresent(): Boolean = android.view.InputDevice.getDeviceIds().any { id ->
+        val d = android.view.InputDevice.getDevice(id) ?: return@any false
+        !d.isVirtual && d.isExternal && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC && d.isEnabled
+    }
+
+    private var keyboardPresent = false
+
+    private fun onKeyboardMaybeChanged() {
+        val present = physicalKeyboardPresent()
+        if (present == keyboardPresent) return
+        keyboardPresent = present
+        updateInputViewShown()
+        if (!present && currentInputStarted) requestShowSelf(0)
+    }
+
     override fun onCreate() {
         super.onCreate()
         window.window?.decorView?.let { imeHost.attach(it) }
+        keyboardPresent = physicalKeyboardPresent()
+        getSystemService(android.hardware.input.InputManager::class.java)
+            .registerInputDeviceListener(deviceListener, android.os.Handler(mainLooper))
         state = state.copy(language = Language.fromTag(prefs.getString(KeyboardPrefs.LANGUAGE, null)))
     }
 
@@ -106,7 +134,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onEvaluateInputViewShown(): Boolean {
         hardWasAttached = hardKeyboardAttached()
-        val shown = super.onEvaluateInputViewShown()
+        val shown = super.onEvaluateInputViewShown() || !physicalKeyboardPresent()
         setCandidatesViewShown(!shown && hardKeyboardAttached())
         return shown
     }
@@ -142,6 +170,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(android.hardware.input.InputManager::class.java).unregisterInputDeviceListener(deviceListener) }
         imeHost.destroy()
         super.onDestroy()
     }

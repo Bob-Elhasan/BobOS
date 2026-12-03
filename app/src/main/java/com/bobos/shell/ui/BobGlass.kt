@@ -45,6 +45,7 @@ object BobGlass {
     val springSnappy = Spring(1f, 0.25f)
     val springMove = Spring(1f, 0.40f)
     val springMomentum = Spring(0.8f, 0.35f)
+    val springSheet = Spring(0.8f, 0.30f)
 
     fun crossWindowBlurEnabled(context: Context): Boolean =
         context.getSystemService(WindowManager::class.java).isCrossWindowBlurEnabled
