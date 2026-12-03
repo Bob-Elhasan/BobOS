@@ -129,6 +129,11 @@ adb shell dumpsys accessibility | grep -iE "enabled|bobos" | head -20 > "$OUT/ac
 adb shell settings get secure default_input_method > "$OUT/ime.txt"
 ls -la "$OUT"
 
+adb shell appwidget grantbind --package $PKG --user 0 >/dev/null 2>&1
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug widgets
+shot 15-widget-picker 5
+adb shell input tap 600 520
+shot 16-widget-placed 6
 adb shell input keyevent KEYCODE_HOME
 adb shell am broadcast -a com.bobos.shell.FLYOUT -p $PKG >/dev/null
 shot 14-snap-layouts 4

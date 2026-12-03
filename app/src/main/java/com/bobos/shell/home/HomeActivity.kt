@@ -124,6 +124,90 @@ private val Rim = Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x0FFFFFF
 class HomeActivity : ComponentActivity() {
 
     private val state = HomeState()
+    val widgetHost by lazy { BobWidgetHost(applicationContext) }
+    private var pendingWidget: Pair<Int, android.appwidget.AppWidgetProviderInfo>? = null
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { widgetHost.startListening() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { widgetHost.stopListening() }
+    }
+
+    /** Adds a widget: asks Android for permission to bind it, runs its setup screen if it has one, then places it. */
+    fun addWidget(info: android.appwidget.AppWidgetProviderInfo) {
+        val id = widgetHost.allocateAppWidgetId()
+        pendingWidget = id to info
+        if (widgetManager(this).bindAppWidgetIdIfAllowed(id, info.provider)) {
+            configureOrPlace(id, info)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
+                REQ_BIND,
+            )
+        }
+    }
+
+    private fun configureOrPlace(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        if (info.configure != null) {
+            runCatching { widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIGURE, null) }
+                .onFailure { place(id, info) }
+        } else {
+            place(id, info)
+        }
+    }
+
+    private fun place(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
+        val (w, h) = WidgetStore.defaultSpan(info, resources.displayMetrics.density)
+        val list = WidgetStore.load(this)
+        val (col, row) = WidgetStore.firstFree(list, w, h)
+        val updated = list + PlacedWidget(id, col, row, w, h)
+        WidgetStore.save(this, updated)
+        state.widgets = updated
+        state.pickWidget = false
+        pendingWidget = null
+    }
+
+    fun updateWidget(w: PlacedWidget) {
+        val updated = WidgetStore.load(this).map { if (it.id == w.id) w else it }
+        WidgetStore.save(this, updated)
+        state.widgets = updated
+    }
+
+    fun removeWidget(w: PlacedWidget) {
+        widgetHost.deleteAppWidgetId(w.id)
+        val updated = WidgetStore.load(this).filter { it.id != w.id }
+        WidgetStore.save(this, updated)
+        state.widgets = updated
+        state.editingWidget = null
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val (id, info) = pendingWidget ?: return
+        if (resultCode != RESULT_OK) {
+            widgetHost.deleteAppWidgetId(id)
+            pendingWidget = null
+            return
+        }
+        when (requestCode) {
+            REQ_BIND -> configureOrPlace(id, info)
+            REQ_CONFIGURE -> place(id, info)
+        }
+    }
+
+    companion object {
+        private const val REQ_BIND = 11
+        private const val REQ_CONFIGURE = 12
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -134,6 +218,7 @@ class HomeActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) { Home(state) }
         }
+        state.widgets = WidgetStore.load(this)
         handleDebug(intent)
     }
 
@@ -152,6 +237,7 @@ class HomeActivity : ComponentActivity() {
             cmd.startsWith("search:") -> state.query = cmd.removePrefix("search:")
             cmd == "focus" -> state.focusSearch++
             cmd == "customize" -> state.customize = true
+            cmd == "widgets" -> state.pickWidget = true
         }
     }
 
@@ -182,6 +268,9 @@ class HomeState {
     var allApps by mutableStateOf(false)
     var newWorkspace by mutableStateOf(false)
     var customize by mutableStateOf(false)
+    var widgets by mutableStateOf<List<PlacedWidget>>(emptyList())
+    var editingWidget by mutableStateOf<Int?>(null)
+    var pickWidget by mutableStateOf(false)
     var reload by mutableIntStateOf(0)
     var focusSearch by mutableIntStateOf(0)
 
@@ -190,6 +279,8 @@ class HomeState {
         allApps = false
         newWorkspace = false
         customize = false
+        editingWidget = null
+        pickWidget = false
     }
 }
 
@@ -297,6 +388,10 @@ private fun Home(state: HomeState) {
             exit = fadeOut(spring(stiffness = BobGlass.springSnappy.stiffness)) + scaleOut(spring(stiffness = BobGlass.springSnappy.stiffness), targetScale = 0.96f),
         ) {
             AllAppsPanel(apps, actions) { state.allApps = false }
+        }
+
+        if (state.pickWidget) {
+            WidgetPicker(onPick = { activity.addWidget(it) }, onClose = { state.pickWidget = false })
         }
 
         if (state.customize) {
@@ -407,10 +502,27 @@ private fun HomeLayout(
     }
 
     @Composable
-    fun WorkspacesColumn(modifier: Modifier, columns: Int) {
+    fun WorkspacesColumn(modifier: Modifier, @Suppress("UNUSED_PARAMETER") columns: Int) {
+        val activity = context as HomeActivity
         Column(modifier) {
-            SectionTitle("Workspaces")
-            WorkspaceGrid(workspaces, columns, onLaunchWorkspace, onDeleteWorkspace) { state.newWorkspace = true }
+            if (look.showWorkspaces) {
+                SectionTitle("Workspaces", action = "New") { state.newWorkspace = true }
+                WorkspaceStrip(workspaces, onLaunchWorkspace, onDeleteWorkspace)
+                Spacer(Modifier.height(24.dp))
+            }
+            SectionTitle("Widgets", action = if (state.editingWidget != null) "Done" else "Add widget") {
+                if (state.editingWidget != null) state.editingWidget = null else state.pickWidget = true
+            }
+            WidgetBoard(
+                host = activity.widgetHost,
+                widgets = state.widgets,
+                editing = state.editingWidget,
+                onEdit = { state.editingWidget = it },
+                onChange = { activity.updateWidget(it) },
+                onRemove = { activity.removeWidget(it) },
+                onAdd = { state.pickWidget = true },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
         }
     }
 
@@ -418,9 +530,7 @@ private fun HomeLayout(
         Modifier.fillMaxSize().statusBarsPadding().padding(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 120.dp),
     ) {
         val landscape = maxWidth > maxHeight
-        if (!look.showWorkspaces) {
-            LeftColumn(Modifier.fillMaxWidth(if (landscape) 0.5f else 1f).fillMaxHeight())
-        } else if (landscape) {
+        if (landscape) {
             Row(Modifier.fillMaxSize()) {
                 LeftColumn(Modifier.weight(0.42f).fillMaxHeight())
                 Spacer(Modifier.width(64.dp))
@@ -689,6 +799,44 @@ private fun LayoutPreview(slots: List<Pair<String, Snap>>, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 AppCatalog.icon(context, pkg)?.let { Image(it.asImageBitmap(), null, Modifier.size(32.dp)) }
+            }
+        }
+    }
+}
+
+/** Workspaces as a horizontal strip of layout cards. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WorkspaceStrip(list: List<Workspace>, onLaunch: (Workspace) -> Unit, onDelete: (Workspace) -> Unit) {
+    val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
+    if (list.isEmpty()) {
+        Text("Save sets of apps that open together, side by side.", color = Secondary, fontSize = 15.sp)
+        return
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(list, key = { it.name }) { w ->
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                Column(
+                    Modifier
+                        .width(300.dp)
+                        .clip(shape)
+                        .background(GlassFill)
+                        .border(1.dp, Rim, shape)
+                        .combinedClickable(onClick = { onLaunch(w) }, onLongClick = { menu = true })
+                        .padding(12.dp),
+                ) {
+                    LayoutPreview(w.slots, Modifier.fillMaxWidth().aspectRatio(1.52f))
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(w.name, color = Label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("${w.slots.size} apps", color = Secondary, fontSize = 13.sp)
+                    }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch(w) })
+                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete(w) })
+                }
             }
         }
     }
