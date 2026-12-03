@@ -1,7 +1,6 @@
 package com.bobos.shell.shell
 
 import android.os.Bundle
-import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -28,8 +27,18 @@ class ComposeOverlayHost : LifecycleOwner, SavedStateRegistryOwner, ViewModelSto
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
     override val viewModelStore: ViewModelStore get() = store
 
-    fun attach(view: ComposeView) {
-        savedState.performRestore(Bundle())
+    private var restored = false
+
+    /**
+     * Attach to the view Compose will search from. For overlay windows that is
+     * the ComposeView itself; for an input method it must be the window's
+     * decor view, because Compose looks up the owners from the window root.
+     */
+    fun attach(view: android.view.View) {
+        if (!restored) {
+            savedState.performRestore(Bundle())
+            restored = true
+        }
         view.setViewTreeLifecycleOwner(this)
         view.setViewTreeSavedStateRegistryOwner(this)
         view.setViewTreeViewModelStoreOwner(this)

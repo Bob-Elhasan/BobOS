@@ -42,8 +42,12 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private val density by lazy { resources.displayMetrics.density }
     private var blurOn = false
 
+    /** Lifecycle for Compose inside the keyboard window. */
+    private val imeHost = com.bobos.shell.shell.ComposeOverlayHost()
+
     override fun onCreate() {
         super.onCreate()
+        window.window?.decorView?.let { imeHost.attach(it) }
         state = state.copy(language = Language.fromTag(prefs.getString(KeyboardPrefs.LANGUAGE, null)))
     }
 
@@ -114,14 +118,11 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     private val languageName = androidx.compose.runtime.mutableStateOf(Language.ENGLISH.displayName)
-    private val barHosts = ArrayList<com.bobos.shell.shell.ComposeOverlayHost>()
 
     /** iPad shortcut bar: edit actions left, language center, clipboard right. Real vector icons. */
     private fun buildShortcutBar(): View {
         val view = androidx.compose.ui.platform.ComposeView(this)
-        val host = com.bobos.shell.shell.ComposeOverlayHost()
-        host.attach(view)
-        barHosts += host
+        imeHost.attach(view)
         view.setContent {
             ShortcutBar(
                 language = languageName.value,
@@ -141,8 +142,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDestroy() {
-        barHosts.forEach { it.destroy() }
-        barHosts.clear()
+        imeHost.destroy()
         super.onDestroy()
     }
 
