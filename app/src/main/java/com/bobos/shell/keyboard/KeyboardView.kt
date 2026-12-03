@@ -12,6 +12,7 @@ import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 
 /** Keyboard state the view needs to draw key caps. */
 data class KeyboardState(
@@ -25,13 +26,20 @@ data class KeyboardState(
 }
 
 /**
- * Canvas-drawn laptop-style keyboard. Multi-touch, with key repeat on
- * Backspace and the arrow keys.
+ * iPad-style full-size keyboard (Bob Glass keyboard spec).
+ *
+ * - Feedback on touch-down; keys commit on release.
+ * - Flick down on a key to type its upper symbol (like iPad).
+ * - Touch and hold the space bar, then slide, to move the cursor (trackpad).
+ * - Backspace and arrows repeat while held.
+ * - Pen and finger behave the same; hover is ignored.
  */
 class KeyboardView(context: Context) : View(context) {
 
     interface Listener {
         fun onKey(key: Key)
+        fun onKeyFlick(key: Key.Glyph)
+        fun onCursor(dx: Int, dy: Int)
     }
 
     var listener: Listener? = null
@@ -42,36 +50,69 @@ class KeyboardView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** True when the window behind is blurred, so the board can be translucent. */
+    var translucent: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val rows = PcLayout.rows
     private val density = resources.displayMetrics.density
-    private val rowHeightPx = 54f * density
-    private val gapPx = 5f * density
-    private val padPx = 6f * density
+    private val rowHeightPx = 56f * density
+    private val gapPx = 7f * density
+    private val padPx = 7f * density
+    private val radiusPx = 5f * density
+    private val flickPx = 20f * density
+    private val trackStepX = 12f * density
+    private val trackStepY = 26f * density
 
     private val keyRects = ArrayList<Pair<RectF, Key>>()
     private val pressed = SparseArray<Key>()
+    private val downX = SparseArray<Float>()
+    private val downY = SparseArray<Float>()
     private val repeatHandler = Handler(Looper.getMainLooper())
 
-    private val bgPaint = Paint().apply { color = 0xFF0E1116.toInt() }
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E232B.toInt() }
-    private val modPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF161A20.toInt() }
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4F8CFF.toInt() }
-    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF39414D.toInt() }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE8ECF2.toInt()
-        textAlign = Paint.Align.CENTER
-        textSize = 20f * density
+    // Trackpad (space bar) state.
+    private var trackpadPointer = -1
+    private var trackpadActive = false
+    private var trackLastX = 0f
+    private var trackLastY = 0f
+    private val startTrackpad = Runnable {
+        trackpadActive = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
     }
-    private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF8A94A3.toInt()
-        textAlign = Paint.Align.LEFT
-        textSize = 11f * density
-    }
-    private val modTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFB8C0CC.toInt()
+
+    // iOS dark keyboard palette.
+    private val bgPaint = Paint()
+    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B5C61.toInt() }
+    private val functionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3B3F.toInt() }
+    private val pressedLetterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7D7E84.toInt() }
+    private val pressedFunctionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B5C61.toInt() }
+    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEDEDF0.toInt() }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x73000000 }
+    private val letterText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
         textAlign = Paint.Align.CENTER
-        textSize = 14f * density
-        typeface = Typeface.DEFAULT_BOLD
+        textSize = 23f * density
+    }
+    private val symbolText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x99FFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+        textSize = 13f * density
+    }
+    private val functionText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+        textSize = 15f * density
+        letterSpacing = 0.01f
+    }
+    private val iconText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+        textSize = 21f * density
+        typeface = Typeface.DEFAULT
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -96,75 +137,87 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun isLetterStyle(key: Key) = key is Key.Glyph || (key is Key.Action && key.special == Special.SPACE)
+
     override fun onDraw(canvas: Canvas) {
+        bgPaint.color = if (translucent) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt()
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-        val radius = 8f * density
         val s = state
         for ((rect, key) in keyRects) {
             val isPressed = (0 until pressed.size()).any { pressed.valueAt(it) === key }
+            val active = key is Key.Action && isActive(key.special, s)
             val paint = when {
-                isPressed -> pressedPaint
-                key is Key.Action && isActive(key.special, s) -> activePaint
-                key is Key.Action && key.special != Special.SPACE -> modPaint
-                else -> keyPaint
+                active -> activePaint
+                isPressed && isLetterStyle(key) -> pressedLetterPaint
+                isPressed -> pressedFunctionPaint
+                isLetterStyle(key) -> letterPaint
+                else -> functionPaint
             }
-            canvas.drawRoundRect(rect, radius, radius, paint)
-            drawLabel(canvas, rect, key, s)
+            // 1 dp bottom shadow gives keys their physical edge.
+            canvas.drawRoundRect(rect.left, rect.top + density, rect.right, rect.bottom + density, radiusPx, radiusPx, shadowPaint)
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
+            drawLabel(canvas, rect, key, s, active)
+        }
+        if (trackpadActive) {
+            // Dim the key caps while the space bar works as a trackpad, like iOS.
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { color = 0x66000000 })
         }
     }
 
     private fun isActive(special: Special, s: KeyboardState) = when (special) {
-        Special.SHIFT -> s.shift
+        Special.SHIFT -> s.shift || s.capsLock
         Special.CAPS -> s.capsLock
         Special.CTRL -> s.ctrl
         Special.ALT -> s.alt
         else -> false
     }
 
-    private fun drawLabel(canvas: Canvas, rect: RectF, key: Key, s: KeyboardState) {
-        val cy = rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
+    private fun baseline(rect: RectF, p: Paint, centerY: Float = rect.centerY()) = centerY - (p.descent() + p.ascent()) / 2
+
+    private fun drawLabel(canvas: Canvas, rect: RectF, key: Key, s: KeyboardState, active: Boolean) {
         when (key) {
             is Key.Glyph -> {
                 val main = s.language.output(key.base, if (key.base.isLetter()) s.letterShift else s.shift) ?: ""
-                canvas.drawText(capLabel(main), rect.centerX(), cy, textPaint)
-                // Secondary hint: the shifted character, or the US letter under a foreign layout.
-                val hint = when {
-                    s.language != Language.ENGLISH && key.base.isLetter() -> key.base.uppercaseChar().toString()
-                    !key.base.isLetter() && !s.shift -> s.language.output(key.base, true) ?: ""
-                    else -> ""
-                }
-                if (hint.isNotEmpty() && hint != main) {
-                    canvas.drawText(capLabel(hint), rect.left + 6 * density, rect.top + 14 * density, smallPaint)
+                // iPad style: symbol on top, main character below. Letters show only the letter.
+                val flick = s.language.output(key.base, true)
+                val showSymbol = !key.base.isLetter() && flick != null && flick != main && !s.shift
+                if (showSymbol) {
+                    canvas.drawText(capLabel(flick!!), rect.centerX(), baseline(rect, symbolText, rect.top + rect.height() * 0.3f), symbolText)
+                    canvas.drawText(capLabel(main), rect.centerX(), baseline(rect, letterText, rect.top + rect.height() * 0.64f), letterText)
+                } else {
+                    canvas.drawText(capLabel(main), rect.centerX(), baseline(rect, letterText), letterText)
+                    if (s.language != Language.ENGLISH && key.base.isLetter()) {
+                        canvas.drawText(key.base.uppercaseChar().toString(), rect.right - 9 * density, rect.top + 14 * density, symbolText)
+                    }
                 }
             }
             is Key.Action -> {
-                val label = when (key.special) {
-                    Special.SHIFT -> "⇧ Shift"
-                    Special.CAPS -> "Caps"
-                    Special.BACKSPACE -> "⌫"
-                    Special.ENTER -> "Enter ↵"
-                    Special.TAB -> "Tab ⇥"
-                    Special.ESC -> "Esc"
-                    Special.CTRL -> "Ctrl"
-                    Special.ALT -> "Alt"
-                    Special.LANG -> "🌐 ${s.language.shortLabel}"
-                    Special.SPACE -> s.language.displayName
-                    Special.LEFT -> "←"
-                    Special.RIGHT -> "→"
-                    Special.UP -> "↑"
-                    Special.DOWN -> "↓"
-                    Special.HIDE -> "⌨↓"
+                val (label, icon) = when (key.special) {
+                    Special.SHIFT -> (if (s.capsLock) "⇪" else "⇧") to true
+                    Special.CAPS -> "caps lock" to false
+                    Special.BACKSPACE -> "⌫" to true
+                    Special.ENTER -> "return" to false
+                    Special.TAB -> "tab" to false
+                    Special.ESC -> "esc" to false
+                    Special.CTRL -> "ctrl" to false
+                    Special.ALT -> "alt" to false
+                    Special.LANG -> "🌐" to true
+                    Special.SPACE -> (if (trackpadActive) "" else s.language.displayName) to false
+                    Special.LEFT -> "◀" to false
+                    Special.RIGHT -> "▶" to false
+                    Special.UP -> "▲" to false
+                    Special.DOWN -> "▼" to false
+                    Special.HIDE -> "⌨" to true
                 }
-                val p = if (key.special == Special.SPACE) smallPaint.also { it.textAlign = Paint.Align.CENTER } else modTextPaint
-                val y = rect.centerY() - (p.descent() + p.ascent()) / 2
-                canvas.drawText(label, rect.centerX(), y, p)
-                smallPaint.textAlign = Paint.Align.LEFT
+                val p = if (icon) iconText else functionText
+                p.color = if (active) 0xFF1B1C1F.toInt() else 0xFFFFFFFF.toInt()
+                canvas.drawText(label, rect.centerX(), baseline(rect, p), p)
+                p.color = 0xFFFFFFFF.toInt()
             }
         }
     }
 
     private fun keyAt(x: Float, y: Float): Key? {
-        // Generous hit targets: use the nearest key in the touched row.
         var best: Key? = null
         var bestDist = Float.MAX_VALUE
         for ((rect, key) in keyRects) {
@@ -186,6 +239,8 @@ class KeyboardView(context: Context) : View(context) {
         Special.BACKSPACE, Special.LEFT, Special.RIGHT, Special.UP, Special.DOWN,
     )
 
+    private fun isSpace(key: Key) = key is Key.Action && key.special == Special.SPACE
+
     private fun startRepeat(key: Key) {
         val tick = object : Runnable {
             override fun run() {
@@ -204,22 +259,63 @@ class KeyboardView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val key = keyAt(event.getX(index), event.getY(index)) ?: return true
                 pressed.put(id, key)
+                downX.put(id, event.getX(index))
+                downY.put(id, event.getY(index))
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (isRepeatable(key)) {
                     listener?.onKey(key)
                     startRepeat(key)
                 }
+                if (isSpace(key)) {
+                    trackpadPointer = id
+                    trackLastX = event.getX(index)
+                    trackLastY = event.getY(index)
+                    repeatHandler.postDelayed(startTrackpad, 350)
+                }
                 invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (trackpadPointer >= 0) {
+                    val i = event.findPointerIndex(trackpadPointer)
+                    if (i >= 0) {
+                        val x = event.getX(i)
+                        val y = event.getY(i)
+                        if (!trackpadActive && abs(x - downX.get(trackpadPointer, x)) > trackStepX * 1.5f) {
+                            // Dragging the space bar right away also starts the trackpad.
+                            repeatHandler.removeCallbacks(startTrackpad)
+                            startTrackpad.run()
+                        }
+                        if (trackpadActive) {
+                            val stepsX = ((x - trackLastX) / trackStepX).toInt()
+                            val stepsY = ((y - trackLastY) / trackStepY).toInt()
+                            if (stepsX != 0 || stepsY != 0) {
+                                listener?.onCursor(stepsX, stepsY)
+                                trackLastX += stepsX * trackStepX
+                                trackLastY += stepsY * trackStepY
+                            }
+                        }
+                    }
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val key = pressed.get(id)
                 pressed.remove(id)
                 repeatHandler.removeCallbacksAndMessages(null)
-                if (key != null && !isRepeatable(key)) listener?.onKey(key)
+                val wasTrackpad = id == trackpadPointer && trackpadActive
+                if (id == trackpadPointer) {
+                    trackpadPointer = -1
+                    trackpadActive = false
+                }
+                if (key != null && !isRepeatable(key) && !wasTrackpad) {
+                    val dy = event.getY(index) - downY.get(id, event.getY(index))
+                    if (key is Key.Glyph && dy > flickPx) listener?.onKeyFlick(key) else listener?.onKey(key)
+                }
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 pressed.clear()
+                trackpadPointer = -1
+                trackpadActive = false
                 repeatHandler.removeCallbacksAndMessages(null)
                 invalidate()
             }

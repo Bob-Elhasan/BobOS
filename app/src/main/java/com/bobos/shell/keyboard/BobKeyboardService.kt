@@ -1,40 +1,47 @@
 package com.bobos.shell.keyboard
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.bobos.shell.ui.BobGlass
+import kotlin.math.abs
 
 /**
- * Bob Keyboard.
+ * Bob Keyboard: iPad-style on-screen keyboard that shares one language with
+ * the physical Smart Magnetic Keyboard.
  *
- * One language state is shared by the on-screen keyboard and the physical
- * Smart Magnetic Keyboard. While Bob Keyboard is the active input method,
- * physical key presses pass through [onKeyDown] first, so Bob Keyboard can
- * type the selected language on the physical keys too and switch language
- * with Ctrl+Space or Alt+Shift, like a PC.
- *
- * For best results, leave Huawei's physical keyboard layout on English (US).
+ * While Bob Keyboard is the active input method, physical key presses pass
+ * through [onKeyDown] first, so it can type the selected language on the
+ * physical keys and switch language with Ctrl+Space, Logo+Space or Alt+Shift.
+ * Leave Huawei's physical keyboard layout on English (US).
  */
 class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private var state = KeyboardState()
     private var keyboardView: KeyboardView? = null
-    private var stripLanguage: TextView? = null
+    private var languageLabel: TextView? = null
     private var lastShiftTap = 0L
+    private var lastSpaceAt = 0L
+    private var autoShifted = false
     private val consumedHardKeys = HashSet<Int>()
     private val prefs by lazy { getSharedPreferences(KeyboardPrefs.FILE, Context.MODE_PRIVATE) }
+    private val density by lazy { resources.displayMetrics.density }
+    private var blurOn = false
 
     override fun onCreate() {
         super.onCreate()
@@ -44,21 +51,33 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     // ---------------------------------------------------------------- views
 
     override fun onCreateInputView(): View {
+        blurOn = runCatching {
+            if (BobGlass.crossWindowBlurEnabled(this)) {
+                window.window?.setBackgroundBlurRadius((40 * density).toInt())
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0E1116.toInt())
+            setBackgroundColor(if (blurOn) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt())
         }
-        root.addView(buildShortcutStrip())
+        root.addView(buildShortcutBar())
         keyboardView = KeyboardView(this).also {
             it.listener = this
             it.state = state
+            it.translucent = blurOn
             root.addView(it)
         }
         return root
     }
 
     /** Shown instead of the full keyboard while the physical keyboard is attached. */
-    override fun onCreateCandidatesView(): View = buildShortcutStrip()
+    override fun onCreateCandidatesView(): View = buildShortcutBar().apply {
+        setBackgroundColor(0xF21B1C1F.toInt())
+    }
 
     override fun onEvaluateInputViewShown(): Boolean {
         val shown = super.onEvaluateInputViewShown()
@@ -72,66 +91,79 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     }
 
-    private fun buildShortcutStrip(): View {
-        val d = resources.displayMetrics.density
-        val row = LinearLayout(this).apply {
+    /** iPad shortcut bar: edit actions left, language center, clipboard right. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildShortcutBar(): View {
+        val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), 0)
+            val pad = (10 * density).toInt()
+            setPadding(pad, (4 * density).toInt(), pad, 0)
+            minimumHeight = (44 * density).toInt()
         }
-        fun chip(label: String, action: () -> Unit): TextView = TextView(this).apply {
+        fun button(label: String, description: String, action: () -> Unit) = TextView(this).apply {
             text = label
+            contentDescription = description
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            layoutParams = LinearLayout.LayoutParams((48 * density).toInt(), (40 * density).toInt())
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                action()
+            }
+            setOnTouchListener { v, e ->
+                v.alpha = if (e.actionMasked == MotionEvent.ACTION_DOWN) 0.45f else 1f
+                false
+            }
+        }
+        bar.addView(button("↶", "Undo") { sendChord(KeyEvent.KEYCODE_Z, CTRL) })
+        bar.addView(button("↷", "Redo") { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) })
+        bar.addView(button("📋", "Paste") { currentInputConnection?.performContextMenuAction(android.R.id.paste) })
+
+        val lang = TextView(this).apply {
+            text = state.language.displayName
             textSize = 14f
-            setTextColor(0xFFE8ECF2.toInt())
-            setBackgroundColor(0xFF1E232B.toInt())
-            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
-            setOnClickListener { action() }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-            lp.marginEnd = (6 * d).toInt()
-            layoutParams = lp
+            gravity = Gravity.CENTER
+            setTextColor(0x99FFFFFF.toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            setOnClickListener { toggleLanguage() }
         }
-        val lang = chip(languageChipText()) { toggleLanguage() }
-        stripLanguage = lang
-        row.addView(lang)
-        row.addView(chip("Undo") { sendChord(KeyEvent.KEYCODE_Z, CTRL) })
-        row.addView(chip("Redo") { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) })
-        row.addView(chip("Cut") { currentInputConnection?.performContextMenuAction(android.R.id.cut) })
-        row.addView(chip("Copy") { currentInputConnection?.performContextMenuAction(android.R.id.copy) })
-        row.addView(chip("Paste") { currentInputConnection?.performContextMenuAction(android.R.id.paste) })
-        row.addView(chip("Select all") { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) })
-        row.addView(chip("Home") { sendChord(KeyEvent.KEYCODE_MOVE_HOME, 0) })
-        row.addView(chip("End") { sendChord(KeyEvent.KEYCODE_MOVE_END, 0) })
-        row.addView(chip("Keyboards") { showPicker() })
-        return HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(row)
-        }
-    }
+        languageLabel = lang
+        bar.addView(lang)
 
-    private fun languageChipText() = "🌐 ${state.language.displayName}"
-
-    private fun showPicker() {
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        bar.addView(button("✂", "Cut") { currentInputConnection?.performContextMenuAction(android.R.id.cut) })
+        bar.addView(button("⧉", "Copy") { currentInputConnection?.performContextMenuAction(android.R.id.copy) })
+        bar.addView(button("⬚", "Select all") { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) })
+        bar.addView(button("⌨", "Switch keyboard") {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        })
+        return bar
     }
 
     private fun render() {
         keyboardView?.state = state
-        stripLanguage?.text = languageChipText()
+        languageLabel?.text = state.language.displayName
     }
 
     // ------------------------------------------------------------ on-screen
 
     override fun onKey(key: Key) {
         when (key) {
-            is Key.Glyph -> typeGlyph(key.base)
+            is Key.Glyph -> typeGlyph(key.base, flick = false)
             is Key.Action -> onAction(key.special)
         }
     }
 
-    private fun typeGlyph(base: Char) {
+    override fun onKeyFlick(key: Key.Glyph) = typeGlyph(key.base, flick = true)
+
+    override fun onCursor(dx: Int, dy: Int) {
+        repeat(abs(dx)) { sendChord(if (dx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, 0) }
+        repeat(abs(dy)) { sendChord(if (dy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, 0) }
+    }
+
+    private fun typeGlyph(base: Char, flick: Boolean) {
         val ic = currentInputConnection ?: return
         if (state.ctrl || state.alt) {
             // Ctrl/Alt chords go to the app as real key events, like a physical keyboard.
@@ -147,16 +179,22 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             render()
             return
         }
-        val shifted = if (base.isLetter()) state.letterShift else state.shift
+        val shifted = when {
+            flick -> true
+            base.isLetter() -> state.letterShift
+            else -> state.shift
+        }
         state.language.output(base, shifted)?.let { ic.commitText(it, 1) }
+        lastSpaceAt = 0L
         if (state.shift) {
             state = state.copy(shift = false)
-            render()
+            autoShifted = false
         }
+        updateAutoShift()
+        render()
     }
 
     private fun onAction(special: Special) {
-        val ic = currentInputConnection
         val nav = (if (state.shift) SHIFT else 0) or (if (state.ctrl) CTRL else 0)
         when (special) {
             Special.SHIFT -> {
@@ -166,6 +204,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                 } else {
                     state.copy(shift = !state.shift)
                 }
+                autoShifted = false
                 lastShiftTap = now
             }
             Special.CAPS -> state = state.copy(capsLock = !state.capsLock)
@@ -173,11 +212,22 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             Special.ALT -> state = state.copy(alt = !state.alt)
             Special.LANG -> toggleLanguage()
             Special.SPACE -> {
-                if (state.ctrl) toggleLanguage() else ic?.commitText(" ", 1)
-                state = state.copy(ctrl = false)
+                if (state.ctrl) {
+                    toggleLanguage()
+                    state = state.copy(ctrl = false)
+                } else {
+                    typeSpace()
+                }
             }
-            Special.BACKSPACE -> sendChord(KeyEvent.KEYCODE_DEL, if (state.ctrl) CTRL else 0)
-            Special.ENTER -> enter()
+            Special.BACKSPACE -> {
+                sendChord(KeyEvent.KEYCODE_DEL, if (state.ctrl) CTRL else 0)
+                lastSpaceAt = 0L
+                updateAutoShift()
+            }
+            Special.ENTER -> {
+                enter()
+                updateAutoShift()
+            }
             Special.TAB -> sendChord(KeyEvent.KEYCODE_TAB, if (state.shift) SHIFT else 0)
             Special.ESC -> sendChord(KeyEvent.KEYCODE_ESCAPE, 0)
             Special.LEFT -> sendChord(KeyEvent.KEYCODE_DPAD_LEFT, nav)
@@ -187,6 +237,47 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             Special.HIDE -> requestHideSelf(0)
         }
         render()
+    }
+
+    /** iOS: double-tap space types ". " after a word. */
+    private fun typeSpace() {
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        if (now - lastSpaceAt < 450 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit() && isPlainText()) {
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+            lastSpaceAt = 0L
+        } else {
+            ic.commitText(" ", 1)
+            lastSpaceAt = now
+        }
+        updateAutoShift()
+    }
+
+    private fun isPlainText(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+    }
+
+    /** iOS auto-capitalization, driven by what the app asks for. */
+    private fun updateAutoShift() {
+        if (state.capsLock || state.language != Language.ENGLISH) return
+        val info = currentInputEditorInfo ?: return
+        val ic = currentInputConnection ?: return
+        val caps = ic.getCursorCapsMode(info.inputType) != 0
+        if (caps && !state.shift) {
+            state = state.copy(shift = true)
+            autoShifted = true
+        } else if (!caps && autoShifted) {
+            state = state.copy(shift = false)
+            autoShifted = false
+        }
     }
 
     private fun enter() {
@@ -221,6 +312,10 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun toggleLanguage() {
         state = state.copy(language = state.language.next())
         prefs.edit().putString(KeyboardPrefs.LANGUAGE, state.language.tag).apply()
+        if (state.language != Language.ENGLISH && autoShifted) {
+            state = state.copy(shift = false)
+            autoShifted = false
+        }
         render()
         if (keyboardView?.isShown != true) {
             Toast.makeText(this, state.language.displayName, Toast.LENGTH_SHORT).show()
@@ -276,6 +371,9 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             language = Language.fromTag(prefs.getString(KeyboardPrefs.LANGUAGE, null)),
             shift = false, ctrl = false, alt = false,
         )
+        autoShifted = false
+        lastSpaceAt = 0L
+        updateAutoShift()
         render()
     }
 

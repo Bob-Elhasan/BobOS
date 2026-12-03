@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -55,7 +56,7 @@ class DockOverlay(private val context: Context) {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = (16 * density).toInt()
+            y = restingY()
         }
         root = layout
         params = lp
@@ -75,6 +76,23 @@ class DockOverlay(private val context: Context) {
             BobGlass.backgroundBlurDrawable(layout, (m.blurDp * density).toInt(), BobGlass.Radius.XL * density)
                 ?.let { layout.background = LayerDrawable(arrayOf(it, glass)) }
         }
+    }
+
+    /** Sits just above Huawei's gesture bar so it never steals the home swipe. */
+    private fun restingY(): Int {
+        val insets = wm.currentWindowMetrics.windowInsets.getInsets(
+            WindowInsets.Type.systemGestures() or WindowInsets.Type.navigationBars(),
+        )
+        return insets.bottom + (10 * density).toInt()
+    }
+
+    /** After rotation: back to bottom center, above the gesture bar. */
+    fun onDisplayChanged() {
+        val p = params ?: return
+        val r = root ?: return
+        p.x = 0
+        p.y = restingY()
+        runCatching { wm.updateViewLayout(r, p) }
     }
 
     fun hide() {

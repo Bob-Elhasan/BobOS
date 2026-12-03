@@ -153,7 +153,7 @@ Use `HapticFeedbackConstants` only at causal moments: `CLOCK_TICK` on snap point
 | Window caption (Bob OS controls) | `glass.clear` | `sm` | 32 dp | default, hover, pressed; buttons: snap menu, minimize, maximize/restore, close |
 | Search field | `fill.control` | `full` | 40 dp | empty (placeholder "Search apps, settings and files"), typing, results |
 | Switch | track `full` | `full` | 51 x 31 dp | off, on, pressed (thumb widens), disabled |
-| Keyboard key | `solid` raised: `#2A2E36` dark | `xs` | 54 dp tall | default, pressed (lighter + pop-up preview for letters), modifier active (accent) |
+| Keyboard key | iPad style: letter keys `#5B5C61`, function keys `#3A3B3F`, board `#1B1C1F` (85% with blur), 1 dp bottom shadow | 5 dp | 56 dp tall, 7 dp gaps | default, pressed (lighter, on touch-down), modifier active (white key, dark label), trackpad (space hold: caps dim) |
 
 ## 11. Responsive (two postures, one device)
 
