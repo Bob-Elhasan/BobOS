@@ -5,4 +5,14 @@
         <item name="android:navigationBarColor">#FF0E1116</item>
         <item name="android:windowBackground">#FF0E1116</item>
     </style>
+
+    <!-- Home: transparent so the system wallpaper shows through. -->
+    <style name="Theme.BobOS.Home" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
 </resources>
