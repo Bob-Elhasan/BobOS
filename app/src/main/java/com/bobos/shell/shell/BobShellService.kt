@@ -43,6 +43,7 @@ class BobShellService : AccessibilityService() {
             when (intent.action) {
                 ACTION_PAUSE -> setPaused(true)
                 ACTION_RESUME -> setPaused(false)
+                ACTION_SWITCHER -> toggleSwitcher()
             }
         }
     }
@@ -58,6 +59,7 @@ class BobShellService : AccessibilityService() {
         registerReceiver(controlReceiver, IntentFilter().apply {
             addAction(ACTION_PAUSE)
             addAction(ACTION_RESUME)
+            addAction(ACTION_SWITCHER)
         })
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
         postStatusNotification()
@@ -274,6 +276,7 @@ class BobShellService : AccessibilityService() {
         private const val KEY_PAUSED = "paused"
         const val ACTION_PAUSE = "com.bobos.shell.PAUSE"
         const val ACTION_RESUME = "com.bobos.shell.RESUME"
+        const val ACTION_SWITCHER = "com.bobos.shell.SWITCHER"
 
         @Volatile
         var running: Boolean = false

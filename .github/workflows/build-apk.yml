@@ -64,3 +64,40 @@ jobs:
             --title "Bob OS (build ${{ github.run_number }})" \
             --notes "Built from ${{ github.sha }}. BobOS.apk is the Bob OS app (Device Lab, Huawei Hub, Bob Keyboard). BobOS-Taskbar-legacy.apk is the old Taskbar-based build." \
             --latest
+
+  # Visual QA: run Bob OS on an Android 12 (API 31) emulator shaped like the
+  # SLG-W09 (2800x1840, 287 dpi) and screenshot every main surface.
+  screens:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: BobOS-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator and capture screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: false
+          script: bash .github/scripts/screens.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens/

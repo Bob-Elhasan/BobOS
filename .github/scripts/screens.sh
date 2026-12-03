@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Runs on the CI emulator: installs Bob OS on a simulated SLG-W09 and
+# screenshots every main surface into screens/.
+set -u
+PKG=com.bobos.shell
+OUT=screens
+mkdir -p "$OUT"
+
+shot() {
+  sleep "${2:-2}"
+  adb exec-out screencap -p > "$OUT/$1.png"
+  echo "captured $1"
+}
+
+# Match the tablet: 2800x1840 landscape at 287 dpi.
+adb shell wm size 2800x1840
+adb shell wm density 287
+adb shell settings put system user_rotation 1
+adb shell settings put system accelerometer_rotation 0
+
+adb install -r -g BobOS.apk
+
+# Sample data: first launcher apps on the emulator become pins, favorites and a workspace.
+mapfile -t APPS < <(adb shell cmd package query-activities --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+  | tr -d '\r' | grep '/' | grep -v "$PKG" | head -8)
+echo "apps: ${APPS[*]}"
+
+pins=""
+favs=""
+for c in "${APPS[@]:0:5}"; do
+  p="${c%%/*}"; a="${c#*/}"; [[ "$a" == .* ]] && a="$p$a"
+  label="${p##*.}"
+  pins+="${label}|${p}|${a}&#10;"
+  favs+="${p},"
+done
+p0="${APPS[0]%%/*}"; p1="${APPS[1]%%/*}"; p2="${APPS[2]%%/*}"
+
+cat > bob_dock.xml <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="enabled" value="true" />
+    <string name="hide_mode">ALWAYS_SHOW</string>
+    <string name="pins">${pins}</string>
+</map>
+XML
+cat > bob_home.xml <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="favorites">${favs%,}</string>
+    <string name="workspaces">[{&quot;name&quot;:&quot;Writing&quot;,&quot;slots&quot;:[{&quot;pkg&quot;:&quot;${p0}&quot;,&quot;snap&quot;:&quot;LEFT_TWO_THIRDS&quot;},{&quot;pkg&quot;:&quot;${p1}&quot;,&quot;snap&quot;:&quot;RIGHT_THIRD&quot;}]},{&quot;name&quot;:&quot;Research&quot;,&quot;slots&quot;:[{&quot;pkg&quot;:&quot;${p0}&quot;,&quot;snap&quot;:&quot;LEFT&quot;},{&quot;pkg&quot;:&quot;${p1}&quot;,&quot;snap&quot;:&quot;TOP_RIGHT&quot;},{&quot;pkg&quot;:&quot;${p2}&quot;,&quot;snap&quot;:&quot;BOTTOM_RIGHT&quot;}]}]</string>
+</map>
+XML
+
+adb shell am force-stop $PKG
+for f in bob_dock.xml bob_home.xml; do
+  adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/$f'" < "$f"
+done
+
+# Shell service, keyboard and home app, as on the tablet.
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.shell.BobShellService
+adb shell settings put secure accessibility_enabled 1
+adb shell ime enable $PKG/.keyboard.BobKeyboardService
+adb shell ime set $PKG/.keyboard.BobKeyboardService
+adb shell cmd package set-home-activity $PKG/.home.HomeActivity
+adb shell settings put global enable_freeform_support 1
+
+# Open a few apps so recents and previews exist.
+for c in "${APPS[@]:0:3}"; do
+  adb shell am start -n "$c" >/dev/null 2>&1
+  sleep 4
+done
+
+adb shell input keyevent KEYCODE_HOME
+shot 01-home 4
+
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug allapps
+shot 02-all-apps 3
+
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug search:se
+shot 03-search 3
+
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug workspace
+shot 04-new-workspace 3
+
+adb shell input keyevent KEYCODE_HOME
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG
+shot 05-switcher 3
+adb shell input keyevent KEYCODE_ESCAPE
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null 2>&1
+
+# Keyboard: focus the Bob OS keyboard test field via the settings app's keyboard page.
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug focus
+shot 06-keyboard 4
+
+adb shell am start -n $PKG/.MainActivity
+shot 07-bob-os-app 3
+
+# Portrait.
+adb shell input keyevent KEYCODE_HOME
+adb shell settings put system user_rotation 0
+shot 08-home-portrait 4
+
+adb logcat -d -t 400 '*:E' > "$OUT/errors.txt" 2>/dev/null
+ls -la "$OUT"

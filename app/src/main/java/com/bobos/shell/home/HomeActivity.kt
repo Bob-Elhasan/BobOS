@@ -129,6 +129,24 @@ class HomeActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) { Home(state) }
         }
+        handleDebug(intent)
+    }
+
+    /**
+     * Debug builds only: lets the cloud emulator open panels for screenshots,
+     * e.g. `am start -n com.bobos.shell/.home.HomeActivity --es bob_debug allapps`.
+     */
+    private fun handleDebug(intent: Intent?) {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val cmd = intent?.getStringExtra("bob_debug") ?: return
+        if (!debuggable) return
+        state.dismissAll()
+        when {
+            cmd == "allapps" -> state.allApps = true
+            cmd == "workspace" -> state.newWorkspace = true
+            cmd.startsWith("search:") -> state.query = cmd.removePrefix("search:")
+            cmd == "focus" -> state.focusSearch++
+        }
     }
 
     override fun onResume() {
@@ -140,6 +158,7 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         state.dismissAll()
+        handleDebug(intent)
     }
 
     /** Blur the wallpaper behind All Apps when the firmware allows it. */
@@ -157,6 +176,7 @@ class HomeState {
     var allApps by mutableStateOf(false)
     var newWorkspace by mutableStateOf(false)
     var reload by mutableIntStateOf(0)
+    var focusSearch by mutableIntStateOf(0)
 
     fun dismissAll() {
         query = ""
@@ -185,6 +205,7 @@ private fun Home(state: HomeState) {
     }
 
     LaunchedEffect(state.allApps) { activity.setWallpaperBlur(state.allApps) }
+    LaunchedEffect(state.focusSearch) { if (state.focusSearch > 0) runCatching { searchFocus.requestFocus() } }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(2200)
