@@ -57,6 +57,27 @@
             </intent-filter>
         </activity>
 
+        <!-- "Add to home screen" requests (GBox's Google apps, Chrome-style apps). -->
+        <activity
+            android:name=".home.AddShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".home.LegacyShortcutReceiver"
+            android:exported="true"
+            android:permission="com.android.launcher.permission.INSTALL_SHORTCUT">
+            <intent-filter>
+                <action android:name="com.android.launcher.action.INSTALL_SHORTCUT" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".keyboard.BobKeyboardService"
             android:exported="true"

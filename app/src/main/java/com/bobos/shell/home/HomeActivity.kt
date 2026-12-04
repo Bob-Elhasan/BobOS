@@ -330,10 +330,17 @@ private fun Home(state: HomeState) {
             toast = if (DockPins.isPinned(context, app)) "Pinned ${app.label} to the dock" else "Unpinned ${app.label}"
         },
         info = { app ->
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
+            val pkg = Shortcuts.find(context, app.packageName)?.owner ?: app.packageName
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
         },
         uninstall = { app ->
-            context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+            if (Shortcuts.isShortcut(app.packageName)) {
+                Shortcuts.remove(context, app.packageName)
+                refreshLists()
+                state.reload++
+            } else {
+                context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+            }
         },
         isFavorite = { app -> app.packageName in favorites },
         isDocked = { app -> DockPins.isPinned(context, app) },
@@ -697,7 +704,10 @@ private fun AppIcon(app: AppEntry, actions: AppActions, iconDp: Int = 68) {
                 onClick = { menu = false; actions.toggleDock(app) },
             )
             DropdownMenuItem(text = { Text("App info") }, onClick = { menu = false; actions.info(app) })
-            DropdownMenuItem(text = { Text("Uninstall") }, onClick = { menu = false; actions.uninstall(app) })
+            DropdownMenuItem(
+                text = { Text(if (Shortcuts.isShortcut(app.packageName)) "Remove shortcut" else "Uninstall") },
+                onClick = { menu = false; actions.uninstall(app) },
+            )
         }
     }
 }

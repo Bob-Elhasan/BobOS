@@ -256,7 +256,11 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             tooltipText = app.label
         }
         val image = ImageView(context).apply {
-            runCatching { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+            if (com.bobos.shell.home.Shortcuts.isShortcut(app.packageName)) {
+                com.bobos.shell.home.AppCatalog.icon(context, app.packageName)?.let { setImageBitmap(it) }
+            } else {
+                runCatching { setImageDrawable(context.packageManager.getApplicationIcon(app.packageName)) }
+            }
             layoutParams = LinearLayout.LayoutParams(icon, icon)
         }
         val dot = View(context).apply {

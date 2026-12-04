@@ -49,9 +49,12 @@ object WindowLauncher {
         .setClassName(app.packageName, app.activity)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun launchNormal(context: Context, app: AppEntry): Result<Unit> = runCatching {
-        context.startActivity(intentFor(app))
-    }
+    fun launchNormal(context: Context, app: AppEntry): Result<Unit> =
+        if (com.bobos.shell.home.Shortcuts.isShortcut(app.packageName)) {
+            com.bobos.shell.home.Shortcuts.launch(context, app.packageName)
+        } else {
+            runCatching { context.startActivity(intentFor(app)) }
+        }
 
     /** Opens the app next to the current one (split screen) if the system allows it. */
     fun launchAdjacent(context: Context, app: AppEntry): Result<Unit> = runCatching {
@@ -67,10 +70,14 @@ object WindowLauncher {
         val modeSet = runCatching {
             HiddenApiBypass.invoke(ActivityOptions::class.java, options, "setLaunchWindowingMode", WINDOWING_MODE_FREEFORM)
         }
-        context.startActivity(
-            intentFor(app).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
-            options.toBundle(),
-        )
+        if (com.bobos.shell.home.Shortcuts.isShortcut(app.packageName)) {
+            com.bobos.shell.home.Shortcuts.launch(context, app.packageName, options.toBundle()).getOrThrow()
+        } else {
+            context.startActivity(
+                intentFor(app).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+                options.toBundle(),
+            )
+        }
         if (modeSet.isSuccess) "Launch sent with windowing mode 5" else "Launch sent, but windowing mode call failed: ${modeSet.exceptionOrNull()?.message}"
     }
 

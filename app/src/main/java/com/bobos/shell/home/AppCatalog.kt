@@ -26,6 +26,7 @@ object AppCatalog {
             .filter { it.activityInfo.packageName != context.packageName || it.activityInfo.name.endsWith("MainActivity") }
             .map { AppEntry(it.loadLabel(pm).toString(), it.activityInfo.packageName, it.activityInfo.name) }
             .distinctBy { it.packageName + "/" + it.activity }
+            .plus(Shortcuts.asEntries(context))
             .sortedBy { it.label.lowercase() }
         cached = list
         return list
@@ -35,6 +36,7 @@ object AppCatalog {
 
     fun icon(context: Context, pkg: String, sizePx: Int = 144): Bitmap? {
         icons.get(pkg)?.let { return it }
+        if (Shortcuts.isShortcut(pkg)) return Shortcuts.icon(context, pkg)?.also { icons.put(pkg, it) }
         return runCatching {
             context.packageManager.getApplicationIcon(pkg).toBitmap(sizePx, sizePx).also { icons.put(pkg, it) }
         }.getOrNull()

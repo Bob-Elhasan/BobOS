@@ -139,7 +139,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     /** Shown instead of the full keyboard while the physical keyboard is attached. */
-    override fun onCreateCandidatesView(): View = buildShortcutBar().apply {
+    override fun onCreateCandidatesView(): View = buildShortcutBar(forCandidates = true).apply {
         setBackgroundColor(0xF21B1C1F.toInt())
     }
 
@@ -181,7 +181,36 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private val languageName = androidx.compose.runtime.mutableStateOf(Language.ENGLISH.displayName)
 
     /** iPad shortcut bar: edit actions left, language center, clipboard right. Real vector icons. */
-    private fun buildShortcutBar(): View {
+    /** Autofill chips (NordPass and other password managers) sit over the bar's centre. */
+    private var inputStrip: LinearLayout? = null
+    private var candidatesStrip: LinearLayout? = null
+
+    private fun buildShortcutBar(forCandidates: Boolean = false): View {
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(buildComposeBar())
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xFF1B1C1F.toInt())
+            visibility = View.GONE
+        }
+        val scroller = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(strip)
+        }
+        frame.addView(
+            scroller,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER,
+            ),
+        )
+        if (forCandidates) candidatesStrip = strip else inputStrip = strip
+        return frame
+    }
+
+    private fun buildComposeBar(): View {
         val view = androidx.compose.ui.platform.ComposeView(this)
         imeHost.attach(view)
         view.setContent {
@@ -211,6 +240,76 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun render() {
         keyboardView?.state = state
         languageName.value = state.language.displayName
+    }
+
+    // ---------------------------------------------------- inline autofill
+
+    /** Ask password managers to show their suggestions inside the keyboard bar. */
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? {
+        val chip = androidx.autofill.inline.v1.InlineSuggestionUi.newStyleBuilder()
+            .setSingleIconChipStyle(
+                androidx.autofill.inline.common.ViewStyle.Builder()
+                    .setBackground(android.graphics.drawable.Icon.createWithResource(this, com.bobos.shell.R.drawable.inline_chip_bg))
+                    .setPadding(12, 0, 12, 0)
+                    .build(),
+            )
+            .setChipStyle(
+                androidx.autofill.inline.common.ViewStyle.Builder()
+                    .setBackground(android.graphics.drawable.Icon.createWithResource(this, com.bobos.shell.R.drawable.inline_chip_bg))
+                    .setPadding(16, 0, 16, 0)
+                    .build(),
+            )
+            .setTitleStyle(
+                androidx.autofill.inline.common.TextViewStyle.Builder()
+                    .setTextColor(android.graphics.Color.WHITE)
+                    .setTextSize(15f)
+                    .build(),
+            )
+            .setSubtitleStyle(
+                androidx.autofill.inline.common.TextViewStyle.Builder()
+                    .setTextColor(0x99FFFFFF.toInt())
+                    .setTextSize(13f)
+                    .build(),
+            )
+            .build()
+        val styles = androidx.autofill.inline.UiVersions.newStylesBuilder().addStyle(chip).build()
+        val min = android.util.Size((80 * density).toInt(), (34 * density).toInt())
+        val max = android.util.Size((420 * density).toInt(), (38 * density).toInt())
+        val spec = android.widget.inline.InlinePresentationSpec.Builder(min, max).setStyle(styles).build()
+        return android.view.inputmethod.InlineSuggestionsRequest.Builder(listOf(spec))
+            .setMaxSuggestionCount(6)
+            .build()
+    }
+
+    /** Show the chips; tapping one fills the field (the password manager does the filling). */
+    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
+        val strip = (if (keyboardView?.isShown == true) inputStrip else candidatesStrip ?: inputStrip) ?: return false
+        strip.removeAllViews()
+        val suggestions = response.inlineSuggestions
+        strip.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+        val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (38 * density).toInt())
+        suggestions.forEach { suggestion ->
+            runCatching {
+                suggestion.inflate(this, size, mainExecutor) { view ->
+                    if (view != null) {
+                        strip.addView(
+                            view,
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                marginEnd = (8 * density).toInt()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (suggestions.isNotEmpty() && !isInputViewShown) setCandidatesViewShown(true)
+        return true
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        inputStrip?.let { it.removeAllViews(); it.visibility = View.GONE }
+        candidatesStrip?.let { it.removeAllViews(); it.visibility = View.GONE }
     }
 
     // ------------------------------------------------------------ on-screen
