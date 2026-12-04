@@ -63,7 +63,7 @@ class SnapFlyout(private val context: Context) {
         val h = ComposeOverlayHost()
         val v = ComposeView(context)
         h.attach(v)
-        v.setContent { Flyout(task) }
+        v.setContent { com.bobos.shell.ui.BobTheme { Flyout(task) } }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -99,18 +99,18 @@ class SnapFlyout(private val context: Context) {
                 Modifier
                     .padding(top = 48.dp)
                     .clip(shape)
-                    .background(Color(0xF714161B))
-                    .border(1.dp, Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF))), shape)
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
+                    
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(18.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppCatalog.icon(context, task.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(22.dp)) }
                     Spacer(Modifier.width(10.dp))
-                    Text("Snap layouts", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Snap layouts", color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(120.dp))
                     Text(
-                        "Close window", color = Color(0xFFFF6B6B), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        "Close window", color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).clickable { hide(); Windows.close(task) }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
@@ -127,7 +127,7 @@ class SnapFlyout(private val context: Context) {
     @Composable
     private fun LayoutTile(zones: List<Snap>, onPick: (Snap) -> Unit) {
         BoxWithConstraints(
-            Modifier.size(width = 120.dp, height = 79.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x14FFFFFF)).padding(3.dp),
+            Modifier.size(width = 120.dp, height = 79.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow).padding(3.dp),
         ) {
             zones.forEach { snap ->
                 val f = WindowLauncher.fraction(snap)
@@ -137,7 +137,7 @@ class SnapFlyout(private val context: Context) {
                         .padding(start = maxWidth * f[0] + gap / 2, top = maxHeight * f[1] + gap / 2)
                         .size(maxWidth * (f[2] - f[0]) - gap, maxHeight * (f[3] - f[1]) - gap)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0x33FFFFFF))
+                        .background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer)
                         .clickable { onPick(snap) },
                 )
             }

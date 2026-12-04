@@ -1,5 +1,8 @@
 package com.bobos.shell
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.ReadOnlyComposable
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -80,20 +83,17 @@ import com.bobos.shell.shell.ShellAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val Accent = Color(0xFF4F8CFF)
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Accent,
-                    background = Color(0xFF0E1116),
-                    surface = Color(0xFF0E1116),
-                    surfaceVariant = Color(0xFF1E232B),
-                ),
-            ) {
+            com.bobos.shell.ui.BobTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     BobOsHub()
                 }

@@ -1,5 +1,9 @@
 package com.bobos.shell.settings
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.MaterialTheme
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -71,11 +75,19 @@ import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Privileged
 import com.bobos.shell.ui.BobGlass
 
-private val Bg = Color(0xFF0E1116)
-private val Cell = Color(0xFF1A1D23)
-private val Label = Color(0xF5FFFFFF)
-private val Secondary = Color(0x99FFFFFF)
-private val Accent = Color(BobGlass.ACCENT)
+private val Bg: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
+private val Cell: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
+private val Label: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
 private val Positive = Color(0xFF34C77B)
 
 /** One row in the sidebar. */
@@ -147,7 +159,7 @@ private fun SidebarRow(p: Page, selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) Color.White.copy(alpha = 0.22f) else p.tint), contentAlignment = Alignment.Center) {
-            Icon(p.icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+            Icon(p.icon, null, tint = OnAccent, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(14.dp))
         Text(p.title, color = Label, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -183,7 +195,7 @@ fun StatusRow(title: String, why: String, on: Boolean, action: String = "Turn on
             Text(action, color = Secondary, fontSize = 15.sp)
         } else {
             Text(
-                action, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                action, color = OnAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable(onClick = onFix)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )

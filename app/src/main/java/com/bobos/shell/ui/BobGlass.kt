@@ -19,11 +19,12 @@ import kotlin.math.pow
 object BobGlass {
 
     object Radius {
+        // Material 3 shape scale.
         const val XS = 4f
-        const val SM = 8f
-        const val MD = 12f
-        const val LG = 16f
-        const val XL = 20f
+        const val SM = 12f
+        const val MD = 16f
+        const val LG = 28f
+        const val XL = 28f
     }
 
     /** A glass material. Tint is ARGB. Blur in dp. */

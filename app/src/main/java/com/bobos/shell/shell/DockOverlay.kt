@@ -175,23 +175,22 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         return insets.bottom + (8 * density).toInt()
     }
 
-    /** Bob Glass "clear" material, with real blur when the firmware allows it. */
+    /** Material 3 surface: tonal container from the wallpaper palette, 28 dp corners, soft shadow. */
     private fun applyGlass(layout: LinearLayout) {
-        val enabled = BobGlass.crossWindowBlurEnabled(context)
-        // Regular glass: dark enough to stay readable over white apps.
-        val m = BobGlass.regular
-        val glass = GlassDrawable(density, if (enabled) m.tint else m.fallbackTint, BobGlass.Radius.XL)
-        layout.background = glass
-        if (!enabled) return
-        layout.post {
-            BobGlass.backgroundBlurDrawable(layout, (m.blurDp * density).toInt(), BobGlass.Radius.XL * density)
-                ?.let { layout.background = LayerDrawable(arrayOf(it, glass)) }
+        val pal = com.bobos.shell.ui.BobTheme.palette(context)
+        layout.background = GradientDrawable().apply {
+            cornerRadius = 28 * density
+            setColor(pal.surfaceContainerHigh)
         }
+        layout.elevation = 6 * density
+        layout.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        layout.clipToOutline = false
     }
 
     /** Home and app switcher buttons at the start of the dock (vector icons). */
     private fun systemButton(iconRes: Int, description: String, action: () -> Unit): View = ImageView(context).apply {
         setImageResource(iconRes)
+        setColorFilter(com.bobos.shell.ui.BobTheme.palette(context).onSurface)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         val pad = (DockPins.iconSizeDp(context) * 0.26f * density).toInt()
         setPadding(pad, pad, pad, pad)
@@ -214,7 +213,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         })
         layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
         layout.addView(View(context).apply {
-            background = GradientDrawable().apply { setColor(0x40FFFFFF) }
+            background = GradientDrawable().apply { setColor(com.bobos.shell.ui.BobTheme.palette(context).outlineVariant) }
             layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
                 marginStart = (2 * density).toInt()
                 marginEnd = (10 * density).toInt()
@@ -225,7 +224,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         if (pinned.isEmpty() && recents.isEmpty()) {
             layout.addView(TextView(context).apply {
                 text = "Pin apps in Bob OS → Window Lab"
-                setTextColor(0xCCFFFFFF.toInt())
+                setTextColor(com.bobos.shell.ui.BobTheme.palette(context).onSurfaceVariant)
                 setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
             })
             return
@@ -233,7 +232,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         pinned.forEach { layout.addView(iconView(it)) }
         if (pinned.isNotEmpty() && recents.isNotEmpty()) {
             layout.addView(View(context).apply {
-                background = GradientDrawable().apply { setColor(0x40FFFFFF) }
+                background = GradientDrawable().apply { setColor(com.bobos.shell.ui.BobTheme.palette(context).outlineVariant) }
                 layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
                     marginStart = (4 * density).toInt()
                     marginEnd = (10 * density).toInt()
@@ -266,7 +265,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         val dot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE6FFFFFF.toInt())
+                setColor(com.bobos.shell.ui.BobTheme.palette(context).primary)
             }
             val size = (4 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply { topMargin = (3 * density).toInt() }

@@ -1,5 +1,8 @@
 package com.bobos.shell.home
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.MaterialTheme
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -47,10 +50,17 @@ import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.ShellPrefs
 import com.bobos.shell.ui.BobGlass
 
-private val Label = Color(0xF5FFFFFF)
-private val Secondary = Color(0xA3FFFFFF)
-private val Accent = Color(BobGlass.ACCENT)
-private val Fill = Color(0x1AFFFFFF)
+private val Label: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+private val Fill: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
 
 /**
  * Hold on empty home space to open this. Every change applies live:
@@ -226,7 +236,7 @@ fun CustomizeOptions() {
             }
             if (action != null) {
                 Text(
-                    action, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    action, color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable {
                         when (st) {
                             com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(

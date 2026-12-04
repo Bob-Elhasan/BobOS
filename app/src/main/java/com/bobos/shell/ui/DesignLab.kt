@@ -1,5 +1,8 @@
 package com.bobos.shell.ui
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,7 +52,8 @@ import com.bobos.shell.shell.BlurMode
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.GlassTestSettings
 
-private val Secondary = Color(0xA3FFFFFF)
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Busy, colorful stand-in for wallpaper and app content behind glass. */
 private fun DrawScope.drawBackdrop(full: Size) {

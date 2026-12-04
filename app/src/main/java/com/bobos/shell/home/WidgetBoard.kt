@@ -1,5 +1,8 @@
 package com.bobos.shell.home
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.MaterialTheme
 import android.appwidget.AppWidgetProviderInfo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,9 +62,15 @@ import androidx.core.graphics.drawable.toBitmap
 import com.bobos.shell.ui.BobGlass
 import kotlin.math.roundToInt
 
-private val Label = Color(0xF5FFFFFF)
-private val Secondary = Color(0xA3FFFFFF)
-private val Accent = Color(BobGlass.ACCENT)
+private val Label: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
 
 /**
  * Home widget board: a 6-column grid. Hold a widget to select it, then drag
@@ -161,7 +170,7 @@ fun WidgetBoard(
                                 Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp).size(32.dp).clip(CircleShape)
                                     .background(Color(0xFF3A3B3F)).clickable { onRemove(w) },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.Close, "Remove widget", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                            ) { Icon(Icons.Filled.Close, "Remove widget", tint = OnAccent, modifier = Modifier.size(18.dp)) }
                             // Resize from the corner.
                             Box(
                                 Modifier.align(Alignment.BottomEnd).offset(8.dp, 8.dp).size(36.dp).clip(CircleShape)
@@ -182,7 +191,7 @@ fun WidgetBoard(
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.OpenInFull, "Resize widget", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                            ) { Icon(Icons.Filled.OpenInFull, "Resize widget", tint = OnAccent, modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }

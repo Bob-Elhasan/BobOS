@@ -48,7 +48,7 @@ fun ShortcutBar(
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Text(
                 language,
-                color = Color.White.copy(alpha = 0.6f),
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLanguage).padding(horizontal = 14.dp, vertical = 8.dp),
             )
@@ -66,5 +66,5 @@ private fun BarIcon(icon: ImageVector, description: String, onClick: () -> Unit)
     Box(
         Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp)) }
+    ) { Icon(icon, description, tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp)) }
 }

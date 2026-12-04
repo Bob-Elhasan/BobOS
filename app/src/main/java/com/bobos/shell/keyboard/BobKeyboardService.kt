@@ -44,13 +44,13 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         if (show) {
             val h = (kv.height / density).dp
             ev.setContent {
-                EmojiPanel(
+                com.bobos.shell.ui.BobTheme { EmojiPanel(
                     height = h,
                     context = this,
                     onEmoji = { currentInputConnection?.commitText(it, 1) },
                     onDelete = { sendChord(KeyEvent.KEYCODE_DEL, 0) },
                     onAbc = { showEmoji(false) },
-                )
+                ) }
             }
             ev.visibility = View.VISIBLE
             kv.visibility = View.INVISIBLE
@@ -118,7 +118,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (blurOn) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt())
+            setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
         }
         root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (46 * density).toInt()))
         val container = android.widget.FrameLayout(this)
@@ -140,7 +140,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     /** Shown instead of the full keyboard while the physical keyboard is attached. */
     override fun onCreateCandidatesView(): View = buildShortcutBar(forCandidates = true).apply {
-        setBackgroundColor(0xF21B1C1F.toInt())
+        setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
     }
 
     /** Never take over the whole screen in landscape. */
@@ -191,7 +191,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(0xFF1B1C1F.toInt())
+            setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
             visibility = View.GONE
         }
         val scroller = android.widget.HorizontalScrollView(this).apply {
@@ -213,7 +213,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun buildComposeBar(): View {
         val view = androidx.compose.ui.platform.ComposeView(this)
         imeHost.attach(view)
-        view.setContent {
+        view.setContent { com.bobos.shell.ui.BobTheme {
             ShortcutBar(
                 language = languageName.value,
                 onUndo = { sendChord(KeyEvent.KEYCODE_Z, CTRL) },
@@ -227,7 +227,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                     (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
                 },
             )
-        }
+        } }
         return view
     }
 

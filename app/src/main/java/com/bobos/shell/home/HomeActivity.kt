@@ -1,5 +1,6 @@
 package com.bobos.shell.home
 
+import androidx.compose.runtime.ReadOnlyComposable
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -109,12 +110,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Label = Color(0xF5FFFFFF)
-private val Secondary = Color(0xA3FFFFFF)
-private val GlassFill = Color(0x8C1C1F26)
-private val ControlFill = Color(0x1FFFFFFF)
-private val Accent = Color(BobGlass.ACCENT)
-private val Rim = Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x0FFFFFFF)))
+private val Label: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val GlassFill: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+private val ControlFill: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+private val Rim: Brush
+    @Composable @ReadOnlyComposable get() = SolidColor(MaterialTheme.colorScheme.outlineVariant)
 
 /**
  * Bob OS home screen. Set it as the default home app in Huawei's Default apps
@@ -216,7 +226,7 @@ class HomeActivity : ComponentActivity() {
             override fun handleOnBackPressed() = state.dismissAll()
         })
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) { Home(state) }
+            com.bobos.shell.ui.BobTheme { Home(state) }
         }
         state.widgets = WidgetStore.load(this)
         handleDebug(intent)
@@ -1029,7 +1039,7 @@ private fun NewWorkspaceDialog(apps: List<AppEntry>, onDismiss: () -> Unit, onSa
                 val ready = name.isNotBlank() && picks.value.size == layout.snaps.size
                 Text(
                     "Save workspace",
-                    color = Color.White,
+                    color = OnAccent,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier

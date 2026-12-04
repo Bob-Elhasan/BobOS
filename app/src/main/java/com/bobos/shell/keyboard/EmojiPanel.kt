@@ -106,10 +106,10 @@ fun EmojiPanel(height: Dp, context: Context, onEmoji: (String) -> Unit, onDelete
         androidx.compose.runtime.derivedStateOf { starts.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
 
-    Column(Modifier.fillMaxWidth().height(height).background(Color(0xFF1B1C1F))) {
+    Column(Modifier.fillMaxWidth().height(height).background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
         Text(
             all.getOrNull(selected)?.name?.uppercase().orEmpty(),
-            color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
         )
         LazyHorizontalGrid(
@@ -134,26 +134,26 @@ fun EmojiPanel(height: Dp, context: Context, onEmoji: (String) -> Unit, onDelete
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3B3F)).clickable {
+                Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer).clickable {
                     recents = Emoji.recents(context)
                     onAbc()
                 }.padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("ABC", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            ) { Text("ABC", color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
                 all.forEachIndexed { i, c ->
                     Box(
                         Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
-                            .background(if (i == selected) Color(0x33FFFFFF) else Color.Transparent)
+                            .background(if (i == selected) androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .clickable { scope.launch { grid.scrollToItem(starts[i]) } },
                         contentAlignment = Alignment.Center,
                     ) { Text(c.icon, fontSize = 22.sp) }
                 }
             }
             Box(
-                Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3B3F)).clickable(onClick = onDelete),
+                Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Backspace, "Delete", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            ) { Icon(Icons.Filled.Backspace, "Delete", tint = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp)) }
         }
     }
 }

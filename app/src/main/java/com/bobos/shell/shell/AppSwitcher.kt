@@ -114,7 +114,7 @@ class AppSwitcher(private val service: BobShellService) {
         val h = ComposeOverlayHost()
         val v = ComposeView(service)
         h.attach(v)
-        v.setContent { SwitcherUi(apps) }
+        v.setContent { com.bobos.shell.ui.BobTheme { SwitcherUi(apps) } }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,

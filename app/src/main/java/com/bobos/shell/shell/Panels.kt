@@ -1,5 +1,7 @@
 package com.bobos.shell.shell
 
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.material3.MaterialTheme
 import android.accessibilityservice.AccessibilityService
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -102,12 +104,21 @@ import kotlin.math.roundToInt
 
 enum class PanelKind { NOTIFICATIONS, CONTROLS }
 
-private val Label = Color(0xF5FFFFFF)
-private val Secondary = Color(0xA3FFFFFF)
-private val PanelFill = Color(0xB814161B)
-private val CellFill = Color(0x1AFFFFFF)
-private val Accent = Color(BobGlass.ACCENT)
-private val Rim = Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF)))
+private val Label: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+private val Secondary: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val PanelFill: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
+private val CellFill: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+
+private val Accent: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+private val Rim: Brush
+    @Composable @ReadOnlyComposable get() = SolidColor(MaterialTheme.colorScheme.outlineVariant)
 
 /**
  * Bob OS Notification Center (top-left) and Control Center (top-right),
@@ -136,7 +147,7 @@ class Panels(private val service: AccessibilityService) {
         val h = ComposeOverlayHost()
         val v = ComposeView(service)
         h.attach(v)
-        v.setContent { PanelRoot() }
+        v.setContent { com.bobos.shell.ui.BobTheme { PanelRoot() } }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -182,7 +193,7 @@ class Panels(private val service: AccessibilityService) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (show) 0.28f else 0f))
+                .background(Color.Black.copy(alpha = if (show) 0.32f else 0f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { hide() },
         ) {
             AnimatedVisibility(
@@ -191,7 +202,7 @@ class Panels(private val service: AccessibilityService) {
                 exit = slideOutVertically(spring(stiffness = BobGlass.springSnappy.stiffness)) { -it / 3 } + fadeOut(),
                 modifier = Modifier.align(if (kind == PanelKind.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd),
             ) {
-                val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
+                val shape = RoundedCornerShape(28.dp)
                 Box(
                     Modifier
                         .padding(top = 36.dp, start = 20.dp, end = 20.dp, bottom = 24.dp)
@@ -252,7 +263,7 @@ class Panels(private val service: AccessibilityService) {
             if (action != null) {
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    action, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    action, color = OnAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable(onClick = onAction)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                 )
@@ -302,7 +313,7 @@ class Panels(private val service: AccessibilityService) {
                     n.actions.take(3).forEach { a ->
                         Text(
                             a.title?.toString().orEmpty(), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x14FFFFFF))
+                            modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .clickable {
                                     if (!a.remoteInputs.isNullOrEmpty()) replying = a else BobNotificationService.runAction(service, a)
                                 }
@@ -314,13 +325,13 @@ class Panels(private val service: AccessibilityService) {
             replying?.let { action ->
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x1FFFFFFF)).padding(12.dp)) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp)) {
                         if (reply.isEmpty()) Text("Reply", color = Secondary, fontSize = 15.sp)
                         BasicTextField(reply, { reply = it }, textStyle = TextStyle(color = Label, fontSize = 15.sp), cursorBrush = SolidColor(Accent), modifier = Modifier.fillMaxWidth())
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Send", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        "Send", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent)
                             .clickable {
                                 BobNotificationService.runAction(service, action, reply)
@@ -413,16 +424,16 @@ class Panels(private val service: AccessibilityService) {
         Row(
             modifier
                 .height(72.dp)
-                .clip(RoundedCornerShape(BobGlass.Radius.MD.dp))
-                .background(CellFill)
+                .clip(RoundedCornerShape(36.dp))
+                .background(if (on) MaterialTheme.colorScheme.primaryContainer else CellFill)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(if (on) Accent else Color(0x26FFFFFF)),
+                Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(if (on) Accent else MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+            ) { Icon(icon, null, tint = if (on) OnAccent else Label, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(title, color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -436,25 +447,25 @@ class Panels(private val service: AccessibilityService) {
         Box(
             modifier
                 .height(64.dp)
-                .clip(RoundedCornerShape(BobGlass.Radius.MD.dp))
-                .background(if (on) Color.White else CellFill)
+                .clip(RoundedCornerShape(32.dp))
+                .background(if (on) Accent else CellFill)
                 .clickable(onClickLabel = description, onClick = onClick),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, description, tint = if (on) Color(0xFF14161B) else Color.White, modifier = Modifier.size(24.dp)) }
+        ) { Icon(icon, description, tint = if (on) OnAccent else Label, modifier = Modifier.size(24.dp)) }
     }
 
     @Composable
     private fun SliderRow(icon: ImageVector, value: Float, onChange: (Float) -> Unit) {
         Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(CellFill).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp)).background(CellFill).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = Label, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Slider(
                 value = value,
                 onValueChange = onChange,
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x33FFFFFF)),
+                colors = SliderDefaults.colors(),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -510,7 +521,7 @@ class Panels(private val service: AccessibilityService) {
     @Composable
     private fun MediaButton(icon: ImageVector, description: String, onClick: () -> Unit) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).clickable(onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, description, tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(icon, description, tint = Label, modifier = Modifier.size(24.dp))
         }
     }
 }

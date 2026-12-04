@@ -69,7 +69,7 @@ class KeyboardView(context: Context) : View(context) {
     private val rowHeightPx = 56f * density
     private val gapPx = 7f * density
     private val padPx = 7f * density
-    private val radiusPx = 5f * density
+    private val radiusPx = 10f * density
     private val flickPx = 20f * density
     private val trackStepX = 12f * density
     private val trackStepY = 26f * density
@@ -91,32 +91,34 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
-    // iOS dark keyboard palette.
+    // Material 3 palette from the wallpaper (Gboard-style roles).
+    private val pal = com.bobos.shell.ui.BobTheme.palette(context)
     private val bgPaint = Paint()
-    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B5C61.toInt() }
-    private val functionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3B3F.toInt() }
-    private val pressedLetterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7D7E84.toInt() }
-    private val pressedFunctionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B5C61.toInt() }
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEDEDF0.toInt() }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x73000000 }
+    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.surfaceContainerHighest }
+    private val functionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.secondaryContainer }
+    private val pressedLetterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.outlineVariant }
+    private val pressedFunctionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.outlineVariant }
+    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.primary }
+    private val enterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.primary }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x00000000 }
     private val letterText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
+        color = pal.onSurface
         textAlign = Paint.Align.CENTER
         textSize = 23f * density
     }
     private val symbolText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x99FFFFFF.toInt()
+        color = pal.onSurfaceVariant
         textAlign = Paint.Align.CENTER
         textSize = 13f * density
     }
     private val functionText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
+        color = pal.onSecondaryContainer
         textAlign = Paint.Align.CENTER
         textSize = 15f * density
         letterSpacing = 0.01f
     }
     private val iconText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
+        color = pal.onSecondaryContainer
         textAlign = Paint.Align.CENTER
         textSize = 21f * density
         typeface = Typeface.DEFAULT
@@ -147,7 +149,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun isLetterStyle(key: Key) = key is Key.Glyph || (key is Key.Action && key.special == Special.SPACE)
 
     override fun onDraw(canvas: Canvas) {
-        bgPaint.color = if (translucent) 0xD91B1C1F.toInt() else 0xFF1B1C1F.toInt()
+        bgPaint.color = pal.surfaceContainer
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         val s = state
         for ((rect, key) in keyRects) {
@@ -155,6 +157,7 @@ class KeyboardView(context: Context) : View(context) {
             val active = key is Key.Action && isActive(key.special, s)
             val paint = when {
                 active -> activePaint
+                key is Key.Action && key.special == Special.ENTER && !isPressed -> enterPaint
                 isPressed && isLetterStyle(key) -> pressedLetterPaint
                 isPressed -> pressedFunctionPaint
                 isLetterStyle(key) -> letterPaint
@@ -223,9 +226,10 @@ class KeyboardView(context: Context) : View(context) {
                 val maxW = rect.width() - 12 * density
                 val w = p.measureText(label)
                 if (w > maxW && w > 0f) p.textSize = base * (maxW / w)
-                p.color = if (active) 0xFF1B1C1F.toInt() else 0xFFFFFFFF.toInt()
+                val base0 = p.color
+                p.color = if (active || key.special == Special.ENTER) pal.onPrimary else pal.onSecondaryContainer
                 canvas.drawText(label, rect.centerX(), baseline(rect, p), p)
-                p.color = 0xFFFFFFFF.toInt()
+                p.color = base0
                 p.textSize = base
             }
         }
