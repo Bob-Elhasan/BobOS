@@ -168,7 +168,7 @@ adb shell am start -n $PKG/.MainActivity
 shot dark-06-setup 5
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true
 shot dark-07-settings 5
-adb shell input tap 300 968
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Huawei
 shot dark-08-huawei 4
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug customize
 shot dark-09-customize 5

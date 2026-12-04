@@ -101,9 +101,9 @@ class PageGroup(val title: String?, val pages: List<Page>)
  * left with search, the selected page on the right.
  */
 @Composable
-fun SettingsShell(groups: List<PageGroup>) {
+fun SettingsShell(groups: List<PageGroup>, initialPage: String? = null) {
     val all = groups.flatMap { it.pages }
-    var selectedTitle by remember { mutableStateOf(all.first().title) }
+    var selectedTitle by remember { mutableStateOf(initialPage?.takeIf { t -> all.any { it.title == t } } ?: all.first().title) }
     var query by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
     val page = all.firstOrNull { it.title == selectedTitle } ?: all.first()

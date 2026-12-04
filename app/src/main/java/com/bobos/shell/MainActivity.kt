@@ -139,8 +139,10 @@ private fun BobOsHub() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("bob_settings", Context.MODE_PRIVATE) }
     var developer by remember { mutableStateOf(prefs.getBoolean("developer", false)) }
+    val activity = context as? android.app.Activity
     com.bobos.shell.settings.SettingsShell(
-        com.bobos.shell.settings.bobOsPages(
+        initialPage = activity?.intent?.getStringExtra("page"),
+        groups = com.bobos.shell.settings.bobOsPages(
             developer = developer,
             onDeveloper = {
                 developer = it
