@@ -354,7 +354,9 @@ fun WindowsPage() {
 
     SettingsGroup("Power features") {
         StatusRow(
-            "Bob Power", if (ready) "On, through ${backend ?: "Bob Power"}" else "Off since the tablet last restarted",
+            "Bob Power",
+            if (ready) "On, through ${backend ?: "Bob Power"}"
+            else "Off since the tablet last restarted" + (com.bobos.shell.power.BobPower.lastError?.let { "\nDetails: $it" } ?: ""),
             ready, action = "Check again",
         ) { check++ }
     }

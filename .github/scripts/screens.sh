@@ -149,10 +149,15 @@ adb shell 'CP=$(pm path com.bobos.shell | head -1 | cut -d: -f2); CLASSPATH=$CP 
 sleep 6
 adb shell ps -A | grep -i bob_power > "$OUT/power.txt" 2>&1
 adb shell cat /data/local/tmp/bob_power.log >> "$OUT/power.txt" 2>&1
+echo "== listening sockets" >> "$OUT/power.txt"
+adb shell "netstat -ltn 2>/dev/null || ss -ltn" | grep -E "42420|Proto|State" >> "$OUT/power.txt" 2>&1
+echo "== shell-side ping" >> "$OUT/power.txt"
+adb shell 'printf "TOKEN wrong\nPING\n" | nc -w 2 127.0.0.1 42420' >> "$OUT/power.txt" 2>&1
 adb shell ls -l /sdcard/Android/data/com.bobos.shell/files/ >> "$OUT/power.txt" 2>&1
 adb shell am broadcast -a com.bobos.shell.POWER_TEST -p $PKG >/dev/null
 sleep 8
-adb logcat -d | grep -iE "power test|avc.*bob|avc.*42420" | tail -20 >> "$OUT/power.txt" 2>&1
+echo "== app log" >> "$OUT/power.txt"
+adb logcat -d | grep -iE "BobOS|avc.*bob|avc.*42420" | tail -25 >> "$OUT/power.txt" 2>&1
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Windows
 shot 21-bob-power 6
 
