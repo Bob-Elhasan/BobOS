@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.bobos.shell.huawei.HuaweiHub
+import com.bobos.shell.ui.matchSystemBars
 import com.bobos.shell.keyboard.KeyboardPrefs
 import com.bobos.shell.keyboard.Language
 import com.bobos.shell.lab.AppEntry
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
         if (!com.bobos.shell.settings.SetupPrefs.done(this) && intent?.getBooleanExtra("skip_setup", false) != true) {
             startActivity(android.content.Intent(this, com.bobos.shell.settings.SetupActivity::class.java))
         }
+        matchSystemBars()
         setContent {
             com.bobos.shell.ui.BobTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

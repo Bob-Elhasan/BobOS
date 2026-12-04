@@ -113,6 +113,15 @@ object BobTheme {
     val seed get() = Seed
 }
 
+/** Dark status and navigation bar icons on light screens, light icons on dark screens. */
+fun android.app.Activity.matchSystemBars() {
+    val dark = BobTheme.isDark(this)
+    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+    }
+}
+
 @Composable
 fun BobTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current

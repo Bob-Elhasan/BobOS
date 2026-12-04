@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.bobos.shell.home.HomeActivity
 import com.bobos.shell.shell.Privileged
 import com.bobos.shell.ui.BobTheme
+import com.bobos.shell.ui.matchSystemBars
 
 /**
  * First-run setup: one thing per screen, one button, a check when it's done.
@@ -68,6 +69,7 @@ import com.bobos.shell.ui.BobTheme
 class SetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        matchSystemBars()
         setContent { BobTheme { Surface(Modifier.fillMaxSize()) { Setup { finishSetup() } } } }
     }
 
