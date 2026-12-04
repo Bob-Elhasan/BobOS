@@ -210,7 +210,8 @@ class AppSwitcher(private val service: BobShellService) {
                 .distinctBy { it.packageName }
             live.filter { it.packageName in mine }.forEach { t ->
                 val app = AppCatalog.find(c, t.packageName) ?: return@forEach
-                val r = if (t.bounds.isEmpty) RectF(full) else RectF(t.bounds)
+                // Only the part that is on screen (windows can hang off an edge).
+                val r = if (t.bounds.isEmpty) RectF(full) else RectF(t.bounds).also { if (!it.intersect(full)) it.set(full) }
                 val thumb = if (t.visible && shot != null) crop(shot, r, full) else Thumbnails.get(t.packageName)
                 if (t.visible && thumb != null) Thumbnails.put(t.packageName, thumb)
                 list += OvWindow(app, t, r, t.visible, thumb)
