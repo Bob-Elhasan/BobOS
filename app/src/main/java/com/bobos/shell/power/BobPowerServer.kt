@@ -48,7 +48,7 @@ object BobPowerServer {
     @JvmStatic
     fun main(args: Array<String>) {
         val server = try {
-            ServerSocket(PORT, 8, InetAddress.getLoopbackAddress())
+            ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"))
         } catch (e: Exception) {
             println("Bob Power is already running.")
             return
