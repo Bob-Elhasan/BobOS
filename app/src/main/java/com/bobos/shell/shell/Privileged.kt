@@ -16,10 +16,17 @@ import java.util.concurrent.TimeUnit
 object Privileged {
 
     enum class State(val label: String) {
-        NOT_INSTALLED("Shizuku is not installed"),
-        NOT_RUNNING("Shizuku is installed but not running"),
-        NO_PERMISSION("Bob OS needs permission in Shizuku"),
-        READY("Power features on"),
+        NOT_INSTALLED("Off: start Bob Power with the command below"),
+        NOT_RUNNING("Off: start Bob Power, or open Shizuku"),
+        NO_PERMISSION("Shizuku is running: allow Bob OS in it"),
+        READY("On"),
+    }
+
+    /** Which helper is doing the work right now. */
+    fun backend(): String? = when {
+        com.bobos.shell.power.BobPower.available -> "Bob Power"
+        shizukuReady -> "Shizuku"
+        else -> null
     }
 
     private val io = Executors.newSingleThreadExecutor()
@@ -27,6 +34,7 @@ object Privileged {
     private const val REQUEST = 4242
 
     fun state(pm: PackageManager): State {
+        if (com.bobos.shell.power.BobPower.available) return State.READY
         val installed = runCatching { pm.getPackageInfo("moe.shizuku.privileged.api", 0); true }.getOrDefault(false)
         if (!installed && !runCatching { Shizuku.pingBinder() }.getOrDefault(false)) return State.NOT_INSTALLED
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) return State.NOT_RUNNING
@@ -34,8 +42,12 @@ object Privileged {
         return if (granted) State.READY else State.NO_PERMISSION
     }
 
-    val ready: Boolean
+    private val shizukuReady: Boolean
         get() = runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
+
+    /** Bob Power (built in) first, Shizuku as a fallback. */
+    val ready: Boolean
+        get() = com.bobos.shell.power.BobPower.available || shizukuReady
 
     fun requestPermission() {
         runCatching { Shizuku.requestPermission(REQUEST) }
@@ -43,7 +55,10 @@ object Privileged {
 
     /** Runs a shell command as the shell user. Blocking: call off the main thread. */
     fun execBlocking(command: String, timeoutMs: Long = 4000): String? {
-        if (!ready) return null
+        if (com.bobos.shell.power.BobPower.available) {
+            com.bobos.shell.power.BobPower.execBlocking(command)?.let { return it }
+        }
+        if (!shizukuReady) return null
         return runCatching {
             val m = Shizuku::class.java.getDeclaredMethod(
                 "newProcess",

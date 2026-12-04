@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         matchSystemBars()
+        com.bobos.shell.power.BobPower.watch(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

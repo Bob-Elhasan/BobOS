@@ -107,4 +107,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload latest screens/*.png screens/recon.txt --clobber || true
+        run: gh release upload latest screens/*.png screens/recon.txt screens/power.txt --clobber || true

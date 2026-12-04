@@ -67,6 +67,10 @@ class BobShellService : AccessibilityService() {
                 ACTION_PAUSE -> setPaused(true)
                 ACTION_RESUME -> setPaused(false)
                 ACTION_SWITCHER -> toggleSwitcher()
+                ACTION_POWER_TEST -> Privileged.exec("am stack list") { out ->
+                    android.util.Log.i("BobOS", "power test via ${Privileged.backend()}: ${out?.lines()?.count { it.contains("taskId=") } ?: -1} windows")
+                    applyStatusBar()
+                }
                 ACTION_FLYOUT -> flyout?.show(TaskWindow(0, 0, "com.android.settings", android.graphics.Rect(), true, true))
                 ACTION_PANEL -> togglePanel(if (intent.getStringExtra("kind") == "controls") PanelKind.CONTROLS else PanelKind.NOTIFICATIONS)
             }
@@ -77,6 +81,7 @@ class BobShellService : AccessibilityService() {
         super.onServiceConnected()
         running = true
         instance = this
+        com.bobos.shell.power.BobPower.watch(this)
         lastUiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
@@ -108,7 +113,10 @@ class BobShellService : AccessibilityService() {
             addAction(ACTION_RESUME)
             addAction(ACTION_SWITCHER)
             addAction(ACTION_PANEL)
-            if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) addAction(ACTION_FLYOUT)
+            if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                addAction(ACTION_FLYOUT)
+                addAction(ACTION_POWER_TEST)
+            }
         })
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
         syncEdges()
@@ -489,6 +497,7 @@ class BobShellService : AccessibilityService() {
         const val ACTION_SWITCHER = "com.bobos.shell.SWITCHER"
         const val ACTION_PANEL = "com.bobos.shell.PANEL"
         const val ACTION_FLYOUT = "com.bobos.shell.FLYOUT"
+        const val ACTION_POWER_TEST = "com.bobos.shell.POWER_TEST"
 
         @Volatile
         var running: Boolean = false

@@ -71,6 +71,7 @@ class SetupActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         matchSystemBars()
+        com.bobos.shell.power.BobPower.watch(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,18 +135,14 @@ private fun steps(): List<Step> = listOf(
     ),
     Step(
         Icons.Filled.ViewQuilt, "Windows like a PC (optional)",
-        "With Shizuku, windows snap to halves and layouts, and the app switcher shows real open windows. You can do this later.",
-        "Set up Shizuku",
-        { Privileged.state(it.packageManager) == Privileged.State.READY },
+        "Bob Power snaps windows to halves and layouts, shows real open windows in the switcher, and can hide the status bar. It's started with one command from your phone's ADB app. You can do this later.",
+        "Show me how",
+        { Privileged.ready },
         {
-            when (Privileged.state(it.packageManager)) {
-                Privileged.State.NOT_INSTALLED -> it.startActivity(
-                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-                Privileged.State.NOT_RUNNING -> it.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                    ?.let { i -> it.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                else -> Privileged.requestPermission()
-            }
+            it.startActivity(
+                Intent(it, com.bobos.shell.MainActivity::class.java)
+                    .putExtra("skip_setup", true).putExtra("page", "Windows").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         },
     ),
 )

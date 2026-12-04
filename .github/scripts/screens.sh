@@ -144,6 +144,16 @@ shot 14-snap-layouts 4
 adb shell input tap 200 1700
 adb shell input keyevent KEYCODE_HOME
 
+# Bob Power: start the built-in helper exactly as a user would, then test it.
+adb shell 'CP=$(pm path com.bobos.shell | head -1 | cut -d: -f2); CLASSPATH=$CP setsid app_process /system/bin --nice-name=bob_power com.bobos.shell.power.BobPowerServer >/dev/null 2>&1 </dev/null &'
+sleep 6
+adb shell ps -A | grep -i bob_power > "$OUT/power.txt" 2>&1
+adb shell am broadcast -a com.bobos.shell.POWER_TEST -p $PKG >/dev/null
+sleep 8
+adb logcat -d | grep -i "power test" >> "$OUT/power.txt" 2>&1
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Windows
+shot 21-bob-power 6
+
 # Full-screen app: the dock collapses to the bottom bar.
 adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6

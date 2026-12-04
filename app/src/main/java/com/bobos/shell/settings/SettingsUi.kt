@@ -341,37 +341,89 @@ fun PermissionsPage() {
 fun WindowsPage() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    val state = remember(tick) { Privileged.state(context.packageManager) }
-    val ready = state == Privileged.State.READY
-    SettingsGroup(
-        "Power features",
-        footer = "Shizuku runs Bob OS's window commands as the debugging user, without root. After each restart of the tablet, start it again from the Shizuku app.",
-    ) {
+    var check by remember { mutableIntStateOf(0) }
+    var ready by remember { mutableStateOf(Privileged.ready) }
+    var backend by remember { mutableStateOf(Privileged.backend()) }
+    // Re-check Bob Power off the main thread whenever the page shows or "Check again" is tapped.
+    androidx.compose.runtime.LaunchedEffect(tick, check) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bobos.shell.power.BobPower.refreshBlocking() }
+        ready = Privileged.ready
+        backend = Privileged.backend()
+    }
+    val c = MaterialTheme.colorScheme
+
+    SettingsGroup("Power features") {
         StatusRow(
-            "Shizuku", state.label, ready,
-            action = when (state) {
-                Privileged.State.NOT_INSTALLED -> "Get Shizuku"
-                Privileged.State.NOT_RUNNING -> "Open Shizuku"
-                else -> "Allow"
-            },
+            "Bob Power", if (ready) "On, through ${backend ?: "Bob Power"}" else "Off since the tablet last restarted",
+            ready, action = "Check again",
+        ) { check++ }
+    }
+
+    if (!ready) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = c.secondaryContainer),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            when (state) {
-                Privileged.State.NOT_INSTALLED -> context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Column(Modifier.padding(24.dp)) {
+                Text("Start Bob Power", style = MaterialTheme.typography.titleLarge, color = c.onSecondaryContainer)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Needed once after every restart. Connect your phone's ADB app (or a computer) to the tablet, paste this command, then come back and tap Check again.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSecondaryContainer,
                 )
-                Privileged.State.NOT_RUNNING -> context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                    ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                else -> Privileged.requestPermission()
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    com.bobos.shell.power.BobPower.START_COMMAND,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurface,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerLowest).padding(16.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob Power", com.bobos.shell.power.BobPower.START_COMMAND))
+                        android.widget.Toast.makeText(context, "Copied. Paste it into your ADB app.", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy command") }
+                    OutlinedButton(onClick = {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob Power", com.bobos.shell.power.BobPower.PC_COMMAND))
+                        android.widget.Toast.makeText(context, "Copied the computer version (adb shell).", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy for a computer") }
+                }
             }
         }
+        Spacer(Modifier.height(28.dp))
     }
+
     SettingsGroup("What it unlocks") {
         listOf(
             "Snap to halves" to "Drag a window past the left or right edge",
             "Snap layouts" to "Drag a window to the top, or use the pen or a key",
-            "Keep windows on screen" to "Windows pulled off the edge come back",
+            "Keep windows on screen" to "Windows pulled under the status bar or off an edge come back",
             "Real app switcher" to "Shows open windows and closes them for real",
-        ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Needs Shizuku", actionable = false) {} }
+            "Hide the status bar" to "Clock and icons move to Bob OS's bottom bar",
+        ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Needs Bob Power", actionable = false) {} }
+    }
+
+    val shizuku = remember(tick) { runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0); true }.getOrDefault(false) }
+    SettingsGroup("Alternative", footer = "Bob OS also works with Shizuku if you already use it. Bob Power is preferred: it only answers Bob OS.") {
+        ListItem(
+            headlineContent = { Text("Shizuku") },
+            supportingContent = { Text(if (shizuku) "Installed. Open it, start it, and allow Bob OS." else "Not installed") },
+            trailingContent = {
+                if (shizuku) {
+                    OutlinedButton(onClick = {
+                        context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                            ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        Privileged.requestPermission()
+                    }) { Text("Open") }
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
     }
 }
 

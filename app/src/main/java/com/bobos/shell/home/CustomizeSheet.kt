@@ -208,7 +208,7 @@ fun CustomizeOptions() {
         }
         Text(
             if (com.bobos.shell.shell.Privileged.ready) "When hidden, the clock, battery and notifications are in Bob OS's bottom bar."
-            else "Hiding needs Shizuku (Settings, Windows).",
+            else "Hiding needs Bob Power (Settings, Windows).",
             color = Secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
         )
     }
