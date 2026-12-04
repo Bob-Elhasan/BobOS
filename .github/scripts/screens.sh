@@ -166,6 +166,22 @@ adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6
 adb shell input keyevent KEYCODE_HOME
 
+# Overview (Mission Control style) with real windows and the Desktops bar.
+adb shell am start --windowingMode 5 -n com.android.contacts/.activities.PeopleActivity >/dev/null 2>&1
+sleep 2
+adb shell am start --windowingMode 5 -n com.android.settings/.Settings >/dev/null 2>&1
+sleep 3
+for T in $(adb shell am stack list | grep -E "taskId=[0-9]+: com.android.(settings|contacts)" | sed -E 's/.*taskId=([0-9]+): ([a-z.]+).*/\1:\2/'); do
+  ID=${T%%:*}; P=${T#*:}
+  if [ "$P" = "com.android.settings" ]; then adb shell am task resize $ID 1420 120 2740 1700; else adb shell am task resize $ID 60 120 1380 1500; fi
+done
+sleep 2
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null
+shot 22-overview 6
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+
 # ---- Dark mode: the same main screens again.
 adb shell input keyevent KEYCODE_HOME
 adb shell cmd uimode night yes

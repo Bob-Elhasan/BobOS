@@ -18,6 +18,44 @@ object Thumbnails {
 
     fun get(pkg: String): Bitmap? = cache.get(pkg)
 
+    fun put(pkg: String, b: Bitmap) {
+        cache.put(pkg, b)
+    }
+
+    /**
+     * The whole screen, at most [maxWidth] wide, for the overview. Calls
+     * [done] on the main thread with null if the picture couldn't be taken.
+     */
+    fun captureScreen(service: AccessibilityService, maxWidth: Int = 1400, done: (Bitmap?) -> Unit) {
+        val now = SystemClock.uptimeMillis()
+        val wait = (lastCapture + 400 - now).coerceAtLeast(0)
+        android.os.Handler(service.mainLooper).postDelayed({
+            lastCapture = SystemClock.uptimeMillis()
+            runCatching {
+                service.takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    service.mainExecutor,
+                    object : AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                            val out = runCatching {
+                                val hb = result.hardwareBuffer
+                                val soft = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                                hb.close()
+                                soft?.let {
+                                    if (it.width <= maxWidth) it
+                                    else it.scale(maxWidth, (it.height * (maxWidth.toFloat() / it.width)).toInt()).also { _ -> it.recycle() }
+                                }
+                            }.getOrNull()
+                            done(out)
+                        }
+
+                        override fun onFailure(errorCode: Int) = done(null)
+                    },
+                )
+            }.onFailure { done(null) }
+        }, wait)
+    }
+
     fun forget(pkg: String) {
         cache.remove(pkg)
     }

@@ -427,6 +427,23 @@ fun WindowsPage() {
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
     }
+
+    var replaceRecents by remember { mutableStateOf(com.bobos.shell.shell.ShellPrefs.replaceRecents(context)) }
+    SettingsGroup(
+        "Overview and desktops",
+        footer = "Overview: recents button, swipe up and hold, Alt+Tab (hold Alt, press Tab to move, let go to open), Logo+Tab or Ctrl+Up. " +
+            "Desktops: tap one in the bar at the top of the overview, + adds one, drag a window onto a desktop to move it. " +
+            "Ctrl+Logo+Left/Right switches desktops anywhere; in the overview use Ctrl+Left/Right or 1 to 9.",
+    ) {
+        SwitchRow(
+            "Recents button opens the overview",
+            "When Huawei's recents screen opens, Bob OS shows its own overview instead.",
+            replaceRecents,
+        ) {
+            replaceRecents = it
+            com.bobos.shell.shell.ShellPrefs.setReplaceRecents(context, it)
+        }
+    }
 }
 
 @Composable

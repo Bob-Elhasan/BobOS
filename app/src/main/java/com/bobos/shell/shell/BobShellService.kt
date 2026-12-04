@@ -32,7 +32,8 @@ class BobShellService : AccessibilityService() {
 
     private val consumed = HashSet<Int>()
     private var lastAction: ShellAction? = null
-    private var foregroundPkg: String? = null
+    var foregroundPkg: String? = null
+        private set
     private var imeVisible = false
     private var foregroundKey: String? = null
 
@@ -338,12 +339,53 @@ class BobShellService : AccessibilityService() {
             sw.hide()
             return
         }
-        val pkg = foregroundPkg
-        if (pkg != null && pkg != HOME_PACKAGE && pkg != packageName) {
-            Thumbnails.capture(this, pkg, stillValid = { foregroundPkg == pkg }) { sw.show() }
-        } else {
-            sw.show()
+        panels?.hide()
+        // The overview takes its own picture of the whole screen.
+        sw.show()
+    }
+
+    /**
+     * Overview keys, macOS and Windows style. Returns true when the key was used.
+     * - Alt+Tab / Alt+Shift+Tab: cycle windows while Alt is held, release to open
+     * - Recents key, Logo+Tab, Ctrl+Up: overview
+     * - Ctrl+Logo+Left/Right: previous or next desktop
+     */
+    private fun overviewKey(event: KeyEvent): Boolean {
+        val sw = switcher ?: return false
+        val code = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        // Alt released while cycling: open the chosen window (let the key through too).
+        if (!down && (code == KeyEvent.KEYCODE_ALT_LEFT || code == KeyEvent.KEYCODE_ALT_RIGHT) && sw.cycling) {
+            sw.commit()
+            return false
         }
+        val combo = when {
+            code == KeyEvent.KEYCODE_TAB && event.isAltPressed -> "alt-tab"
+            code == KeyEvent.KEYCODE_APP_SWITCH -> "overview"
+            code == KeyEvent.KEYCODE_TAB && event.isMetaPressed -> "overview"
+            code == KeyEvent.KEYCODE_DPAD_UP && event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed -> "overview"
+            code == KeyEvent.KEYCODE_DPAD_LEFT && event.isCtrlPressed && event.isMetaPressed -> "desk-prev"
+            code == KeyEvent.KEYCODE_DPAD_RIGHT && event.isCtrlPressed && event.isMetaPressed -> "desk-next"
+            code == KeyEvent.KEYCODE_ESCAPE && sw.cycling -> "cancel"
+            else -> null
+        } ?: return false
+        if (!down) return consumed.remove(code)
+        consumed += code
+        if (event.repeatCount > 0 && combo != "alt-tab") return true
+        when (combo) {
+            "alt-tab" -> {
+                val back = event.isShiftPressed
+                if (sw.isShowing) sw.step(if (back) -1 else 1) else {
+                    panels?.hide()
+                    sw.show(cycle = true, backwards = back)
+                }
+            }
+            "overview" -> toggleSwitcher()
+            "desk-prev" -> Desktops.switchTo(this, Desktops.current - 1)
+            "desk-next" -> Desktops.switchTo(this, Desktops.current + 1)
+            "cancel" -> sw.hide()
+        }
+        return true
     }
 
     // ------------------------------------------------------------------ keys
@@ -360,6 +402,7 @@ class BobShellService : AccessibilityService() {
             }
             return true
         }
+        if (overviewKey(event)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             InputLog.add(
                 "GLOBAL ${Bindings.describe(code)} (code=$code, scan=${event.scanCode}, meta=0x${Integer.toHexString(event.metaState)}, device=${event.device?.name})",
@@ -442,6 +485,13 @@ class BobShellService : AccessibilityService() {
         lastAction = if (undo) null else action
     }
 
+    /** Huawei's recents screen, recognised by its window class or title. */
+    private fun isHuaweiRecents(cls: String, event: AccessibilityEvent): Boolean {
+        val text = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
+        return cls.contains("recent", ignoreCase = true) || cls.contains("Overview", ignoreCase = false) ||
+            text.contains("recent apps") || text.contains("recents") || text.contains("multitask")
+    }
+
     /** Is the thing this action opens currently open? */
     private fun isOpen(action: ShellAction): Boolean = when (action) {
         ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> !ShellPrefs.bobPanels(this) && isShadeOpen()
@@ -486,12 +536,22 @@ class BobShellService : AccessibilityService() {
         // Ignore Bob OS's own overlays and the keyboard.
         if (pkg == "com.android.systemui") return
         val cls = event.className?.toString().orEmpty()
+        if (pkg == HOME_PACKAGE && !paused) {
+            InputLog.add("WINDOW $pkg/$cls ${event.text.joinToString(" ").take(60)}")
+            if (ShellPrefs.replaceRecents(this) && isHuaweiRecents(cls, event)) {
+                // Huawei's recents opened: step back out of it and show the Bob OS overview instead.
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                android.os.Handler(mainLooper).postDelayed({ if (switcher?.isShowing != true) toggleSwitcher() }, 180)
+                return
+            }
+        }
         val isHome = pkg == HOME_PACKAGE || pkg == defaultHomePackage() && (pkg != packageName || cls.endsWith("HomeActivity"))
         val isApp = isHome || pkg == packageName || RecentApps.isLaunchable(this, pkg)
         val key = "$pkg/$isHome"
         if (!isApp || key == foregroundKey) return
         foregroundKey = key
         foregroundPkg = pkg
+        if (!isHome && pkg != packageName) Desktops.noteForeground(this, pkg)
         RecentApps.record(this, pkg)
         // Preview for the switcher, once the app has drawn.
         if (!isHome && pkg != packageName && !paused) {

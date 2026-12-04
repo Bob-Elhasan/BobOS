@@ -82,6 +82,12 @@ object ShellPrefs {
     fun setHideStatusBar(context: Context, v: Boolean) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("hide_status_bar", v).apply()
 
+    /** Show the Bob OS overview when Huawei's recents screen opens (recents button). */
+    fun replaceRecents(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("replace_recents", true)
+
+    fun setReplaceRecents(context: Context, v: Boolean) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("replace_recents", v).apply()
+
     /** Bob OS bottom-edge gestures (dock, home, switcher, previous app). */
     fun bobGestures(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("bob_gestures", true)
 
