@@ -116,8 +116,17 @@ class BobShellService : AccessibilityService() {
     }
 
     /** Rotation and display changes: put overlays back where they belong. */
+    private var lastUiMode = -1
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Light/dark switch: rebuild the dock so it picks up the new Material colors.
+        val ui = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (lastUiMode != -1 && ui != lastUiMode) {
+            dock?.hide()
+            syncDock()
+        }
+        lastUiMode = ui
         dock?.onDisplayChanged()
         syncEdges()
         glassPanel?.hide()

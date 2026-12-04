@@ -441,7 +441,6 @@ fun AboutPage(developer: Boolean, onDeveloper: (Boolean) -> Unit) {
 fun bobOsPages(
     developer: Boolean,
     onDeveloper: (Boolean) -> Unit,
-    huawei: @Composable () -> Unit,
     deviceLab: @Composable () -> Unit,
     windowLab: @Composable () -> Unit,
     inputLab: @Composable () -> Unit,
@@ -463,7 +462,7 @@ fun bobOsPages(
         PageGroup(
             "System",
             listOf(
-                Page("Huawei", Icons.Filled.Hub, "huawei app launch themes battery default", scrolls = false) { huawei() },
+                Page("Huawei", Icons.Filled.Hub, "huawei app launch themes battery default navigation magnetic keyboard") { HuaweiPage(developer) },
                 Page("Pause & Safety", Icons.Filled.PauseCircle, "pause disable stop safety") { SafetyPage() },
                 Page("About", Icons.Filled.Info, "version developer setup licence") { AboutPage(developer, onDeveloper) },
             ),

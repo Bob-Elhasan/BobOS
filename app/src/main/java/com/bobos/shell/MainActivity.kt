@@ -139,7 +139,6 @@ private fun BobOsHub() {
                 developer = it
                 prefs.edit().putBoolean("developer", it).apply()
             },
-            huawei = { HuaweiHubScreen() },
             deviceLab = { DeviceLab() },
             windowLab = { WindowLab() },
             inputLab = { InputLab() },

@@ -143,6 +143,38 @@ adb shell am broadcast -a com.bobos.shell.FLYOUT -p $PKG >/dev/null
 shot 14-snap-layouts 4
 adb shell input keyevent KEYCODE_HOME
 
+# ---- Dark mode: the same main screens again.
+adb shell input keyevent KEYCODE_HOME
+adb shell cmd uimode night yes
+sleep 4
+adb shell input keyevent KEYCODE_HOME
+shot dark-01-home 4
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind notifications >/dev/null
+shot dark-02-notifications 4
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind notifications >/dev/null
+sleep 2
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev/null
+shot dark-03-controls 4
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev/null
+sleep 2
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null
+shot dark-04-switcher 5
+adb shell am broadcast -a com.bobos.shell.SWITCHER -p $PKG >/dev/null
+sleep 2
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug focus
+shot dark-05-keyboard 6
+adb shell input keyevent KEYCODE_BACK
+adb shell am start -n $PKG/.MainActivity
+shot dark-06-setup 5
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true
+shot dark-07-settings 5
+adb shell input tap 300 1150
+shot dark-08-huawei 4
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug customize
+shot dark-09-customize 5
+adb shell input keyevent KEYCODE_BACK
+adb shell cmd uimode night no
+
 # ---- Recon: window-management commands available to the shell user (Shizuku runs as this user).
 R="$OUT/recon.txt"
 {
