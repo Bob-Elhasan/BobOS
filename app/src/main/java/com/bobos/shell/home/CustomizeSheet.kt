@@ -72,7 +72,7 @@ fun CustomizeSheet(onClose: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         Modifier
             .fillMaxSize()
@@ -87,11 +87,10 @@ fun CustomizeSheet(onClose: () -> Unit) {
             Column(
                 Modifier
                     .padding(bottom = 24.dp)
-                    .width(760.dp)
+                    .width(860.dp)
                     .heightIn(max = 820.dp)
                     .clip(shape)
-                    .background(Color(0xE614161B))
-                    .border(1.dp, Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF))), shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(28.dp)
                     .verticalScroll(rememberScrollState()),
@@ -129,29 +128,19 @@ private fun ActionRow(label: String, onClick: () -> Unit) {
     }
 }
 
-/** A labeled row of segmented choices. */
+/** A labeled row of Material 3 segmented buttons. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Label, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Row(
-            Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x14FFFFFF)).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            options.forEach { (value, text) ->
-                val on = value == selected
-                Text(
-                    text,
-                    color = if (on) Color(0xFF14161B) else Label,
-                    fontSize = 14.sp,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (on) Color.White else Color.Transparent)
-                        .clickable { onSelect(value) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+        androidx.compose.material3.SingleChoiceSegmentedButtonRow {
+            options.forEachIndexed { i, (value, text) ->
+                androidx.compose.material3.SegmentedButton(
+                    selected = value == selected,
+                    onClick = { onSelect(value) },
+                    shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(text, maxLines = 1) }
             }
         }
     }

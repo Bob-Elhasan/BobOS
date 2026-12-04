@@ -541,6 +541,12 @@ object DockPins {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(HIDE_MODE, mode.name).apply()
     }
 
+    /** Back to default dock look; pinned apps stay. */
+    fun resetLook(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .remove(ICON_SIZE).remove(WIDTH).remove(RECENTS).remove(HIDE_MODE).remove(WINDOWS).apply()
+    }
+
     /** Dock icon size in dp. Default 56 (large, easy for finger and pen). */
     fun iconSizeDp(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(ICON_SIZE, 56)
 

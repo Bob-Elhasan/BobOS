@@ -1,9 +1,5 @@
 package com.bobos.shell.settings
 
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.material3.MaterialTheme
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -16,7 +12,6 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,23 +24,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -60,73 +71,85 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.bobos.shell.home.CustomizeOptions
 import com.bobos.shell.home.HomeActivity
+import com.bobos.shell.home.HomePrefs
 import com.bobos.shell.shell.BobShellService
+import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.Privileged
-import com.bobos.shell.ui.BobGlass
 
-private val Bg: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
-private val Cell: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
-private val Label: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
-private val Secondary: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val OnAccent: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
+/** One page in Settings. [keywords] make it findable from search. */
+class Page(
+    val title: String,
+    val icon: ImageVector,
+    val keywords: String = "",
+    val scrolls: Boolean = true,
+    val content: @Composable () -> Unit,
+)
 
-private val Accent: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
-private val Positive = Color(0xFF34C77B)
-
-/** One row in the sidebar. */
-class Page(val title: String, val icon: ImageVector, val tint: Color, val scrolls: Boolean = true, val content: @Composable () -> Unit)
-
-class PageGroup(val pages: List<Page>)
+class PageGroup(val title: String?, val pages: List<Page>)
 
 /**
- * Bob OS Settings, iPadOS style: grouped sidebar with colored icon tiles on
- * the left, the selected page on the right.
+ * Bob OS Settings: Material 3 list-detail layout for tablets. Pages on the
+ * left with search, the selected page on the right.
  */
 @Composable
 fun SettingsShell(groups: List<PageGroup>) {
     val all = groups.flatMap { it.pages }
-    var selected by remember { mutableStateOf(all.first()) }
-    Row(Modifier.fillMaxSize().background(Bg)) {
+    var selectedTitle by remember { mutableStateOf(all.first().title) }
+    var query by remember { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    val page = all.firstOrNull { it.title == selectedTitle } ?: all.first()
+
+    Row(Modifier.fillMaxSize().background(colors.surface)) {
         Column(
-            Modifier.width(380.dp).fillMaxHeight().background(Color(0xFF0A0C10)).statusBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+            Modifier.width(400.dp).fillMaxHeight().background(colors.surfaceContainerLow).statusBarsPadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 20.dp),
         ) {
             Header()
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedContainerColor = colors.surfaceContainerHigh,
+                    unfocusedContainerColor = colors.surfaceContainerHigh,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            val q = query.trim().lowercase()
+            var any = false
             groups.forEach { g ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Cell)) {
-                    g.pages.forEachIndexed { i, p ->
-                        SidebarRow(p, p == selected) { selected = p }
-                        if (i < g.pages.lastIndex) Box(Modifier.padding(start = 60.dp).fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
-                    }
+                val pages = if (q.isEmpty()) g.pages else g.pages.filter { (it.title + " " + it.keywords).lowercase().contains(q) }
+                if (pages.isEmpty()) return@forEach
+                any = true
+                if (g.title != null && q.isEmpty()) {
+                    Text(g.title, style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp))
                 }
-                Spacer(Modifier.height(20.dp))
+                pages.forEach { p -> NavRow(p, p.title == page.title) { selectedTitle = p.title } }
             }
+            if (!any) Text("No settings match “$query”.", color = colors.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
-        val page = selected
         Column(
             Modifier.weight(1f).fillMaxHeight().statusBarsPadding()
                 .then(if (page.scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 48.dp, vertical = 32.dp),
+                .padding(horizontal = 48.dp, vertical = 28.dp),
         ) {
-            Text(page.title, color = Label, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em)
+            Text(page.title, style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
             Spacer(Modifier.height(24.dp))
             Column(Modifier.fillMaxWidth().then(if (page.scrolls) Modifier else Modifier.weight(1f))) { page.content() }
         }
@@ -137,70 +160,87 @@ fun SettingsShell(groups: List<PageGroup>) {
 private fun Header() {
     val context = LocalContext.current
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Cell).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val icon = remember { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(160, 160) }.getOrNull() }
-        icon?.let { Image(it.asImageBitmap(), null, Modifier.size(60.dp).clip(RoundedCornerShape(14.dp))) }
-        Spacer(Modifier.width(14.dp))
+        icon?.let { Image(it.asImageBitmap(), null, Modifier.size(56.dp).clip(CircleShape)) }
+        Spacer(Modifier.width(16.dp))
         Column {
-            Text("Bob OS", color = Label, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text("Version $version · MatePad 11.5 S", color = Secondary, fontSize = 14.sp)
+            Text("Bob OS", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
+/** Material navigation item: full-pill highlight when selected. */
 @Composable
-private fun SidebarRow(p: Page, selected: Boolean, onClick: () -> Unit) {
+private fun NavRow(p: Page, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().background(if (selected) Accent else Color.Transparent).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
+            .background(if (selected) c.secondaryContainer else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) Color.White.copy(alpha = 0.22f) else p.tint), contentAlignment = Alignment.Center) {
-            Icon(p.icon, null, tint = OnAccent, modifier = Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(p.title, color = Label, fontSize = 17.sp, modifier = Modifier.weight(1f))
-        if (!selected) Icon(Icons.Filled.ChevronRight, null, tint = Color(0x4DFFFFFF), modifier = Modifier.size(20.dp))
+        Icon(p.icon, null, tint = if (selected) c.onSecondaryContainer else c.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(
+            p.title, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
     }
 }
 
 // ------------------------------------------------------------- shared pieces
 
+/** A Material card holding a group of list items. */
 @Composable
 fun SettingsGroup(title: String? = null, footer: String? = null, content: @Composable () -> Unit) {
     if (title != null) {
-        Text(title.uppercase(), color = Secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.04.em, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Cell)) { content() }
-    if (footer != null) Text(footer, color = Secondary, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp))
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Column(Modifier.padding(vertical = 6.dp)) { content() } }
+    if (footer != null) {
+        Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 16.dp))
+    }
     Spacer(Modifier.height(28.dp))
 }
 
-/** A permission or feature with live status and a button that fixes it. */
+/** A permission or feature with live status and one button that fixes it. */
 @Composable
 fun StatusRow(title: String, why: String, on: Boolean, action: String = "Turn on", actionable: Boolean = true, onFix: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(if (on) Positive else Color(0xFFFFB454)))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Label, fontSize = 17.sp)
-            Text(why, color = Secondary, fontSize = 14.sp)
-        }
-        if (on) {
-            Text("On", color = Secondary, fontSize = 15.sp)
-        } else if (!actionable) {
-            Text(action, color = Secondary, fontSize = 15.sp)
-        } else {
-            Text(
-                action, color = OnAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable(onClick = onFix)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-    }
+    val c = MaterialTheme.colorScheme
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(why) },
+        leadingContent = {
+            Icon(if (on) Icons.Filled.CheckCircle else Icons.Filled.Warning, null, tint = if (on) c.primary else c.tertiary)
+        },
+        trailingContent = {
+            when {
+                on -> Text("On", color = c.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                !actionable -> Text(action, color = c.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                else -> Button(onClick = onFix) { Text(action) }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+/** A setting with a switch. The whole row toggles. */
+@Composable
+fun SwitchRow(title: String, why: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = why?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable { onChange(!checked) },
+    )
 }
 
 /** Re-reads state whenever the user comes back from a system settings screen. */
@@ -216,10 +256,31 @@ fun rememberResumeTick(): Int {
     return tick
 }
 
-private fun open(context: Context, action: String, withPackage: Boolean = false) {
+fun openSystem(context: Context, action: String, withPackage: Boolean = false) {
     val i = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     if (withPackage) i.data = Uri.parse("package:${context.packageName}")
     runCatching { context.startActivity(i) }
+}
+
+// -------------------------------------------------------------- status checks
+
+/** Everything Bob OS needs, checked live. Shared by Settings and the setup assistant. */
+object Readiness {
+    fun shell() = BobShellService.running
+
+    fun home(c: Context) = c.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
+    )?.activityInfo?.packageName == c.packageName
+
+    fun notifications(c: Context) = NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName)
+    fun overlay(c: Context) = Settings.canDrawOverlays(c)
+    fun writeSettings(c: Context) = Settings.System.canWrite(c)
+    fun usage(c: Context) = c.getSystemService(AppOpsManager::class.java)
+        .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.packageName) == AppOpsManager.MODE_ALLOWED
+
+    fun battery(c: Context) = c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+    fun keyboardEnabled(c: Context) = c.getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == c.packageName }
+    fun keyboardSelected(c: Context) = Settings.Secure.getString(c.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith(c.packageName) == true
 }
 
 // ---------------------------------------------------------------- pages
@@ -228,36 +289,50 @@ private fun open(context: Context, action: String, withPackage: Boolean = false)
 fun PermissionsPage() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    val pkg = context.packageName
-    val pm = context.packageManager
-    val home = remember(tick) {
-        pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == pkg
+    val r = remember(tick) {
+        listOf(
+            Readiness.shell(), Readiness.home(context), Readiness.notifications(context), Readiness.battery(context),
+            Readiness.overlay(context), Readiness.writeSettings(context), Readiness.usage(context),
+            Readiness.keyboardEnabled(context), Readiness.keyboardSelected(context),
+        )
     }
-    val listener = remember(tick) { NotificationManagerCompat.getEnabledListenerPackages(context).contains(pkg) }
-    val overlay = remember(tick) { Settings.canDrawOverlays(context) }
-    val write = remember(tick) { Settings.System.canWrite(context) }
-    val usage = remember(tick) {
-        context.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), pkg) == AppOpsManager.MODE_ALLOWED
+    val missing = r.count { !it }
+    if (missing > 0) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("$missing ${if (missing == 1) "item needs" else "items need"} your OK", style = MaterialTheme.typography.titleMedium)
+                    Text("The setup assistant walks you through them one at a time.", style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = { context.startActivity(Intent(context, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {
+                    Text("Start setup")
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
     }
-    val battery = remember(tick) { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg) }
-    val imm = context.getSystemService(InputMethodManager::class.java)
-    val kbEnabled = remember(tick) { imm.enabledInputMethodList.any { it.packageName == pkg } }
-    val kbSelected = remember(tick) { Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith(pkg) == true }
-
     SettingsGroup("Essential", footer = "Bob OS only reads what it needs to show its own screens. Nothing leaves the tablet.") {
-        StatusRow("Bob OS Shell", "Dock, gestures, panels, pen and key shortcuts", BobShellService.running) { open(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }
-        StatusRow("Home app", "Bob OS Home as your home screen", home) { open(context, Settings.ACTION_HOME_SETTINGS) }
-        StatusRow("Notification access", "Notification Center, badges, media controls", listener) { open(context, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
-        StatusRow("Battery", "Keeps the shell running in the background", battery) {
-            open(context, Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withPackage = true)
+        StatusRow("Bob OS Shell", "Dock, gestures, panels, pen and key shortcuts", r[0]) { openSystem(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        StatusRow("Home app", "Bob OS Home as your home screen", r[1]) { openSystem(context, Settings.ACTION_HOME_SETTINGS) }
+        StatusRow("Notification access", "Notification Center, badges, media controls", r[2]) { openSystem(context, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
+        StatusRow("Battery", "Keeps the shell running in the background", r[3]) {
+            openSystem(context, Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withPackage = true)
         }
     }
     SettingsGroup("Features") {
-        StatusRow("Draw over other apps", "Overlays on screens Huawei protects", overlay) { open(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION, withPackage = true) }
-        StatusRow("Modify system settings", "Brightness and rotation lock in Control Center", write) { open(context, Settings.ACTION_MANAGE_WRITE_SETTINGS, withPackage = true) }
-        StatusRow("Usage access", "Recent apps in the dock and switcher", usage) { open(context, Settings.ACTION_USAGE_ACCESS_SETTINGS) }
-        StatusRow("Bob Keyboard", if (kbEnabled) "Turned on; select it as your keyboard" else "Turn it on in the keyboard list", kbEnabled && kbSelected, if (kbEnabled) "Select" else "Turn on") {
-            if (kbEnabled) imm.showInputMethodPicker() else open(context, Settings.ACTION_INPUT_METHOD_SETTINGS)
+        StatusRow("Draw over other apps", "Overlays on screens Huawei protects", r[4]) { openSystem(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION, withPackage = true) }
+        StatusRow("Modify system settings", "Brightness and rotation lock in Control Center", r[5]) { openSystem(context, Settings.ACTION_MANAGE_WRITE_SETTINGS, withPackage = true) }
+        StatusRow("Usage access", "Recent apps in the dock and switcher", r[6]) { openSystem(context, Settings.ACTION_USAGE_ACCESS_SETTINGS) }
+        StatusRow(
+            "Bob Keyboard", if (r[7]) "Select it as your keyboard" else "Turn it on in the keyboard list",
+            r[7] && r[8], if (r[7]) "Select" else "Turn on",
+        ) {
+            if (r[7]) context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+            else openSystem(context, Settings.ACTION_INPUT_METHOD_SETTINGS)
         }
     }
 }
@@ -267,12 +342,13 @@ fun WindowsPage() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
     val state = remember(tick) { Privileged.state(context.packageManager) }
+    val ready = state == Privileged.State.READY
     SettingsGroup(
-        "Shizuku",
-        footer = "Shizuku runs Bob OS's window commands as the debugging user, without root. After each restart, start it again from the Shizuku app (wireless debugging) or with your ADB app.",
+        "Power features",
+        footer = "Shizuku runs Bob OS's window commands as the debugging user, without root. After each restart of the tablet, start it again from the Shizuku app.",
     ) {
         StatusRow(
-            "Power features", state.label, state == Privileged.State.READY,
+            "Shizuku", state.label, ready,
             action = when (state) {
                 Privileged.State.NOT_INSTALLED -> "Get Shizuku"
                 Privileged.State.NOT_RUNNING -> "Open Shizuku"
@@ -295,7 +371,7 @@ fun WindowsPage() {
             "Snap layouts" to "Drag a window to the top, or use the pen or a key",
             "Keep windows on screen" to "Windows pulled off the edge come back",
             "Real app switcher" to "Shows open windows and closes them for real",
-        ).forEach { (t, d) -> StatusRow(t, d, state == Privileged.State.READY, action = "Needs Shizuku", actionable = false) {} }
+        ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Needs Shizuku", actionable = false) {} }
     }
 }
 
@@ -303,61 +379,107 @@ fun WindowsPage() {
 fun SafetyPage() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    val paused = remember(tick) { BobShellService.paused }
-    SettingsGroup(footer = "Pause hides every Bob OS overlay and turns off its gestures and shortcuts at once. It stays paused after a restart. The same switch is in Bob OS's notification.") {
-        StatusRow("Bob OS shell", if (paused) "Paused" else "Running", !paused, action = "Resume") {
-            BobShellService.instance?.setPaused(false)
-        }
-        if (!paused) {
-            Row(Modifier.fillMaxWidth().clickable { BobShellService.instance?.setPaused(true) }.padding(16.dp)) {
-                Text("Pause Bob OS", color = Color(0xFFFF6B6B), fontSize = 17.sp)
-            }
+    var paused by remember(tick) { mutableStateOf(BobShellService.paused) }
+    SettingsGroup(footer = "Turning the shell off hides every Bob OS overlay and stops its gestures and shortcuts at once. It stays off after a restart. The same switch is in Bob OS's notification.") {
+        SwitchRow("Bob OS shell", if (paused) "Off (paused)" else "On", !paused) { on ->
+            BobShellService.instance?.setPaused(!on)
+            paused = !on
         }
     }
     SettingsGroup {
-        Row(Modifier.fillMaxWidth().clickable {
-            context.startActivity(Intent(context, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.padding(16.dp)) { Text("Open Bob OS Home", color = Accent, fontSize = 17.sp) }
+        ListItem(
+            headlineContent = { Text("Open Bob OS Home") },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { context.startActivity(Intent(context, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+        )
     }
 }
 
 @Composable
 fun HomeDockPage() {
-    // Same options as holding on the home screen.
-    CustomizeOptions()
+    val context = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    // Recreated after a reset so every control shows the defaults.
+    androidx.compose.runtime.key(version) { CustomizeOptions() }
+    OutlinedButton(onClick = {
+        HomePrefs.resetLook(context)
+        DockPins.resetLook(context)
+        BobShellService.instance?.syncDock()
+        version++
+    }) { Text("Reset Home & Dock to defaults") }
+    Text(
+        "Keeps your favorites, pinned apps, workspaces and widgets.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
 }
 
-/** Builds the sidebar from Bob OS's pages; lab screens are passed in by MainActivity. */
+@Composable
+fun AboutPage(developer: Boolean, onDeveloper: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    SettingsGroup {
+        ListItem(
+            headlineContent = { Text("Run setup again") },
+            supportingContent = { Text("Walk through permissions, keyboard and power features") },
+            leadingContent = { Icon(Icons.Filled.AutoAwesome, null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { context.startActivity(Intent(context, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+        )
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        SwitchRow("Developer options", "Shows the labs: device, window, input and design tests", developer, onDeveloper)
+    }
+    SettingsGroup(footer = "Bob OS is based on Taskbar by Braden Farmer (Apache 2.0).") {
+        ListItem(
+            headlineContent = { Text("Made for HUAWEI MatePad 11.5 S (SLG-W09)") },
+            supportingContent = { Text("HarmonyOS 4.3 · Android 12") },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+    }
+}
+
+/** Builds the page list; lab screens come from MainActivity. Labs only with developer options on. */
 fun bobOsPages(
-    keyboard: @Composable () -> Unit,
-    penKeys: @Composable () -> Unit,
+    developer: Boolean,
+    onDeveloper: (Boolean) -> Unit,
     huawei: @Composable () -> Unit,
     deviceLab: @Composable () -> Unit,
     windowLab: @Composable () -> Unit,
     inputLab: @Composable () -> Unit,
     designLab: @Composable () -> Unit,
-): List<PageGroup> = listOf(
-    PageGroup(
-        listOf(
-            Page("Permissions", Icons.Filled.Lock, Color(0xFF34C77B)) { PermissionsPage() },
-            Page("Home & Dock", Icons.Filled.Dashboard, Color(0xFF3D8BFF)) { HomeDockPage() },
-            Page("Windows", Icons.Filled.ViewQuilt, Color(0xFF7A5CFF)) { WindowsPage() },
+): List<PageGroup> = buildList {
+    add(
+        PageGroup(
+            null,
+            listOf(
+                Page("Permissions", Icons.Filled.Security, "access setup notification accessibility battery overlay usage home") { PermissionsPage() },
+                Page("Home & Dock", Icons.Filled.Dashboard, "wallpaper clock icons favorites dock width hiding recent gestures panels reset") { HomeDockPage() },
+                Page("Windows", Icons.Filled.ViewQuilt, "snap shizuku layouts multitasking switcher") { WindowsPage() },
+                Page("Keyboard", Icons.Filled.Keyboard, "layout language arabic emoji autofill capital typing") { KeyboardPage() },
+                Page("Pen & Keys", Icons.Filled.Gesture, "pencil stylus shortcut gesture double tap button magnetic") { PenKeysPage() },
+            ),
         ),
-    ),
-    PageGroup(
-        listOf(
-            Page("Keyboard", Icons.Filled.Keyboard, Color(0xFF6B7280)) { keyboard() },
-            Page("Pen & Keys", Icons.Filled.Gesture, Color(0xFFFF8A3D), scrolls = false) { penKeys() },
-            Page("Huawei", Icons.Filled.Hub, Color(0xFFE5484D), scrolls = false) { huawei() },
-            Page("Pause & Safety", Icons.Filled.PauseCircle, Color(0xFF8E8E93)) { SafetyPage() },
+    )
+    add(
+        PageGroup(
+            "System",
+            listOf(
+                Page("Huawei", Icons.Filled.Hub, "huawei app launch themes battery default", scrolls = false) { huawei() },
+                Page("Pause & Safety", Icons.Filled.PauseCircle, "pause disable stop safety") { SafetyPage() },
+                Page("About", Icons.Filled.Info, "version developer setup licence") { AboutPage(developer, onDeveloper) },
+            ),
         ),
-    ),
-    PageGroup(
-        listOf(
-            Page("Device Lab", Icons.Filled.DeveloperBoard, Color(0xFF3A3B3F), scrolls = false) { deviceLab() },
-            Page("Window Lab", Icons.Filled.Apps, Color(0xFF3A3B3F), scrolls = false) { windowLab() },
-            Page("Input Lab", Icons.Filled.TouchApp, Color(0xFF3A3B3F), scrolls = false) { inputLab() },
-            Page("Design Lab", Icons.Filled.Brush, Color(0xFF3A3B3F), scrolls = false) { designLab() },
-        ),
-    ),
-)
+    )
+    if (developer) {
+        add(
+            PageGroup(
+                "Developer",
+                listOf(
+                    Page("Device Lab", Icons.Filled.DeveloperBoard, scrolls = false) { deviceLab() },
+                    Page("Window Lab", Icons.Filled.Apps, scrolls = false) { windowLab() },
+                    Page("Input Lab", Icons.Filled.TouchApp, scrolls = false) { inputLab() },
+                    Page("Design Lab", Icons.Filled.Brush, scrolls = false) { designLab() },
+                ),
+            ),
+        )
+    }
+}

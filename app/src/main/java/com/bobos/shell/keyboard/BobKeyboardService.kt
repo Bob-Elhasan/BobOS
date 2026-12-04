@@ -126,7 +126,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             it.listener = this
             it.state = state
             it.translucent = blurOn
-            it.rows = if (prefs.getString("layout", "ipad") == "pc") PcLayout.rows else IpadLayout.rows
+            it.rows = if (KeyboardPrefs.layout(this) == "pc") PcLayout.rows else IpadLayout.rows
             container.addView(it)
         }
         emojiView = androidx.compose.ui.platform.ComposeView(this).also {
@@ -410,7 +410,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-        if (now - lastSpaceAt < 450 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit() && isPlainText()) {
+        if (KeyboardPrefs.flag(this, "double_space") && now - lastSpaceAt < 450 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit() && isPlainText()) {
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             lastSpaceAt = 0L
@@ -433,6 +433,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     /** iOS auto-capitalization, driven by what the app asks for. */
     private fun updateAutoShift() {
+        if (!KeyboardPrefs.flag(this, "autocap")) return
         if (state.capsLock || state.language != Language.ENGLISH) return
         val info = currentInputEditorInfo ?: return
         val ic = currentInputConnection ?: return
@@ -476,7 +477,10 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun toggleLanguage() {
-        state = state.copy(language = state.language.next())
+        val enabled = KeyboardPrefs.languages(this)
+        var next = state.language.next()
+        repeat(Language.entries.size) { if (next !in enabled) next = next.next() }
+        state = state.copy(language = next)
         prefs.edit().putString(KeyboardPrefs.LANGUAGE, state.language.tag).apply()
         if (state.language != Language.ENGLISH && autoShifted) {
             state = state.copy(shift = false)
@@ -539,6 +543,10 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         )
         autoShifted = false
         lastSpaceAt = 0L
+        keyboardView?.let { kv ->
+            val wanted = if (KeyboardPrefs.layout(this) == "pc") PcLayout.rows else IpadLayout.rows
+            if (kv.rows !== wanted) kv.rows = wanted
+        }
         showEmoji(false)
         updateAutoShift()
         render()
@@ -554,4 +562,18 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 object KeyboardPrefs {
     const val FILE = "bob_keyboard"
     const val LANGUAGE = "language"
+
+    private fun p(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun languages(c: Context): Set<Language> =
+        p(c).getString("languages", null)?.split(",")?.mapNotNull { t -> Language.entries.firstOrNull { it.tag == t } }?.toSet()
+            ?.ifEmpty { null } ?: Language.entries.toSet()
+
+    fun setLanguages(c: Context, set: Set<Language>) = p(c).edit().putString("languages", set.joinToString(",") { it.tag }).apply()
+
+    fun layout(c: Context) = p(c).getString("layout", "ipad")!!
+    fun setLayout(c: Context, v: String) = p(c).edit().putString("layout", v).apply()
+
+    fun flag(c: Context, key: String, default: Boolean = true) = p(c).getBoolean(key, default)
+    fun setFlag(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
 }

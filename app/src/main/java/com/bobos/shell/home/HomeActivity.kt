@@ -118,6 +118,11 @@ private val GlassFill: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHigh
 private val ControlFill: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
+/** Text drawn straight on the wallpaper: always white with a soft shadow, like every launcher. */
+private val OnWallpaper = Color.White
+private val OnWallpaperDim = Color(0xE6FFFFFF)
+private val WallpaperShadow = androidx.compose.ui.graphics.Shadow(Color(0x66000000), androidx.compose.ui.geometry.Offset(0f, 1f), 8f)
+
 private val OnAccent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
 
@@ -452,7 +457,8 @@ private fun Clock(large: Boolean = true) {
     Column {
         Text(
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(now),
-            color = Label,
+            color = OnWallpaper,
+            style = TextStyle(shadow = WallpaperShadow),
             fontSize = if (large) 96.sp else 56.sp,
             lineHeight = if (large) 100.sp else 60.sp,
             fontWeight = FontWeight.Light,
@@ -460,7 +466,8 @@ private fun Clock(large: Boolean = true) {
         )
         Text(
             SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now),
-            color = Secondary,
+            color = OnWallpaperDim,
+            style = TextStyle(shadow = WallpaperShadow),
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -512,7 +519,7 @@ private fun HomeLayout(
             } else {
                 SectionTitle("Favorites", action = "All apps") { state.allApps = true }
                 if (favApps.isEmpty()) {
-                    Text("Add apps from All apps: long-press, right-click or pen-press one.", color = Secondary, fontSize = 15.sp)
+                    Text("Add apps from All apps: long-press, right-click or pen-press one.", color = OnWallpaperDim, fontSize = 15.sp, style = TextStyle(shadow = WallpaperShadow))
                 } else {
                     AppGrid(favApps, actions, columns = look.columns, iconDp = look.iconDp)
                 }
@@ -553,7 +560,7 @@ private fun HomeLayout(
             Row(Modifier.fillMaxSize()) {
                 LeftColumn(Modifier.weight(0.42f).fillMaxHeight())
                 Spacer(Modifier.width(64.dp))
-                WorkspacesColumn(Modifier.weight(0.58f).fillMaxHeight().padding(top = 24.dp), columns = 2)
+                WorkspacesColumn(Modifier.weight(0.58f).fillMaxHeight().padding(top = 76.dp), columns = 2)
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -585,10 +592,14 @@ private fun GlassPill(label: String, onClick: () -> Unit) {
 @Composable
 private fun SectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = Label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em, maxLines = 1)
+        Text(title, color = OnWallpaper, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em, maxLines = 1, style = TextStyle(shadow = WallpaperShadow))
         Spacer(Modifier.weight(1f))
         if (action != null) {
-            Text(action, color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(onClick = onAction).padding(6.dp))
+            Text(
+                action, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp),
+            )
         }
     }
 }
@@ -698,7 +709,7 @@ private fun AppIcon(app: AppEntry, actions: AppActions, iconDp: Int = 68) {
                 Image(it.asImageBitmap(), app.label, Modifier.size(iconDp.dp).graphicsLayer { scaleX = scale; scaleY = scale })
             }
             Spacer(Modifier.height(8.dp))
-            Text(app.label, color = Label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(app.label, color = OnWallpaper, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = TextStyle(shadow = WallpaperShadow), modifier = Modifier.padding(horizontal = 4.dp))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; actions.open(app, null) })
@@ -832,7 +843,7 @@ private fun LayoutPreview(slots: List<Pair<String, Snap>>, modifier: Modifier) {
 private fun WorkspaceStrip(list: List<Workspace>, onLaunch: (Workspace) -> Unit, onDelete: (Workspace) -> Unit) {
     val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
     if (list.isEmpty()) {
-        Text("Save sets of apps that open together, side by side.", color = Secondary, fontSize = 15.sp)
+        Text("Save sets of apps that open together, side by side.", color = OnWallpaperDim, fontSize = 15.sp, style = TextStyle(shadow = WallpaperShadow))
         return
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

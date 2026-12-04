@@ -37,6 +37,38 @@ object Bindings {
         KnownCode(745, "Magnetic Keyboard", "Huawei key 745 (scan 204)"),
     )
 
+    /** A learned shortcut: the code a key or pen gesture sends, its name and its action. */
+    data class Learned(val code: Int, val name: String, val action: ShellAction)
+
+    /** Every code that has a name or an action, plus the codes measured on this tablet. */
+    fun learned(context: Context): List<Learned> {
+        val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val codes = (p.all.keys.mapNotNull { k -> k.substringAfter("code:", "").toIntOrNull() ?: k.substringAfter("name:", "").toIntOrNull() } +
+            measured.map { it.code }).distinct()
+        return codes.map { Learned(it, name(context, it), get(context, it)) }.sortedBy { it.name }
+    }
+
+    fun name(context: Context, code: Int): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("name:$code", null) ?: friendlyName(code)
+
+    fun setName(context: Context, code: Int, name: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString("name:$code", name).apply()
+    }
+
+    fun forget(context: Context, code: Int) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove("name:$code").remove("code:$code").apply()
+    }
+
+    /** Plain names; codes only as a last resort. */
+    fun friendlyName(code: Int): String = when (code) {
+        718 -> "Pen double-tap"
+        791, 793, 794 -> "Pen gesture"
+        745 -> "Huawei key"
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> "Logo key"
+        else -> KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+            .let { if (it.all { c -> c.isDigit() }) "Key $code" else it }
+    }
+
     fun get(context: Context, code: Int): ShellAction {
         val name = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("code:$code", null)
         return ShellAction.entries.firstOrNull { it.name == name } ?: ShellAction.NONE

@@ -57,6 +57,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".settings.SetupActivity"
+            android:exported="false"
+            android:label="Set up Bob OS"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:theme="@style/Theme.BobOS" />
+
         <!-- "Add to home screen" requests (GBox's Google apps, Chrome-style apps). -->
         <activity
             android:name=".home.AddShortcutActivity"

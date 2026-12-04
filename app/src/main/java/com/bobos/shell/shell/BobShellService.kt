@@ -236,6 +236,15 @@ class BobShellService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (paused) return false
         val code = event.keyCode
+        // Pen & Keys "learn" mode: the next key or pen gesture is captured, not acted on.
+        learner?.let { learn ->
+            if (event.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(code)) {
+                learner = null
+                consumed += code
+                android.os.Handler(mainLooper).post { learn(code) }
+            }
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             InputLog.add(
                 "GLOBAL ${Bindings.describe(code)} (code=$code, scan=${event.scanCode}, meta=0x${Integer.toHexString(event.metaState)}, device=${event.device?.name})",
@@ -381,5 +390,9 @@ class BobShellService : AccessibilityService() {
         @Volatile
         var instance: BobShellService? = null
             private set
+
+        /** Set by Pen & Keys to capture the next key or pen gesture. */
+        @Volatile
+        var learner: ((Int) -> Unit)? = null
     }
 }

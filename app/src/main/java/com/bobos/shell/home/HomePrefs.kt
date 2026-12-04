@@ -34,6 +34,12 @@ object HomePrefs {
         )
     }
 
+    /** Back to default look; favorites, workspaces and widgets stay. */
+    fun resetLook(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .remove("clock").remove("columns").remove("icon_dp").remove("show_workspaces").apply()
+    }
+
     fun setLook(context: Context, look: HomeLook) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString("clock", look.clock)

@@ -92,6 +92,10 @@ private val Accent: Color
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // First launch: the setup assistant walks through everything Bob OS needs.
+        if (!com.bobos.shell.settings.SetupPrefs.done(this) && intent?.getBooleanExtra("skip_setup", false) != true) {
+            startActivity(android.content.Intent(this, com.bobos.shell.settings.SetupActivity::class.java))
+        }
         setContent {
             com.bobos.shell.ui.BobTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -123,10 +127,16 @@ private enum class Section(val title: String, val icon: ImageVector) {
 
 @Composable
 private fun BobOsHub() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("bob_settings", Context.MODE_PRIVATE) }
+    var developer by remember { mutableStateOf(prefs.getBoolean("developer", false)) }
     com.bobos.shell.settings.SettingsShell(
         com.bobos.shell.settings.bobOsPages(
-            keyboard = { KeyboardScreen() },
-            penKeys = { BindingsScreen() },
+            developer = developer,
+            onDeveloper = {
+                developer = it
+                prefs.edit().putBoolean("developer", it).apply()
+            },
             huawei = { HuaweiHubScreen() },
             deviceLab = { DeviceLab() },
             windowLab = { WindowLab() },
