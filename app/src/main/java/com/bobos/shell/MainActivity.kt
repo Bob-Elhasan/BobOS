@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,12 +92,18 @@ private val Accent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
 
 class MainActivity : ComponentActivity() {
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        matchSystemBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // First launch: the setup assistant walks through everything Bob OS needs.
         if (!com.bobos.shell.settings.SetupPrefs.done(this) && intent?.getBooleanExtra("skip_setup", false) != true) {
             startActivity(android.content.Intent(this, com.bobos.shell.settings.SetupActivity::class.java))
         }
+        enableEdgeToEdge()
         matchSystemBars()
         setContent {
             com.bobos.shell.ui.BobTheme {

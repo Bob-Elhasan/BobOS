@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -67,8 +68,14 @@ import com.bobos.shell.ui.matchSystemBars
  * Every step can be skipped and done later from Settings.
  */
 class SetupActivity : ComponentActivity() {
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        matchSystemBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         matchSystemBars()
         setContent { BobTheme { Surface(Modifier.fillMaxSize()) { Setup { finishSetup() } } } }
     }
