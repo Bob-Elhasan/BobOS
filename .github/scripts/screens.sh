@@ -192,6 +192,12 @@ TID=$(adb shell dumpsys activity recents | grep -m1 -oE "taskId=[0-9]+" | cut -d
   echo "== am task resize"; adb shell am task resize $TID 100 100 1400 900 2>&1
   echo "== cmd activity task resize"; adb shell cmd activity task resize $TID 100 100 1400 900 2>&1
   echo "== am stack list"; adb shell am stack list 2>&1 | head -20
-  echo "== wm help"; adb shell wm help 2>&1 | head -60
+  echo "== statusbar help"; adb shell cmd statusbar help 2>&1 | head -60
+  echo "== disable clock+icons"; adb shell cmd statusbar send-disable-flag clock system-icons notification-icons 2>&1
 } >> "$R" 2>&1
 adb exec-out screencap -p > "$OUT/13-freeform-recon.png"
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb exec-out screencap -p > "$OUT/19-statusbar-disabled.png"
+adb shell cmd statusbar send-disable-flag none >/dev/null 2>&1
+cp "$R" "$OUT/recon.png.txt" 2>/dev/null
