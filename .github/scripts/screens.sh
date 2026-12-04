@@ -141,6 +141,7 @@ shot 16-widget-placed 6
 adb shell input keyevent KEYCODE_HOME
 adb shell am broadcast -a com.bobos.shell.FLYOUT -p $PKG >/dev/null
 shot 14-snap-layouts 4
+adb shell input tap 200 1700
 adb shell input keyevent KEYCODE_HOME
 
 # ---- Dark mode: the same main screens again.
