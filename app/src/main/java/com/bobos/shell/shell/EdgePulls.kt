@@ -76,6 +76,12 @@ object ShellPrefs {
     fun setBobPanels(context: Context, v: Boolean) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_panels", v).apply()
 
+    /** Hide the status bar's clock, icons and notification icons (needs Shizuku). */
+    fun hideStatusBar(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("hide_status_bar", false)
+
+    fun setHideStatusBar(context: Context, v: Boolean) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("hide_status_bar", v).apply()
+
     /** Bob OS bottom-edge gestures (dock, home, switcher, previous app). */
     fun bobGestures(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("bob_gestures", true)
 

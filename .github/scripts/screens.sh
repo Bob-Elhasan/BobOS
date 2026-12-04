@@ -144,6 +144,11 @@ shot 14-snap-layouts 4
 adb shell input tap 200 1700
 adb shell input keyevent KEYCODE_HOME
 
+# Full-screen app: the dock collapses to the bottom bar.
+adb shell am start -n com.android.settings/.Settings >/dev/null
+shot 20-bottom-bar 6
+adb shell input keyevent KEYCODE_HOME
+
 # ---- Dark mode: the same main screens again.
 adb shell input keyevent KEYCODE_HOME
 adb shell cmd uimode night yes

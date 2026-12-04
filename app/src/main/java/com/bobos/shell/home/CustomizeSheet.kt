@@ -161,6 +161,7 @@ fun CustomizeOptions() {
     var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
     var panels by remember { mutableStateOf(ShellPrefs.bobPanels(context)) }
     var gestures by remember { mutableStateOf(ShellPrefs.bobGestures(context)) }
+    var hideStatus by remember { mutableStateOf(ShellPrefs.hideStatusBar(context)) }
 
     fun saveLook(l: HomeLook) {
         look = l
@@ -199,6 +200,17 @@ fun CustomizeOptions() {
         Choice("Tap opens apps", listOf(false to "Full screen", true to "In a window"), dockWindows) {
             dockWindows = it; DockPins.setOpensInWindow(context, it)
         }
+    }
+
+    Group("Status bar") {
+        Choice("Top status bar", listOf(false to "Show", true to "Hide"), hideStatus) {
+            hideStatus = it; ShellPrefs.setHideStatusBar(context, it); BobShellService.instance?.applyStatusBar()
+        }
+        Text(
+            if (com.bobos.shell.shell.Privileged.ready) "When hidden, the clock, battery and notifications are in Bob OS's bottom bar."
+            else "Hiding needs Shizuku (Settings, Windows).",
+            color = Secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
+        )
     }
 
     Group("Gestures") {

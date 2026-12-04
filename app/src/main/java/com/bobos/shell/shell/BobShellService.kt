@@ -50,6 +50,14 @@ class BobShellService : AccessibilityService() {
     private var edges: EdgePulls? = null
     private var gestures: BottomGestures? = null
     private var flyout: SnapFlyout? = null
+    private var strip: TaskbarStrip? = null
+    private var homeSheetOpen = false
+    private var stripActive = false
+
+    /** What the screen shows right now: decides full dock vs bottom bar. */
+    enum class ScreenMode { HOME, WINDOWED, FULL, SPLIT }
+
+    private var screenMode = ScreenMode.HOME
     private var snap: SnapController? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -74,6 +82,13 @@ class BobShellService : AccessibilityService() {
         switcher = AppSwitcher(this)
         panels = Panels(this)
         flyout = SnapFlyout(this).also { snap = SnapController(this, it) }
+        strip = TaskbarStrip(
+            this,
+            onHome = { performGlobalAction(GLOBAL_ACTION_HOME) },
+            onSwitcher = { toggleSwitcher() },
+            onNotifications = { togglePanel(PanelKind.NOTIFICATIONS) },
+            onControls = { togglePanel(PanelKind.CONTROLS) },
+        )
         edges = EdgePulls(this) { kind -> togglePanel(kind) }
         gestures = BottomGestures(
             this,
@@ -98,6 +113,8 @@ class BobShellService : AccessibilityService() {
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
         syncEdges()
         postStatusNotification()
+        // Shizuku may start after the shell: apply the status bar choice when it arrives.
+        runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky { applyStatusBar() } }
         InputLog.add("SHELL service connected (paused=$paused)")
     }
 
@@ -110,6 +127,9 @@ class BobShellService : AccessibilityService() {
         edges?.hide()
         gestures?.hide()
         snap?.release()
+        strip?.hide()
+        // Give the status bar back when the shell stops.
+        if (Privileged.ready) Privileged.exec("cmd statusbar send-disable-flag none")
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -129,6 +149,7 @@ class BobShellService : AccessibilityService() {
         }
         lastUiMode = ui
         dock?.onDisplayChanged()
+        strip?.onDisplayChanged()
         syncEdges()
         glassPanel?.hide()
     }
@@ -145,6 +166,9 @@ class BobShellService : AccessibilityService() {
             panels?.hide()
             edges?.hide()
             gestures?.hide()
+            strip?.hide()
+            stripActive = false
+            applyStatusBar()
         } else {
             syncDock()
             syncEdges()
@@ -196,10 +220,82 @@ class BobShellService : AccessibilityService() {
 
     fun hideGlass() = glassPanel?.hide()
 
-    fun suppressDock(value: Boolean) = dock?.setSuppressed(value)
+    fun suppressDock(value: Boolean) {
+        homeSheetOpen = value
+        dock?.setSuppressed(homeSheetOpen || stripActive)
+    }
+
+    /**
+     * Full screen or split: the dock collapses to the bottom bar.
+     * Home or windows: the full dock.
+     */
+    private fun updateScreenMode() {
+        val s = resources.displayMetrics
+        val w = s.widthPixels
+        val h = s.heightPixels
+        val appRects = runCatching {
+            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .map { android.graphics.Rect().also { r -> it.getBoundsInScreen(r) } }
+        }.getOrDefault(emptyList())
+        val onHome = foregroundKey?.endsWith("/true") == true
+        val full = appRects.any { it.width() >= w * 0.97 && it.height() >= h * 0.85 }
+        val halves = appRects.count {
+            (it.width() in (w * 0.3).toInt()..(w * 0.72).toInt() && it.height() >= h * 0.8) ||
+                (it.height() in (h * 0.3).toInt()..(h * 0.72).toInt() && it.width() >= w * 0.8)
+        }
+        val mode = when {
+            halves >= 2 -> ScreenMode.SPLIT
+            onHome && !full -> ScreenMode.HOME
+            onHome -> if (appRects.size > 1) ScreenMode.WINDOWED else ScreenMode.HOME
+            full -> ScreenMode.FULL
+            appRects.isNotEmpty() -> ScreenMode.WINDOWED
+            else -> ScreenMode.HOME
+        }
+        if (mode == screenMode && (strip?.isShowing == true) == stripActive) return
+        screenMode = mode
+        val wantStrip = !paused && DockPins.isDockEnabled(this) && (mode == ScreenMode.FULL || mode == ScreenMode.SPLIT)
+        stripActive = wantStrip
+        if (wantStrip) {
+            strip?.show()
+            refreshStrip()
+        } else {
+            strip?.hide()
+        }
+        dock?.setSuppressed(homeSheetOpen || stripActive)
+    }
+
+    /** Open apps for the bottom bar: real windows with Shizuku, recent apps otherwise. */
+    private fun refreshStrip() {
+        val st = strip ?: return
+        if (!st.isShowing) return
+        if (Privileged.ready) {
+            Windows.list { tasks ->
+                val open = tasks.filter { RecentApps.isLaunchable(this, it.packageName) }.distinctBy { it.packageName }
+                    .mapNotNull { com.bobos.shell.home.AppCatalog.find(this, it.packageName) }
+                st.update(open, foregroundPkg)
+            }
+        } else {
+            st.update(RecentApps.forDock(this, emptySet(), limit = 8), foregroundPkg)
+        }
+    }
 
     /** Top-corner pull zones on or off, per settings. */
+    /**
+     * Empties the top status bar (clock, icons, notification icons) through
+     * Shizuku when chosen; Bob OS's bottom bar shows that information instead.
+     * Verified with `cmd statusbar send-disable-flag` on Android 12.
+     */
+    fun applyStatusBar() {
+        if (!Privileged.ready) return
+        val hide = !paused && ShellPrefs.hideStatusBar(this)
+        Privileged.exec(
+            if (hide) "cmd statusbar send-disable-flag clock system-icons notification-icons"
+            else "cmd statusbar send-disable-flag none",
+        )
+    }
+
     fun syncEdges() {
+        applyStatusBar()
         if (!paused && ShellPrefs.bobPanels(this)) edges?.show() else edges?.hide()
         if (!paused && ShellPrefs.bobGestures(this)) gestures?.refresh().also { gestures?.show() } else gestures?.hide()
     }
@@ -349,6 +445,7 @@ class BobShellService : AccessibilityService() {
                 dock?.setImeVisible(ime)
             }
             if (!paused) runCatching { snap?.onWindowsChanged(windows) }
+            if (!paused) updateScreenMode()
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -373,6 +470,10 @@ class BobShellService : AccessibilityService() {
             }, 1200)
         }
         if (!paused) dock?.onForeground(pkg, isHome)
+        if (!paused) {
+            updateScreenMode()
+            refreshStrip()
+        }
     }
 
     override fun onInterrupt() = Unit
