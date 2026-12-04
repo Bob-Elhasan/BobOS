@@ -45,8 +45,16 @@ object BobPower {
 
     private fun token(): String? = runCatching { tokenFile?.readText()?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
 
+    /** Why the last attempt failed, for diagnostics. */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private fun talk(request: String): String? {
-        val t = token() ?: return null
+        val t = token() ?: run {
+            lastError = "no key file at ${tokenFile?.path} (exists=${tokenFile?.exists()})"
+            return null
+        }
         return runCatching {
             Socket().use { s ->
                 s.connect(InetSocketAddress("127.0.0.1", BobPowerServer.PORT), 800)
@@ -55,9 +63,9 @@ object BobPower {
                 val input = BufferedReader(InputStreamReader(s.getInputStream()))
                 out.println("TOKEN $t")
                 out.println(request)
-                input.readLine()
+                input.readLine().also { lastError = if (it == null) "no reply" else null }
             }
-        }.getOrNull()
+        }.onFailure { lastError = "${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
     }
 
     private fun ping(): Boolean = talk("PING") == "PONG"

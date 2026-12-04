@@ -68,7 +68,7 @@ class BobShellService : AccessibilityService() {
                 ACTION_RESUME -> setPaused(false)
                 ACTION_SWITCHER -> toggleSwitcher()
                 ACTION_POWER_TEST -> Privileged.exec("am stack list") { out ->
-                    android.util.Log.i("BobOS", "power test via ${Privileged.backend()}: ${out?.lines()?.count { it.contains("taskId=") } ?: -1} windows")
+                    android.util.Log.i("BobOS", "power test via ${Privileged.backend()}: ${out?.lines()?.count { it.contains("taskId=") } ?: -1} windows; last error: ${com.bobos.shell.power.BobPower.lastError}")
                     applyStatusBar()
                 }
                 ACTION_FLYOUT -> flyout?.show(TaskWindow(0, 0, "com.android.settings", android.graphics.Rect(), true, true))

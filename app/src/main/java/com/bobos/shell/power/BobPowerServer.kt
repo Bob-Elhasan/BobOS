@@ -55,8 +55,12 @@ object BobPowerServer {
         }
         val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-        File(TOKEN_DIR).mkdirs()
-        File(TOKEN_FILE).writeText(token)
+        val log = File("/data/local/tmp/bob_power.log")
+        runCatching {
+            File(TOKEN_DIR).mkdirs()
+            File(TOKEN_FILE).writeText(token)
+            log.writeText("started; key written to $TOKEN_FILE\n")
+        }.onFailure { log.writeText("could not write key: ${it.message}\n") }
         println("Bob Power started.")
         while (true) {
             val socket = runCatching { server.accept() }.getOrNull() ?: continue

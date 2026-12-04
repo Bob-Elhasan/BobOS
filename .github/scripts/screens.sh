@@ -148,9 +148,11 @@ adb shell input keyevent KEYCODE_HOME
 adb shell 'CP=$(pm path com.bobos.shell | head -1 | cut -d: -f2); CLASSPATH=$CP setsid app_process /system/bin --nice-name=bob_power com.bobos.shell.power.BobPowerServer >/dev/null 2>&1 </dev/null &'
 sleep 6
 adb shell ps -A | grep -i bob_power > "$OUT/power.txt" 2>&1
+adb shell cat /data/local/tmp/bob_power.log >> "$OUT/power.txt" 2>&1
+adb shell ls -l /sdcard/Android/data/com.bobos.shell/files/ >> "$OUT/power.txt" 2>&1
 adb shell am broadcast -a com.bobos.shell.POWER_TEST -p $PKG >/dev/null
 sleep 8
-adb logcat -d | grep -i "power test" >> "$OUT/power.txt" 2>&1
+adb logcat -d | grep -iE "power test|avc.*bob|avc.*42420" | tail -20 >> "$OUT/power.txt" 2>&1
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Windows
 shot 21-bob-power 6
 
