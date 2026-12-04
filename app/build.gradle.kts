@@ -36,6 +36,15 @@ android {
         compose = true
     }
 
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/*.md",
+            )
+        }
+    }
+
     lint {
         // Sideloaded, single-device app: targetSdk is pinned to the device on purpose.
         disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi", "QueryAllPackagesPermission")
@@ -60,4 +69,6 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("androidx.autofill:autofill:1.1.0")
+    // Claude assistant: the official Anthropic Java SDK (works from Kotlin).
+    implementation("com.anthropic:anthropic-java:3.3.0")
 }

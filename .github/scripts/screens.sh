@@ -193,6 +193,13 @@ adb shell am start -n $PKG/.MainActivity --ez skip_setup true
 shot dark-07-settings 5
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Huawei
 shot dark-08-huawei 4
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Assistant
+shot dark-10-assistant-settings 4
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug search:notes
+shot dark-11-home-ask 4
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug assistant
+shot dark-12-assistant 5
+adb shell input keyevent KEYCODE_BACK
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug customize
 shot dark-09-customize 5
 adb shell input keyevent KEYCODE_BACK

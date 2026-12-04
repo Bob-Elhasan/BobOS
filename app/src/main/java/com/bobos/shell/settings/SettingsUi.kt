@@ -508,6 +508,7 @@ fun bobOsPages(
                 Page("Home & Dock", Icons.Filled.Dashboard, "wallpaper clock icons favorites dock width hiding recent gestures panels reset") { HomeDockPage() },
                 Page("Windows", Icons.Filled.ViewQuilt, "snap shizuku layouts multitasking switcher") { WindowsPage() },
                 Page("Keyboard", Icons.Filled.Keyboard, "layout language arabic emoji autofill capital typing") { KeyboardPage() },
+                Page("Assistant", Icons.Filled.AutoAwesome, "claude gemini ai chat assistant api key model screen") { AssistantPage() },
                 Page("Pen & Keys", Icons.Filled.Gesture, "pencil stylus shortcut gesture double tap button magnetic") { PenKeysPage() },
             ),
         ),

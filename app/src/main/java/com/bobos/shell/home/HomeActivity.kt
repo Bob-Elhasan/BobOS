@@ -253,6 +253,7 @@ class HomeActivity : ComponentActivity() {
             cmd == "focus" -> state.focusSearch++
             cmd == "customize" -> state.customize = true
             cmd == "widgets" -> state.pickWidget = true
+            cmd == "assistant" -> com.bobos.shell.assistant.AssistantActivity.open(this)
         }
     }
 
@@ -514,6 +515,14 @@ private fun HomeLayout(
             Spacer(Modifier.height(32.dp))
             if (state.query.isNotBlank()) {
                 val results = remember(state.query) { AppCatalog.search(context, state.query) }
+                val ask = state.query
+                val who = com.bobos.shell.assistant.AssistantStore.provider(context).label
+                SectionTitle("Ask $who", action = "Ask") {
+                    state.query = ""
+                    com.bobos.shell.shell.BobShellService.instance?.openAssistant(ask)
+                        ?: com.bobos.shell.assistant.AssistantActivity.open(context, ask)
+                }
+                Spacer(Modifier.height(16.dp))
                 SectionTitle("Results")
                 AppGrid(results.take(20), actions, columns = look.columns, iconDp = look.iconDp)
             } else {

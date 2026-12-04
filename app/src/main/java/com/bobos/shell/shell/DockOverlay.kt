@@ -212,6 +212,9 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
                 ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         })
         layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
+        layout.addView(systemButton(com.bobos.shell.R.drawable.ic_bar_assistant, "Assistant") {
+            (context as? BobShellService)?.openAssistant() ?: com.bobos.shell.assistant.AssistantActivity.open(context)
+        })
         layout.addView(View(context).apply {
             background = GradientDrawable().apply { setColor(com.bobos.shell.ui.BobTheme.palette(context).outlineVariant) }
             layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {

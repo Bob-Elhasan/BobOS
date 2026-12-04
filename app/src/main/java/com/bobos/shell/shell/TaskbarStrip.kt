@@ -37,6 +37,7 @@ class TaskbarStrip(
     private val context: Context,
     private val onHome: () -> Unit,
     private val onSwitcher: () -> Unit,
+    private val onAssistant: () -> Unit,
     private val onNotifications: () -> Unit,
     private val onControls: () -> Unit,
 ) {
@@ -74,6 +75,7 @@ class TaskbarStrip(
         }
         bar.addView(iconButton(R.drawable.ic_dock_home, "Home") { onHome() })
         bar.addView(iconButton(R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
+        bar.addView(iconButton(R.drawable.ic_bar_assistant, "Assistant") { onAssistant() })
         bar.addView(View(context).apply {
             setBackgroundColor(pal.outlineVariant)
             layoutParams = LinearLayout.LayoutParams(dp(1f), dp(20f)).apply { marginStart = dp(6f); marginEnd = dp(8f) }

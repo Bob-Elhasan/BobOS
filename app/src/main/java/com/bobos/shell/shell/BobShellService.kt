@@ -91,6 +91,7 @@ class BobShellService : AccessibilityService() {
             this,
             onHome = { performGlobalAction(GLOBAL_ACTION_HOME) },
             onSwitcher = { toggleSwitcher() },
+            onAssistant = { openAssistant() },
             onNotifications = { togglePanel(PanelKind.NOTIFICATIONS) },
             onControls = { togglePanel(PanelKind.CONTROLS) },
         )
@@ -383,6 +384,28 @@ class BobShellService : AccessibilityService() {
      * gesture or key opens and closes: notifications, quick settings, recents,
      * power menu, Bob OS and the dock all toggle.
      */
+    /**
+     * Opens the assistant. A picture of the screen is taken first (when screen
+     * sharing is on), so the assistant sees the app, not itself.
+     */
+    fun openAssistant(prompt: String? = null) {
+        if (com.bobos.shell.assistant.AssistantActivity.showing) {
+            com.bobos.shell.assistant.AssistantActivity.dismiss()
+            return
+        }
+        val open = { com.bobos.shell.assistant.AssistantActivity.open(this, prompt) }
+        if (com.bobos.shell.assistant.AssistantStore.shareScreen(this) && foregroundPkg != packageName) {
+            panels?.hide()
+            com.bobos.shell.assistant.ScreenGrab.capture(this) { open() }
+        } else {
+            com.bobos.shell.assistant.ScreenGrab.clear()
+            open()
+        }
+    }
+
+    /** Runs a shell action from elsewhere in Bob OS (the assistant). Main thread. */
+    fun perform(action: ShellAction) = run(action)
+
     private fun run(action: ShellAction) {
         val undo = isOpen(action)
         InputLog.add("SHELL action: ${action.label}${if (undo) " (close)" else ""}")
@@ -404,6 +427,7 @@ class BobShellService : AccessibilityService() {
                 }
             }
             ShellAction.APP_SWITCHER -> toggleSwitcher()
+            ShellAction.ASSISTANT -> if (undo) com.bobos.shell.assistant.AssistantActivity.dismiss() else openAssistant()
             ShellAction.WINDOW_MENU -> showWindowMenu()
             ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> if (ShellPrefs.bobPanels(this)) {
                 togglePanel(if (action == ShellAction.NOTIFICATIONS) PanelKind.NOTIFICATIONS else PanelKind.CONTROLS)
@@ -424,6 +448,7 @@ class BobShellService : AccessibilityService() {
         ShellAction.RECENTS -> lastAction == ShellAction.RECENTS && foregroundPkg == HOME_PACKAGE
         ShellAction.POWER_MENU -> lastAction == ShellAction.POWER_MENU && isSystemDialogOpen()
         ShellAction.OPEN_BOB_OS -> foregroundPkg == packageName
+        ShellAction.ASSISTANT -> com.bobos.shell.assistant.AssistantActivity.showing
         else -> false
     }
 
