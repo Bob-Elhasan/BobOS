@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -134,12 +137,12 @@ private fun ActionRow(label: String, onClick: () -> Unit) {
 private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Label, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        androidx.compose.material3.SingleChoiceSegmentedButtonRow {
+        SingleChoiceSegmentedButtonRow {
             options.forEachIndexed { i, (value, text) ->
-                androidx.compose.material3.SegmentedButton(
+                SegmentedButton(
                     selected = value == selected,
                     onClick = { onSelect(value) },
-                    shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
                 ) { Text(text, maxLines = 1) }
             }
         }
