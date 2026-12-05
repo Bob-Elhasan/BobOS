@@ -76,6 +76,10 @@ object Bob {
         /** List rows and the bottom bar. */
         val row = 56.dp
         val bar = 56.dp
+        /** The bottom bar over apps: slimmer, so it covers less of them. */
+        val barCompact = 40.dp
+        /** App icons on the slim bottom bar. */
+        val appIconBar = 28.dp
         /** Hairline strokes around floating surfaces. */
         val stroke = 1.dp
     }

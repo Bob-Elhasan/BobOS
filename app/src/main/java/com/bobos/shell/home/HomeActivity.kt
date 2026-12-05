@@ -486,7 +486,7 @@ private fun Desktop(
                 Spacer(Modifier.weight(1f))
                 SearchPill { state.openLauncher() }
                 Spacer(Modifier.width(Bob.Space.md))
-                RoundButton(Icons.Filled.Edit, "Customize home and dock") { state.customize = true }
+                RoundButton(Icons.Filled.Edit, "Customize home and bar") { state.customize = true }
                 Spacer(Modifier.width(Bob.Space.md))
                 RoundButton(Icons.Filled.Settings, "Bob OS settings") {
                     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

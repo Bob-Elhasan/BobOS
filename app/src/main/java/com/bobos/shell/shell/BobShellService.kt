@@ -54,7 +54,6 @@ class BobShellService : AccessibilityService() {
 
     private var homePackage: String? = null
     private var homeCheckedAt = -10_000L
-    private var dock: DockOverlay? = null
     private var switcher: AppSwitcher? = null
     private var panels: Panels? = null
     private var launcher: Launcher? = null
@@ -63,12 +62,6 @@ class BobShellService : AccessibilityService() {
     private var flyout: SnapFlyout? = null
     private var strip: TaskbarStrip? = null
     private var homeSheetOpen = false
-    private var stripActive = false
-
-    /** What the screen shows right now: decides full dock vs bottom bar. */
-    enum class ScreenMode { HOME, WINDOWED, FULL, SPLIT }
-
-    private var screenMode = ScreenMode.HOME
     private var snap: SnapController? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -97,7 +90,6 @@ class BobShellService : AccessibilityService() {
         com.bobos.shell.power.BobPower.watch(this)
         com.bobos.shell.power.SelfStart.onPowerChanged(this, false)
         lastUiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
         panels = Panels(this)
         launcher = Launcher(this)
@@ -114,7 +106,7 @@ class BobShellService : AccessibilityService() {
         edges = EdgePulls(this) { kind -> togglePanel(kind) }
         gestures = BottomGestures(
             this,
-            onDock = { if (DockPins.isDockEnabled(this)) dock?.revealFromGesture() },
+            onDock = { strip?.peek() },
             onHome = {
                 panels?.hide()
                 launcher?.hide()
@@ -149,7 +141,9 @@ class BobShellService : AccessibilityService() {
                 refreshStrip()
             }
         }
-        if (!paused && DockPins.isDockEnabled(this)) dock?.show()
+        // Pinned apps changed anywhere in Bob OS: the bar redraws.
+        DockPins.onChanged = { mainHandler.post { strip?.refresh() } }
+        syncDock()
         syncEdges()
         postStatusNotification()
         // Shizuku may start after the shell: apply the status bar choice when it arrives.
@@ -168,7 +162,7 @@ class BobShellService : AccessibilityService() {
         mainHandler.removeCallbacksAndMessages(null)
         captureHandler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(controlReceiver) }
-        dock?.hide()
+        DockPins.onChanged = null
         switcher?.hide()
         panels?.hide()
         launcher?.hide()
@@ -189,14 +183,8 @@ class BobShellService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Light/dark switch: rebuild the dock so it picks up the new Material colors.
-        val ui = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        if (lastUiMode != -1 && ui != lastUiMode) {
-            dock?.hide()
-            syncDock()
-        }
-        lastUiMode = ui
-        dock?.onDisplayChanged()
+        // Light/dark switch and rotation: rebuild the bar so it picks up the new colors and size.
+        lastUiMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
         strip?.onDisplayChanged()
         syncEdges()
     }
@@ -207,7 +195,6 @@ class BobShellService : AccessibilityService() {
         paused = value
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PAUSED, value).apply()
         if (value) {
-            dock?.hide()
             switcher?.hide()
             panels?.hide()
             launcher?.hide()
@@ -215,8 +202,7 @@ class BobShellService : AccessibilityService() {
             snap?.release()
             edges?.hide()
             gestures?.hide()
-            strip?.hide()
-            stripActive = false
+            strip?.setEnabled(false)
             applyStatusBar()
         } else {
             syncDock()
@@ -247,7 +233,7 @@ class BobShellService : AccessibilityService() {
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bobos)
             .setContentTitle(if (paused) "Bob OS shell paused" else "Bob OS shell running")
-            .setContentText(if (paused) "Dock, overlays and shortcuts are off." else "Tap Pause if anything misbehaves.")
+            .setContentText(if (paused) "Bottom bar, overlays and shortcuts are off." else "Tap Pause if anything misbehaves.")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, if (paused) "Resume" else "Pause", toggle).build())
@@ -257,54 +243,21 @@ class BobShellService : AccessibilityService() {
 
     // ------------------------------------------------------------- overlays
 
-    /** Shows, hides or refreshes the test dock to match the saved settings. */
+    /** Shows, hides or refreshes the bottom bar to match the saved settings. */
     fun syncDock() {
-        val d = dock ?: return
-        if (!paused && DockPins.isDockEnabled(this)) d.show() else d.hide()
+        strip?.setEnabled(!paused && DockPins.isDockEnabled(this))
+        strip?.refresh()
+        refreshStrip()
     }
 
+    /** The home customize sheet is open. The bar stays; the sheet keeps clear of it. */
     fun suppressDock(value: Boolean) {
         homeSheetOpen = value
-        dock?.setSuppressed(homeSheetOpen || stripActive)
     }
 
-    /**
-     * Full screen or split: the dock collapses to the bottom bar.
-     * Home or windows: the full dock.
-     */
-    private fun updateScreenMode(current: List<android.view.accessibility.AccessibilityWindowInfo>? = null) {
-        val s = resources.displayMetrics
-        val w = s.widthPixels
-        val h = s.heightPixels
-        val appRects = runCatching {
-            (current ?: windows).filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
-                .map { android.graphics.Rect().also { r -> it.getBoundsInScreen(r) } }
-        }.getOrDefault(emptyList())
-        val onHome = foregroundKey?.endsWith("/true") == true
-        val full = appRects.any { it.width() >= w * 0.97 && it.height() >= h * 0.85 }
-        val halves = appRects.count {
-            (it.width() in (w * 0.3).toInt()..(w * 0.72).toInt() && it.height() >= h * 0.8) ||
-                (it.height() in (h * 0.3).toInt()..(h * 0.72).toInt() && it.width() >= w * 0.8)
-        }
-        val mode = when {
-            halves >= 2 -> ScreenMode.SPLIT
-            onHome && !full -> ScreenMode.HOME
-            onHome -> if (appRects.size > 1) ScreenMode.WINDOWED else ScreenMode.HOME
-            full -> ScreenMode.FULL
-            appRects.isNotEmpty() -> ScreenMode.WINDOWED
-            else -> ScreenMode.HOME
-        }
-        if (mode == screenMode && (strip?.isShowing == true) == stripActive) return
-        screenMode = mode
-        val wantStrip = !paused && DockPins.isDockEnabled(this) && (mode == ScreenMode.FULL || mode == ScreenMode.SPLIT)
-        stripActive = wantStrip
-        if (wantStrip) {
-            strip?.show()
-            refreshStrip()
-        } else {
-            strip?.hide()
-        }
-        dock?.setSuppressed(homeSheetOpen || stripActive)
+    /** Home in front: the full bar. Any other app: the bar turns slim (or hides, per settings). */
+    private fun updateScreenMode() {
+        strip?.setOnHome(foregroundKey?.endsWith("/true") != false)
     }
 
     /** Open apps for the bottom bar: real windows with Shizuku, recent apps otherwise. */
@@ -573,7 +526,7 @@ class BobShellService : AccessibilityService() {
                     DockPins.setDockEnabled(this, true)
                     syncDock()
                 } else {
-                    dock?.toggleVisible()
+                    strip?.peek()
                 }
             }
             ShellAction.APP_SWITCHER -> toggleSwitcher()
@@ -642,12 +595,11 @@ class BobShellService : AccessibilityService() {
             val ime = now.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
             if (ime != imeVisible) {
                 imeVisible = ime
-                dock?.setImeVisible(ime)
                 // The bottom bar must never sit on top of the keyboard.
                 strip?.setImeVisible(ime)
             }
             if (!paused) runCatching { snap?.onWindowsChanged(now) }
-            if (!paused) updateScreenMode(now)
+            if (!paused) updateScreenMode()
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -681,7 +633,6 @@ class BobShellService : AccessibilityService() {
                 }
             }, 1200)
         }
-        if (!paused) dock?.onForeground(pkg, isHome)
         if (!paused) {
             updateScreenMode()
             refreshStrip()

@@ -44,7 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.bobos.shell.MainActivity
 import com.bobos.shell.shell.BobShellService
-import com.bobos.shell.shell.DockHideMode
+import com.bobos.shell.shell.BarInApps
 import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.ShellPrefs
 import com.bobos.shell.ui.Bob
@@ -163,10 +163,7 @@ fun CustomizeOptions() {
     val context = LocalContext.current
     var look by remember { mutableStateOf(HomePrefs.look(context)) }
     var dockOn by remember { mutableStateOf(DockPins.isDockEnabled(context)) }
-    var dockIcon by remember { mutableStateOf(DockPins.iconSizeDp(context)) }
-    var dockWidth by remember { mutableStateOf(DockPins.widthFraction(context)) }
-    var dockRecents by remember { mutableStateOf(DockPins.showRecents(context)) }
-    var dockHide by remember { mutableStateOf(DockPins.hideMode(context)) }
+    var barInApps by remember { mutableStateOf(DockPins.inApps(context)) }
     var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
     var panels by remember { mutableStateOf(ShellPrefs.bobPanels(context)) }
     var gestures by remember { mutableStateOf(ShellPrefs.bobGestures(context)) }
@@ -193,25 +190,22 @@ fun CustomizeOptions() {
         Choice("Workspaces", listOf(true to "Show", false to "Hide"), look.showWorkspaces) { saveLook(look.copy(showWorkspaces = it)) }
     }
 
-    Group("Dock") {
-        Choice("Dock and bottom bar", listOf(true to "On", false to "Off"), dockOn) {
+    Group("Bottom bar") {
+        Choice("Bottom bar", listOf(true to "On", false to "Off"), dockOn) {
             dockOn = it; DockPins.setDockEnabled(context, it); refreshDock()
         }
-        Choice("Icon size", listOf(44 to "S", 56 to "M", 64 to "L", 72 to "XL"), dockIcon) {
-            dockIcon = it; DockPins.setIconSizeDp(context, it); refreshDock()
-        }
-        Choice("Width", listOf(0f to "Fit", 0.5f to "Half", 0.7f to "Wide", 0.9f to "Full"), dockWidth) {
-            dockWidth = it; DockPins.setWidthFraction(context, it); refreshDock()
-        }
-        Choice("Recent apps", listOf(true to "Show", false to "Hide"), dockRecents) {
-            dockRecents = it; DockPins.setShowRecents(context, it); refreshDock()
-        }
-        Choice("Hiding", DockHideMode.entries.map { it to it.label }, dockHide) {
-            dockHide = it; DockPins.setHideMode(context, it); refreshDock()
+        Choice("Over apps", BarInApps.entries.map { it to it.label }, barInApps) {
+            barInApps = it; DockPins.setInApps(context, it); refreshDock()
         }
         Choice("Tap opens apps", listOf(false to "Full screen", true to "In a window"), dockWindows) {
             dockWindows = it; DockPins.setOpensInWindow(context, it)
         }
+        Text(
+            "Pin apps: hold an app on Home or in Apps and tap Pin to bar. Hold an app on the bar to unpin or move it. " +
+                "Hidden: swipe up from the bottom edge to bring the bar back.",
+            color = Secondary, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
+        )
     }
 
     Group("Status bar") {

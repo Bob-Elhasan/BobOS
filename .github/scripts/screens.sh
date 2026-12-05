@@ -38,7 +38,6 @@ p0="${APPS[0]%%/*}"; p1="${APPS[1]%%/*}"; p2="${APPS[2]%%/*}"
 cat > bob_dock.xml <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <string name="hide_mode">ALWAYS_SHOW</string>
     <string name="pins">${pins}</string>
 </map>
 XML
@@ -167,7 +166,7 @@ adb logcat -d | grep -iE "BobOS|avc.*bob|avc.*42420" | tail -25 >> "$OUT/power.t
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Windows
 shot 21-bob-power 6
 
-# Full-screen app: the dock collapses to the bottom bar.
+# Over an app the bottom bar turns slim, pinned apps first.
 adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6
 adb shell input keyevent KEYCODE_HOME

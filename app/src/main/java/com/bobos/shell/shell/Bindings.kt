@@ -10,7 +10,7 @@ enum class ShellAction(val label: String, val globalAction: Int?) {
     OPEN_BOB_OS("Open Bob OS", null),
     LAUNCHER("App launcher (search and open apps)", null),
     ASSISTANT("Assistant (Claude or Gemini)", null),
-    TOGGLE_DOCK("Show or hide the dock", null),
+    TOGGLE_DOCK("Show the bottom bar", null),
     APP_SWITCHER("Bob OS app switcher", null),
     WINDOW_MENU("Snap layouts for the front window", null),
     SNAP_LEFT("Window to the left (again: third, two thirds)", null),

@@ -75,12 +75,23 @@ fun KeyboardPage() {
     var confirmForget by remember { mutableStateOf(false) }
 
     SettingsGroup("Bob Keyboard") {
+        val oneTap = com.bobos.shell.keyboard.KeyboardSetup.canDoItForYou(context)
         StatusRow(
-            "Use Bob Keyboard", if (!enabled) "Turn it on in the keyboard list first" else "Choose it as the keyboard you type with",
-            enabled && selected, if (enabled) "Select" else "Turn on",
+            "Use Bob Keyboard",
+            when {
+                oneTap -> "Tap Use it: Bob OS turns it on and makes it your keyboard"
+                !enabled -> "Turn it on in the keyboard list first"
+                else -> "Choose it as the keyboard you type with"
+            },
+            enabled && selected, if (oneTap) "Use it" else if (enabled) "Select" else "Turn on",
         ) {
-            if (enabled) context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-            else openSystem(context, Settings.ACTION_INPUT_METHOD_SETTINGS)
+            if (oneTap && com.bobos.shell.keyboard.KeyboardSetup.makeDefault(context)) {
+                android.widget.Toast.makeText(context, "Bob Keyboard is now your keyboard", android.widget.Toast.LENGTH_SHORT).show()
+            } else if (enabled) {
+                context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+            } else {
+                openSystem(context, Settings.ACTION_INPUT_METHOD_SETTINGS)
+            }
         }
     }
 

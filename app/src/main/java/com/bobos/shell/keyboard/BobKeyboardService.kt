@@ -104,6 +104,8 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         super.onCreate()
         window.window?.decorView?.let { imeHost.attach(it) }
         keyboardPresent = physicalKeyboardPresent()
+        // Let the on-screen keys show with the keyboard cover attached, where allowed.
+        KeyboardSetup.allowWithCover(this)
         KeyboardWords.get(this)
         getSystemService(android.hardware.input.InputManager::class.java)
             .registerInputDeviceListener(deviceListener, android.os.Handler(mainLooper))
@@ -178,11 +180,23 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
      */
     override fun onEvaluateInputViewShown(): Boolean {
         hardWasAttached = hardKeyboardAttached()
-        val typingOnHardware = (physicalKeyboardPresent() || hardWasAttached) &&
-            android.os.SystemClock.uptimeMillis() - lastPhysicalKeyAt < PHYSICAL_TYPING_MS
-        val shown = !typingOnHardware
+        val shown = !typingOnHardware()
         setCandidatesViewShown(!shown)
         return shown
+    }
+
+    private fun typingOnHardware() = (physicalKeyboardPresent() || hardWasAttached) &&
+        android.os.SystemClock.uptimeMillis() - lastPhysicalKeyAt < PHYSICAL_TYPING_MS
+
+    /**
+     * Tapping a text field asks for the keyboard "implicitly", and Android's own
+     * check refuses implicit requests whenever any physical keyboard is reported,
+     * which on Huawei means always (the cover). Show anyway, unless you are
+     * actually typing on a physical keyboard.
+     */
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        if (typingOnHardware()) return super.onShowInputRequested(flags, configChange)
+        return true
     }
 
     /** When a physical key last typed something; 0 = not since the keyboard was attached. */
@@ -192,6 +206,10 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         if (KeyEvent.isModifierKey(event.keyCode)) return
         val dev = event.device ?: return
         if (dev.isVirtual) return
+        // Only real typing counts: volume, pen buttons and the like come from
+        // non-virtual devices too, and must not hide the on-screen keys.
+        if (dev.keyboardType != android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) return
+        if (!event.isPrintingKey && event.keyCode !in TYPING_KEYS) return
         val first = android.os.SystemClock.uptimeMillis() - lastPhysicalKeyAt >= PHYSICAL_TYPING_MS
         lastPhysicalKeyAt = android.os.SystemClock.uptimeMillis()
         // First keystroke: tuck the on-screen keys away, keep the bar.
@@ -732,6 +750,12 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     companion object {
         /** How long after a physical keystroke the on-screen keys stay tucked away. */
         private const val PHYSICAL_TYPING_MS = 5 * 60_000L
+
+        /** Non-printing keys that still mean someone is typing on a physical keyboard. */
+        private val TYPING_KEYS = setOf(
+            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        )
 
         private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON

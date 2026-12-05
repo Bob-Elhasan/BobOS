@@ -293,7 +293,7 @@ fun PermissionsPage() {
         Spacer(Modifier.height(Bob.Space.xl))
     }
     SettingsGroup("Essential", footer = "Bob OS only reads what it needs to show its own screens. Nothing leaves the tablet.") {
-        StatusRow("Bob OS Shell", "Dock, gestures, panels, pen and key shortcuts", r[0]) { openSystem(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        StatusRow("Bob OS Shell", "Bottom bar, gestures, panels, pen and key shortcuts", r[0]) { openSystem(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }
         StatusRow("Home app", "Bob OS Home as your home screen", r[1]) { openSystem(context, Settings.ACTION_HOME_SETTINGS) }
         StatusRow("Notification access", "Notification Center, badges, media controls", r[2]) { openSystem(context, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
         StatusRow("Battery", "Keeps the shell running in the background", r[3]) {
@@ -303,12 +303,13 @@ fun PermissionsPage() {
     SettingsGroup("Features") {
         StatusRow("Draw over other apps", "Overlays on screens Huawei protects", r[4]) { openSystem(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION, withPackage = true) }
         StatusRow("Modify system settings", "Brightness and rotation lock in Control Center", r[5]) { openSystem(context, Settings.ACTION_MANAGE_WRITE_SETTINGS, withPackage = true) }
-        StatusRow("Usage access", "Recent apps in the dock and switcher", r[6]) { openSystem(context, Settings.ACTION_USAGE_ACCESS_SETTINGS) }
+        StatusRow("Usage access", "Recent apps in the bottom bar and switcher", r[6]) { openSystem(context, Settings.ACTION_USAGE_ACCESS_SETTINGS) }
         StatusRow(
             "Bob Keyboard", if (r[7]) "Select it as your keyboard" else "Turn it on in the keyboard list",
-            r[7] && r[8], if (r[7]) "Select" else "Turn on",
+            r[7] && r[8], if (com.bobos.shell.keyboard.KeyboardSetup.canDoItForYou(context)) "Use it" else if (r[7]) "Select" else "Turn on",
         ) {
-            if (r[7]) context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+            if (com.bobos.shell.keyboard.KeyboardSetup.canDoItForYou(context) && com.bobos.shell.keyboard.KeyboardSetup.makeDefault(context)) Unit
+            else if (r[7]) context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             else openSystem(context, Settings.ACTION_INPUT_METHOD_SETTINGS)
         }
     }
@@ -413,7 +414,7 @@ fun HomeDockPage() {
         DockPins.resetLook(context)
         BobShellService.instance?.syncDock()
         version++
-    }) { Text("Reset Home & Dock to defaults") }
+    }) { Text("Reset Home & bar to defaults") }
     Text(
         "Keeps your favorites, pinned apps, workspaces and widgets.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -457,7 +458,7 @@ fun bobOsPages(
             null,
             listOf(
                 Page("Permissions", Icons.Filled.Security, "access setup notification accessibility battery overlay usage home") { PermissionsPage() },
-                Page("Home & Dock", Icons.Filled.Dashboard, "wallpaper clock icons favorites dock width hiding recent gestures panels reset") { HomeDockPage() },
+                Page("Home & bar", Icons.Filled.Dashboard, "wallpaper clock icons favorites dock bar taskbar pin hiding gestures panels reset") { HomeDockPage() },
                 Page("Windows", Icons.Filled.ViewQuilt, "snap bob power layouts multitasking switcher status bar usb computer") { WindowsPage() },
                 Page("Keyboard", Icons.Filled.Keyboard, "layout language arabic emoji autofill capital typing") { KeyboardPage() },
                 Page("Assistant", Icons.Filled.AutoAwesome, "claude gemini ai chat assistant api key model screen") { AssistantPage() },

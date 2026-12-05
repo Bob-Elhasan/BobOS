@@ -36,7 +36,7 @@ fun AssistantPage() {
     var tick by remember { mutableStateOf(0) }
 
     SettingsGroup(
-        footer = "Open it from the sparkle button in the dock or the bottom bar, from Home search, or assign it to a pen gesture or key in Pen & Keys.",
+        footer = "Open it from the sparkle button in the bottom bar, from Home search, or assign it to a pen gesture or key in Pen & Keys.",
     ) {
         ListItem(
             headlineContent = { Text("Try the assistant") },

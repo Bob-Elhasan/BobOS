@@ -135,7 +135,7 @@ private fun steps(): List<Step> = listOf(
     ),
     Step(
         Icons.Filled.Accessibility, "Turn on Bob OS Shell",
-        "Powers the dock, gestures, Notification and Control Center, and pen shortcuts. In the list, open Bob OS Shell and turn it on.",
+        "Powers the bottom bar, gestures, Notification and Control Center, and pen shortcuts. In the list, open Bob OS Shell and turn it on.",
         "Open Accessibility", { Readiness.shell() }, { openSystem(it, Settings.ACTION_ACCESSIBILITY_SETTINGS) },
     ),
     Step(
@@ -145,12 +145,12 @@ private fun steps(): List<Step> = listOf(
     ),
     Step(
         Icons.Filled.BatteryChargingFull, "Keep Bob OS running",
-        "Huawei closes background apps to save battery. Allow Bob OS to keep running so the dock and gestures don't disappear.",
+        "Huawei closes background apps to save battery. Allow Bob OS to keep running so the bottom bar and gestures don't disappear.",
         "Allow", { Readiness.battery(it) }, { openSystem(it, Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withPackage = true) },
     ),
     Step(
         Icons.Filled.RocketLaunch, "Let Bob OS start on its own",
-        "Huawei also decides which apps may start themselves. In App launch, find Bob OS, switch it to Manage manually, and turn on Auto-launch, Secondary launch and Run in background. Without this the dock can vanish after a restart.",
+        "Huawei also decides which apps may start themselves. In App launch, find Bob OS, switch it to Manage manually, and turn on Auto-launch, Secondary launch and Run in background. Without this the bottom bar can vanish after a restart.",
         "Open App launch", { SetupPrefs.confirmed(it, "applaunch") }, { openAppLaunch(it) }, manual = "applaunch",
     ),
     Step(
@@ -205,7 +205,7 @@ private fun Setup(onFinish: () -> Unit) {
                 label = "step",
             ) { i ->
                 if (i < 0) {
-                    Hero(Icons.Filled.RocketLaunch, "Welcome to Bob OS", "A few quick steps and your tablet works like a PC: windows, a real dock, and shortcuts for the keyboard and pen. Each step takes a few seconds.", done = false)
+                    Hero(Icons.Filled.RocketLaunch, "Welcome to Bob OS", "A few quick steps and your tablet works like a PC: windows, a taskbar with your pinned apps, and shortcuts for the keyboard and pen. Each step takes a few seconds.", done = false)
                 } else {
                     val s = all[i]
                     val done = remember(tick, i) { s.done(context) }

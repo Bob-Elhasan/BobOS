@@ -183,22 +183,14 @@ private fun WindowLab() {
                     "Turn on 'Bob OS Shell' in Accessibility first (Pen & Keys has a button)."
                 } else {
                     shell.syncDock()
-                    if (dockOn) "Dock is on. Pin apps below, then launch windows from the dock, not from this page." else "Dock hidden."
+                    if (dockOn) "Bottom bar is on. Pin apps below, then launch windows from the bar, not from this page." else "Bottom bar off."
                 }
-            }) { Text(if (dockOn) "Hide test dock" else "Show test dock") }
-            var hideMode by remember { mutableStateOf(DockPins.hideMode(context)) }
+            }) { Text(if (dockOn) "Turn bottom bar off" else "Turn bottom bar on") }
             var inWindow by remember { mutableStateOf(DockPins.opensInWindow(context)) }
-            com.bobos.shell.shell.DockHideMode.entries.forEach { m ->
-                FilterChip(selected = hideMode == m, onClick = {
-                    hideMode = m
-                    DockPins.setHideMode(context, m)
-                    BobShellService.instance?.syncDock()
-                }, label = { Text(m.label) })
-            }
             FilterChip(selected = inWindow, onClick = {
                 inWindow = !inWindow
                 DockPins.setOpensInWindow(context, inWindow)
-            }, label = { Text(if (inWindow) "Dock opens windows" else "Dock opens full screen") })
+            }, label = { Text(if (inWindow) "Bar opens windows" else "Bar opens full screen") })
             OutlinedButton(onClick = {
                 status = WindowLauncher.enableFreeformSettings(context).fold(
                     { "Freeform settings written. Reboot the tablet, then try 'Window'." },
@@ -225,7 +217,7 @@ private fun WindowLab() {
                         DockPins.toggle(context, app)
                         pinTick++
                         BobShellService.instance?.syncDock()
-                    }) { Text(if (pinned) "Unpin" else "Pin to dock") }
+                    }) { Text(if (pinned) "Unpin" else "Pin to bar") }
                     OutlinedButton(onClick = {
                         status = WindowLauncher.launchNormal(context, app).fold({ "Opened ${app.label} normally" }, { "Failed: ${it.message}" })
                     }) { Text("Normal") }

@@ -77,7 +77,7 @@ fun appActions(context: Context, say: (String) -> Unit, onChanged: () -> Unit, o
     toggleDock = { app ->
         DockPins.toggle(context, app)
         BobShellService.instance?.syncDock()
-        say(if (DockPins.isPinned(context, app)) "Pinned ${app.label} to the dock" else "Unpinned ${app.label}")
+        say(if (DockPins.isPinned(context, app)) "Pinned ${app.label} to the bar" else "Unpinned ${app.label}")
         onChanged()
     },
     info = { app ->
@@ -195,7 +195,7 @@ fun AppMenu(app: AppEntry, actions: AppActions, expanded: Boolean, onDismiss: ()
         item("Open on the right") { actions.open(app, Snap.RIGHT) }
         HorizontalDivider()
         item(if (actions.isFavorite(app)) "Remove from desktop" else "Add to desktop") { actions.toggleFavorite(app) }
-        item(if (actions.isDocked(app)) "Unpin from dock" else "Pin to dock") { actions.toggleDock(app) }
+        item(if (actions.isDocked(app)) "Unpin from bar" else "Pin to bar") { actions.toggleDock(app) }
         HorizontalDivider()
         item("App info") { actions.info(app) }
         item(if (Shortcuts.isShortcut(app.packageName)) "Remove shortcut" else "Uninstall") { actions.uninstall(app) }

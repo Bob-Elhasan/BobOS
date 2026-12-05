@@ -86,7 +86,7 @@ fun HuaweiPage(developer: Boolean) {
 
     SettingsGroup(
         "Keep Bob OS running",
-        footer = "In App launch, set Bob OS to Manage manually and turn on all three switches. Huawei otherwise closes the shell to save battery, and the dock and gestures disappear.",
+        footer = "In App launch, set Bob OS to Manage manually and turn on all three switches. Huawei otherwise closes the shell to save battery, and the bottom bar and gestures disappear.",
     ) {
         Row("App launch (keep Bob OS alive)", "App launch", "Stop Huawei from closing Bob OS in the background", Icons.Filled.PowerSettingsNew)
         Divider()
