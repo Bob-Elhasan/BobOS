@@ -250,6 +250,8 @@ fun CustomizeOptions() {
         Choice("Icon labels", listOf(true to "Show", false to "Hide"), look.labels) { saveLook(look.copy(labels = it)) }
         Choice("Page dots", listOf(true to "Show", false to "Hide"), look.pageDots) { saveLook(look.copy(pageDots = it)) }
         Choice("Lock desktop", listOf(false to "Off", true to "On"), look.locked) { saveLook(look.copy(locked = it)) }
+        Pick("Page effect", PageEffect.entries.map { it to it.label }, look.pageEffect) { saveLook(look.copy(pageEffect = it)) }
+        Choice("Wallpaper moves with pages", listOf(true to "On", false to "Off"), look.wallpaperScroll) { saveLook(look.copy(wallpaperScroll = it)) }
         Text(
             "Lock desktop stops icons and widgets from being moved by accident.",
             color = Secondary, style = MaterialTheme.typography.bodySmall,
@@ -301,6 +303,9 @@ fun CustomizeOptions() {
         Pick("Swipe up", look.swipeUp) { saveLook(look.copy(swipeUp = it)) }
         Pick("Swipe down", look.swipeDown) { saveLook(look.copy(swipeDown = it)) }
         Pick("Double tap", look.doubleTap) { saveLook(look.copy(doubleTap = it)) }
+        Pick("Pinch in", look.pinch) { saveLook(look.copy(pinch = it)) }
+        Pick("Two fingers up", look.twoFingerUp) { saveLook(look.copy(twoFingerUp = it)) }
+        Pick("Two fingers down", look.twoFingerDown) { saveLook(look.copy(twoFingerDown = it)) }
     }
 
     Group("Bottom bar") {

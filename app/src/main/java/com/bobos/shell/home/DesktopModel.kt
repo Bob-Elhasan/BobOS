@@ -68,6 +68,17 @@ enum class DesktopGesture(val label: String) {
     CONTROLS("Controls"),
     LOCK("Lock screen"),
     ASSISTANT("Assistant"),
+    EDIT("Edit desktop"),
+}
+
+/** How pages move when you swipe between them. */
+enum class PageEffect(val label: String) {
+    SLIDE("Slide"),
+    CUBE("Cube"),
+    STACK("Stack"),
+    ZOOM("Zoom"),
+    FADE("Fade"),
+    TILT("Tilt"),
 }
 
 /** The desktop's look and behavior, all adjustable in Customize. */
@@ -85,6 +96,11 @@ data class DesktopLook(
     val swipeUp: DesktopGesture,
     val swipeDown: DesktopGesture,
     val doubleTap: DesktopGesture,
+    val pinch: DesktopGesture,
+    val twoFingerUp: DesktopGesture,
+    val twoFingerDown: DesktopGesture,
+    val pageEffect: PageEffect,
+    val wallpaperScroll: Boolean,
 )
 
 /**
@@ -118,6 +134,11 @@ object DesktopStore {
             swipeUp = gesture("gesture_up", DesktopGesture.APP_DRAWER),
             swipeDown = gesture("gesture_down", DesktopGesture.NOTIFICATIONS),
             doubleTap = gesture("gesture_double", DesktopGesture.LOCK),
+            pinch = gesture("gesture_pinch", DesktopGesture.EDIT),
+            twoFingerUp = gesture("gesture_two_up", DesktopGesture.ASSISTANT),
+            twoFingerDown = gesture("gesture_two_down", DesktopGesture.CONTROLS),
+            pageEffect = PageEffect.entries.firstOrNull { it.name == p.getString("page_effect", null) } ?: PageEffect.SLIDE,
+            wallpaperScroll = p.getBoolean("wallpaper_scroll", true),
         )
     }
 
@@ -135,6 +156,11 @@ object DesktopStore {
             .putString("gesture_up", l.swipeUp.name)
             .putString("gesture_down", l.swipeDown.name)
             .putString("gesture_double", l.doubleTap.name)
+            .putString("gesture_pinch", l.pinch.name)
+            .putString("gesture_two_up", l.twoFingerUp.name)
+            .putString("gesture_two_down", l.twoFingerDown.name)
+            .putString("page_effect", l.pageEffect.name)
+            .putBoolean("wallpaper_scroll", l.wallpaperScroll)
             .apply()
     }
 
@@ -144,6 +170,7 @@ object DesktopStore {
             listOf(
                 "grid_columns", "grid_rows", "icon_percent", "labels", "clock", "search_bar", "page_dots",
                 "show_workspaces", "desktop_locked", "gesture_up", "gesture_down", "gesture_double",
+                "gesture_pinch", "gesture_two_up", "gesture_two_down", "page_effect", "wallpaper_scroll",
             ).forEach { remove(it) }
         }.apply()
     }

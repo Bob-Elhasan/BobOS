@@ -110,6 +110,9 @@ fun EditAppDialog(app: AppEntry, onDone: () -> Unit) {
     var filter by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(AppOverrides.icon(context, app.packageName)) }
     val names = remember(pack) { pack?.let { IconPacks.names(context, it.pkg) }.orEmpty() }
+    var swipe by remember { mutableStateOf(AppOverrides.swipeUp(context, app.packageName)) }
+    var chooseSwipe by remember { mutableStateOf(false) }
+    val others = remember { AppCatalog.apps(context).filter { it.packageName != app.packageName } }
 
     AlertDialog(
         onDismissRequest = onDone,
@@ -117,6 +120,20 @@ fun EditAppDialog(app: AppEntry, onDone: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Swipe up on the icon", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Box {
+                        OutlinedButton(onClick = { chooseSwipe = true }) {
+                            Text(swipe?.let { s -> others.firstOrNull { it.packageName == s }?.label } ?: "Does nothing")
+                        }
+                        DropdownMenu(chooseSwipe, { chooseSwipe = false }, Modifier.heightIn(max = 360.dp)) {
+                            DropdownMenuItem(text = { Text("Does nothing") }, onClick = { swipe = null; chooseSwipe = false })
+                            others.forEach { o ->
+                                DropdownMenuItem(text = { Text("Opens ${o.label}") }, onClick = { swipe = o.packageName; chooseSwipe = false })
+                            }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm)) {
                     Text("Icon", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { chosen = null }) { Text(if (chosen == null) "Default ✓" else "Default") }
@@ -156,6 +173,7 @@ fun EditAppDialog(app: AppEntry, onDone: () -> Unit) {
             TextButton(onClick = {
                 AppOverrides.setLabel(context, app.packageName, name.trim().takeIf { it.isNotEmpty() && it != original })
                 AppOverrides.setIcon(context, app.packageName, chosen)
+                AppOverrides.setSwipeUp(context, app.packageName, swipe)
                 onDone()
             }) { Text("Save") }
         },
@@ -163,6 +181,7 @@ fun EditAppDialog(app: AppEntry, onDone: () -> Unit) {
             TextButton(onClick = {
                 AppOverrides.setLabel(context, app.packageName, null)
                 AppOverrides.setIcon(context, app.packageName, null)
+                AppOverrides.setSwipeUp(context, app.packageName, null)
                 onDone()
             }) { Text("Reset") }
         },

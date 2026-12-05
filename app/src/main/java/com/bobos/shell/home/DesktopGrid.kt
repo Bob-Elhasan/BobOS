@@ -6,9 +6,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,15 +86,46 @@ fun DesktopPages(
     onRemoveWidget: (DesktopItem.Widget) -> Unit,
     onEmptyTap: () -> Unit,
     onDoubleTap: () -> Unit,
+    onGesture: (DesktopGesture) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val byPkg = remember(apps) { apps.associateBy { it.packageName } }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val context = LocalContext.current
+
+    // The wallpaper slides a little as you change pages.
+    androidx.compose.runtime.LaunchedEffect(look.wallpaperScroll, pager.pageCount) {
+        val wm = android.app.WallpaperManager.getInstance(context)
+        val n = pager.pageCount
+        androidx.compose.runtime.snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { pos ->
+            val token = view.windowToken ?: return@collect
+            runCatching {
+                if (look.wallpaperScroll && n > 1) {
+                    wm.setWallpaperOffsetSteps(1f / (n - 1), 0f)
+                    wm.setWallpaperOffsets(token, (pos / (n - 1)).coerceIn(0f, 1f), 0.5f)
+                } else {
+                    wm.setWallpaperOffsetSteps(0f, 0f)
+                    wm.setWallpaperOffsets(token, 0.5f, 0.5f)
+                }
+            }
+        }
+    }
+
     HorizontalPager(
         state = pager,
-        modifier = modifier,
+        modifier = modifier.pointerInput(look.pinch, look.twoFingerUp, look.twoFingerDown) {
+            multiFingerGestures(onPinch = { onGesture(look.pinch) }, onTwoFinger = { up -> onGesture(if (up) look.twoFingerUp else look.twoFingerDown) })
+        },
         beyondViewportPageCount = 1,
         key = { it },
     ) { page ->
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                // How far this page is from the centre: 0 = showing, ±1 = one page off.
+                val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                pageEffect(look.pageEffect, off.coerceIn(-1f, 1f))
+            },
+        ) {
         DesktopPage(
             page = page,
             items = items,
@@ -108,6 +142,82 @@ fun DesktopPages(
             onDoubleTap = onDoubleTap,
             pager = pager,
         )
+        }
+    }
+}
+
+/** Transforms a page [off] pages from the centre (-1..1) for the chosen effect. */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.pageEffect(effect: PageEffect, off: Float) {
+    val a = abs(off)
+    when (effect) {
+        PageEffect.SLIDE -> Unit
+        PageEffect.CUBE -> {
+            cameraDistance = 12f * density
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (off > 0) 1f else 0f, 0.5f)
+            rotationY = -90f * off
+        }
+        PageEffect.STACK -> if (off > 0) {
+            // The page leaving to the left stays put and shrinks under the next one.
+            translationX = size.width * off
+            val s = 1f - 0.2f * a
+            scaleX = s
+            scaleY = s
+            alpha = 1f - a
+        }
+        PageEffect.ZOOM -> {
+            val s = 1f - 0.25f * a
+            scaleX = s
+            scaleY = s
+            alpha = 1f - 0.5f * a
+        }
+        PageEffect.FADE -> {
+            translationX = size.width * off
+            alpha = 1f - a
+        }
+        PageEffect.TILT -> {
+            cameraDistance = 12f * density
+            rotationY = -25f * off
+            val s = 1f - 0.1f * a
+            scaleX = s
+            scaleY = s
+        }
+    }
+}
+
+/**
+ * Pinch in and two-finger swipes on the desktop. One finger is left alone for
+ * paging, taps and dragging icons; only a second finger starts these.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.multiFingerGestures(
+    onPinch: () -> Unit,
+    onTwoFinger: (up: Boolean) -> Unit,
+) {
+    val threshold = 72.dp.toPx()
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var startSpan = 0f
+        var startY = 0f
+        var fired = false
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val down = e.changes.filter { it.pressed }
+            if (down.isEmpty()) break
+            if (down.size < 2 || fired) continue
+            val a = down[0].position
+            val b = down[1].position
+            val span = (a - b).getDistance()
+            val y = (a.y + b.y) / 2
+            if (startSpan == 0f) {
+                startSpan = span
+                startY = y
+                continue
+            }
+            when {
+                span < startSpan * 0.65f -> { fired = true; onPinch() }
+                abs(y - startY) > threshold && abs(span - startSpan) < threshold -> { fired = true; onTwoFinger(y < startY) }
+            }
+            if (fired) e.changes.forEach { it.consume() }
+        }
     }
 }
 
@@ -310,10 +420,23 @@ private fun DesktopIcon(
     val iconSize = min(cellW, if (look.labels) cellH * 0.66f else cellH) * (look.iconPercent / 100f)
     val icon = remember(app.packageName, AppCatalog.version.intValue) { AppCatalog.icon(context, app.packageName) }
     val iconLook = remember(AppCatalog.version.intValue) { IconLookStore.get(context) }
+    val swipeTo = remember(app.packageName, AppCatalog.version.intValue) { AppOverrides.swipeUp(context, app.packageName) }
+    val swipeSlop = with(LocalDensity.current) { 48.dp.toPx() }
 
     Box(
         Modifier
             .offset(cellW * item.col, cellH * item.row)
+            .then(
+                if (swipeTo == null) Modifier else Modifier.pointerInput(swipeTo) {
+                    // Swipe up on this icon opens the app chosen in Edit.
+                    var total = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { total = 0f },
+                        onVerticalDrag = { change, amount -> total += amount; change.consume() },
+                        onDragEnd = { if (total < -swipeSlop) AppCatalog.find(context, swipeTo)?.let { actions.open(it, null) } },
+                    )
+                },
+            )
             .size(cellW, cellH)
             .graphicsLayer {
                 translationX = dx

@@ -320,6 +320,7 @@ private fun Home(state: HomeState) {
             DesktopGesture.CONTROLS -> shell?.togglePanel(com.bobos.shell.shell.PanelKind.CONTROLS)
             DesktopGesture.LOCK -> shell?.perform(com.bobos.shell.shell.ShellAction.LOCK)
             DesktopGesture.ASSISTANT -> shell?.openAssistant() ?: com.bobos.shell.assistant.AssistantActivity.open(context)
+            DesktopGesture.EDIT -> if (DesktopStore.look(context).locked) state.customize = true else state.editing = true
         }
         if (shell == null && g in setOf(DesktopGesture.NOTIFICATIONS, DesktopGesture.CONTROLS, DesktopGesture.LOCK)) {
             toast = "Turn on Bob OS Shell in Accessibility for this gesture"
@@ -492,6 +493,7 @@ private fun Desktop(
                 onRemoveWidget = { activity.removeWidget(it) },
                 onEmptyTap = { state.editing = false },
                 onDoubleTap = { if (!state.editing) onGesture(look.doubleTap) },
+                onGesture = { if (!state.editing) onGesture(it) },
                 modifier = Modifier.fillMaxSize(),
             )
             if (state.items.isEmpty() && !state.editing) {

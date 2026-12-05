@@ -112,6 +112,14 @@ object AppOverrides {
         AppCatalog.forgetIcon(pkg)
     }
 
+    /** App opened by swiping up on this app's desktop icon, or null. */
+    fun swipeUp(c: Context, pkg: String): String? = p(c).getString("swipe:$pkg", null)
+
+    fun setSwipeUp(c: Context, pkg: String, target: String?) {
+        p(c).edit().apply { if (target == null) remove("swipe:$pkg") else putString("swipe:$pkg", target) }.apply()
+        AppCatalog.version.intValue++
+    }
+
     fun hidden(c: Context): Set<String> = p(c).getStringSet("hidden", emptySet())!!.toSet()
 
     fun isHidden(c: Context, pkg: String) = pkg in hidden(c)
