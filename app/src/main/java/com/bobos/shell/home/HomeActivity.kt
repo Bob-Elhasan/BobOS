@@ -16,7 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,9 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -138,29 +135,33 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    /** Puts a new widget in the first free space, starting on the page you're looking at. */
     private fun place(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
-        val (w, h) = WidgetStore.defaultSpan(info, resources.displayMetrics.density)
-        val list = WidgetStore.load(this)
-        val (col, row) = WidgetStore.firstFree(list, w, h)
-        val updated = list + PlacedWidget(id, col, row, w, h)
-        WidgetStore.save(this, updated)
-        state.widgets = updated
-        state.pickWidget = false
+        val look = DesktopStore.look(this)
+        val (sw, sh) = WidgetStore.defaultSpan(info, resources.displayMetrics.density)
+        val w = sw.coerceIn(1, look.columns)
+        val h = sh.coerceIn(1, look.rows)
+        val items = DesktopStore.load(this)
+        val spot = DesktopStore.firstFree(items, look, w, h, state.page)
         pendingWidget = null
+        state.pickWidget = false
+        if (spot == null) {
+            widgetHost.deleteAppWidgetId(id)
+            android.widget.Toast.makeText(this, "No room for that widget. Make space or add a page.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        setItems(items + DesktopItem.Widget(id, spot.first, spot.second, spot.third, w, h))
+        state.goToPage = spot.first
     }
 
-    fun updateWidget(w: PlacedWidget) {
-        val updated = WidgetStore.load(this).map { if (it.id == w.id) w else it }
-        WidgetStore.save(this, updated)
-        state.widgets = updated
+    fun setItems(items: List<DesktopItem>) {
+        DesktopStore.save(this, items)
+        state.items = items
     }
 
-    fun removeWidget(w: PlacedWidget) {
+    fun removeWidget(w: DesktopItem.Widget) {
         widgetHost.deleteAppWidgetId(w.id)
-        val updated = WidgetStore.load(this).filter { it.id != w.id }
-        WidgetStore.save(this, updated)
-        state.widgets = updated
-        state.editingWidget = null
+        setItems(DesktopStore.load(this).filter { it.key != w.key })
     }
 
     @Deprecated("Deprecated in Java")
@@ -193,7 +194,7 @@ class HomeActivity : ComponentActivity() {
         setContent {
             com.bobos.shell.ui.BobTheme { Home(state) }
         }
-        state.widgets = WidgetStore.load(this)
+        state.items = DesktopStore.load(this)
         handleDebug(intent)
     }
 
@@ -212,6 +213,7 @@ class HomeActivity : ComponentActivity() {
             cmd == "workspace" -> state.newWorkspace = true
             cmd == "customize" -> state.customize = true
             cmd == "widgets" -> state.pickWidget = true
+            cmd == "edit" -> state.editing = true
             cmd == "assistant" -> com.bobos.shell.assistant.AssistantActivity.open(this)
         }
     }
@@ -220,6 +222,7 @@ class HomeActivity : ComponentActivity() {
         super.onResume()
         // If the shell was killed while it had the status bar emptied, give it back.
         com.bobos.shell.shell.ShellHealth.check(this)
+        state.items = DesktopStore.load(this)
         state.reload++
     }
 
@@ -236,10 +239,15 @@ class HomeState {
     var launcherSeed by mutableStateOf("")
     var newWorkspace by mutableStateOf(false)
     var customize by mutableStateOf(false)
-    var widgets by mutableStateOf<List<PlacedWidget>>(emptyList())
-    var editingWidget by mutableStateOf<Int?>(null)
+    var items by mutableStateOf<List<DesktopItem>>(emptyList())
+    /** Edit mode: widgets show move, resize and remove; the edit bar shows. */
+    var editing by mutableStateOf(false)
     var pickWidget by mutableStateOf(false)
     var reload by mutableIntStateOf(0)
+    /** Desktop page in view. */
+    var page by mutableIntStateOf(0)
+    /** Set to scroll the desktop to a page (after adding a widget there). */
+    var goToPage by mutableStateOf<Int?>(null)
 
     val sheetOpen: Boolean get() = launcher || customize || pickWidget || newWorkspace
 
@@ -253,7 +261,7 @@ class HomeState {
         launcherSeed = ""
         newWorkspace = false
         customize = false
-        editingWidget = null
+        editing = false
         pickWidget = false
     }
 }
@@ -263,7 +271,6 @@ class HomeState {
 @Composable
 private fun Home(state: HomeState) {
     val context = LocalContext.current
-    val activity = context as HomeActivity
     val colors = MaterialTheme.colorScheme
     val desktopFocus = remember { FocusRequester() }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -271,12 +278,12 @@ private fun Home(state: HomeState) {
     val reload = state.reload
     val catalog = AppCatalog.version.intValue
     val apps = remember(reload, catalog) { AppCatalog.apps(context) }
-    var favorites by remember(reload) { mutableStateOf(HomePrefs.favorites(context)) }
     var workspaces by remember(reload) { mutableStateOf(HomePrefs.workspaces(context)) }
+    val look = remember(reload) { DesktopStore.look(context) }
 
     fun refreshLists() {
-        favorites = HomePrefs.favorites(context)
         workspaces = HomePrefs.workspaces(context)
+        state.items = DesktopStore.load(context)
     }
 
     val sheetOpen = state.sheetOpen
@@ -304,22 +311,37 @@ private fun Home(state: HomeState) {
         state.dismissAll()
         HomePrefs.launch(context, w) { toast = it }
     }
+    val gesture: (DesktopGesture) -> Unit = { g ->
+        val shell = BobShellService.instance
+        when (g) {
+            DesktopGesture.NONE -> Unit
+            DesktopGesture.APP_DRAWER, DesktopGesture.SEARCH -> state.openLauncher()
+            DesktopGesture.NOTIFICATIONS -> shell?.togglePanel(com.bobos.shell.shell.PanelKind.NOTIFICATIONS)
+            DesktopGesture.CONTROLS -> shell?.togglePanel(com.bobos.shell.shell.PanelKind.CONTROLS)
+            DesktopGesture.LOCK -> shell?.perform(com.bobos.shell.shell.ShellAction.LOCK)
+            DesktopGesture.ASSISTANT -> shell?.openAssistant() ?: com.bobos.shell.assistant.AssistantActivity.open(context)
+        }
+        if (shell == null && g in setOf(DesktopGesture.NOTIFICATIONS, DesktopGesture.CONTROLS, DesktopGesture.LOCK)) {
+            toast = "Turn on Bob OS Shell in Accessibility for this gesture"
+        }
+    }
 
     Box(
         Modifier
             .fillMaxSize()
             .focusRequester(desktopFocus)
             .focusable()
-            .pointerInput(Unit) {
-                // Hold on empty desktop: customize.
-                detectTapGestures(onLongPress = { state.customize = true })
-            }
-            .pointerInput(Unit) {
-                // Swipe up on empty desktop: the launcher.
+            .pointerInput(look) {
+                // Swipe up or down on the desktop: the gestures chosen in Customize.
                 var dragged = 0f
                 detectVerticalDragGestures(
                     onDragStart = { dragged = 0f },
-                    onDragEnd = { if (dragged < -120f) state.openLauncher() },
+                    onDragEnd = {
+                        if (!state.editing) {
+                            if (dragged < -120f) gesture(look.swipeUp)
+                            if (dragged > 120f) gesture(look.swipeDown)
+                        }
+                    },
                 ) { _, amount -> dragged += amount }
             }
             .onPreviewKeyEvent { e ->
@@ -338,8 +360,8 @@ private fun Home(state: HomeState) {
     ) {
         Desktop(
             state = state,
+            look = look,
             apps = apps,
-            favorites = favorites,
             workspaces = workspaces,
             actions = actions,
             onLaunchWorkspace = launchWorkspace,
@@ -348,6 +370,7 @@ private fun Home(state: HomeState) {
                 refreshLists()
                 toast = "Deleted ${w.name}"
             },
+            onGesture = gesture,
         )
 
         AnimatedVisibility(
@@ -371,7 +394,7 @@ private fun Home(state: HomeState) {
         }
 
         if (state.pickWidget) {
-            WidgetPicker(onPick = { activity.addWidget(it) }, onClose = { state.pickWidget = false })
+            WidgetPicker(onPick = { (context as HomeActivity).addWidget(it) }, onClose = { state.pickWidget = false })
         }
 
         if (state.customize) {
@@ -388,7 +411,10 @@ private fun Home(state: HomeState) {
         }
 
         toast?.let {
-            Box(Modifier.fillMaxSize().padding(bottom = DOCK_CLEARANCE + Bob.Space.lg), contentAlignment = Alignment.BottomCenter) {
+            Box(
+                Modifier.fillMaxSize().padding(bottom = com.bobos.shell.shell.TaskbarStrip.covered.value + Bob.Space.xxxl),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
                 Text(
                     it,
                     Modifier
@@ -403,115 +429,128 @@ private fun Home(state: HomeState) {
     }
 }
 
-/** Room left at the bottom of the desktop for the dock. */
-private val DOCK_CLEARANCE = 104.dp
-
 // ----------------------------------------------------------------- desktop
 
+/**
+ * A clean desktop: the clock and search on top (each optional), then pages of
+ * your icons and widgets. Hold empty space to edit it.
+ */
 @Composable
 private fun Desktop(
     state: HomeState,
+    look: DesktopLook,
     apps: List<AppEntry>,
-    favorites: List<String>,
     workspaces: List<Workspace>,
     actions: AppActions,
     onLaunchWorkspace: (Workspace) -> Unit,
     onDeleteWorkspace: (Workspace) -> Unit,
+    onGesture: (DesktopGesture) -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as HomeActivity
-    val favApps = remember(favorites, apps) { favorites.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } } }
-    val look = remember(state.reload) { HomePrefs.look(context) }
-
-    @Composable
-    fun AppsColumn(modifier: Modifier) {
-        Column(modifier) {
-            SectionTitle("Apps", action = "All apps") { state.openLauncher() }
-            if (favApps.isEmpty()) {
-                Text(
-                    "Nothing here yet. Open All apps, then long-press or right-click an app and choose Add to desktop.",
-                    style = MaterialTheme.typography.bodyLarge.copy(shadow = Bob.Wallpaper.shadow),
-                    color = Bob.Wallpaper.textDim,
-                )
-            } else {
-                LazyVerticalGrid(
-                    columns = if (look.columns > 0) GridCells.Fixed(look.columns) else GridCells.Adaptive(minSize = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(Bob.Space.sm),
-                    horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm),
-                ) {
-                    items(favApps, key = { it.packageName + "/" + it.activity }) {
-                        AppTile(it, actions, look.iconDp.dp, onWallpaper = true)
-                    }
-                }
-            }
-        }
+    // While editing, one blank page after the last, to move things onto.
+    val pages = (DesktopStore.pageCount(state.items) + if (state.editing) 1 else 0).coerceAtMost(DesktopStore.MAX_PAGES)
+    val pager = rememberPagerState { pages }
+    LaunchedEffect(pager.currentPage) { state.page = pager.currentPage }
+    LaunchedEffect(state.goToPage) {
+        state.goToPage?.let { pager.animateScrollToPage(it) }
+        state.goToPage = null
     }
+    val bottom = com.bobos.shell.shell.TaskbarStrip.covered.value
 
-    @Composable
-    fun WidgetsColumn(modifier: Modifier) {
-        Column(modifier) {
-            val editing = state.editingWidget != null
-            SectionTitle(
-                "Widgets",
-                action = if (editing) "Done" else "Add widget",
-                secondary = if (!editing && state.widgets.isNotEmpty()) "Edit" else null,
-                onSecondary = { state.editingWidget = EDIT_ALL_WIDGETS },
-            ) {
-                if (editing) state.editingWidget = null else state.pickWidget = true
-            }
-            WidgetBoard(
-                host = activity.widgetHost,
-                widgets = state.widgets,
-                editing = state.editingWidget,
-                onEdit = { state.editingWidget = it },
-                onChange = { activity.updateWidget(it) },
-                onRemove = { activity.removeWidget(it) },
-                onAdd = { state.pickWidget = true },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-        }
-    }
-
-    BoxWithConstraints(
+    Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = Bob.Space.xxxl, end = Bob.Space.xxxl, top = Bob.Space.xl, bottom = DOCK_CLEARANCE),
+            .padding(start = Bob.Space.xl, end = Bob.Space.xl, top = Bob.Space.lg, bottom = bottom + Bob.Space.sm),
     ) {
-        val landscape = maxWidth > maxHeight
-        Column(Modifier.fillMaxSize()) {
-            // One header line: the time, the way in to everything, and settings.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (look.clock != "hidden" || look.search) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Bob.Space.md), verticalAlignment = Alignment.CenterVertically) {
                 if (look.clock != "hidden") Clock(large = look.clock == "large")
                 Spacer(Modifier.weight(1f))
-                SearchPill { state.openLauncher() }
-                Spacer(Modifier.width(Bob.Space.md))
-                RoundButton(Icons.Filled.Edit, "Customize home and bar") { state.customize = true }
-                Spacer(Modifier.width(Bob.Space.md))
-                RoundButton(Icons.Filled.Settings, "Bob OS settings") {
-                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+                if (look.search) SearchPill { state.openLauncher() }
             }
-            Spacer(Modifier.height(Bob.Space.xl))
-
-            if (look.showWorkspaces) {
-                SectionTitle("Workspaces")
+            Spacer(Modifier.height(Bob.Space.lg))
+        }
+        if (look.showWorkspaces) {
+            Box(Modifier.padding(horizontal = Bob.Space.md)) {
                 WorkspaceRow(workspaces, onLaunchWorkspace, onDeleteWorkspace) { state.newWorkspace = true }
-                Spacer(Modifier.height(Bob.Space.xl))
             }
-
-            if (landscape) {
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    AppsColumn(Modifier.weight(0.42f).fillMaxHeight())
-                    Spacer(Modifier.width(Bob.Space.xxxl))
-                    WidgetsColumn(Modifier.weight(0.58f).fillMaxHeight())
-                }
-            } else {
-                AppsColumn(Modifier.weight(0.5f).fillMaxWidth())
-                Spacer(Modifier.height(Bob.Space.xl))
-                WidgetsColumn(Modifier.weight(0.5f).fillMaxWidth())
+            Spacer(Modifier.height(Bob.Space.lg))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            DesktopPages(
+                items = state.items,
+                look = look,
+                apps = apps,
+                actions = actions,
+                host = activity.widgetHost,
+                editing = state.editing,
+                pager = pager,
+                onItems = { activity.setItems(it) },
+                onEdit = { if (!look.locked) state.editing = true else state.customize = true },
+                onRemoveWidget = { activity.removeWidget(it) },
+                onEmptyTap = { state.editing = false },
+                onDoubleTap = { if (!state.editing) onGesture(look.doubleTap) },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (state.items.isEmpty() && !state.editing) {
+                Text(
+                    "Hold the desktop to add widgets.\nIn All apps, hold an app and tap Add to desktop.",
+                    Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.titleMedium.copy(shadow = Bob.Wallpaper.shadow),
+                    color = Bob.Wallpaper.text,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
+        if (look.pageDots && pages > 1) {
+            PageDots(pages, pager.currentPage, Modifier.align(Alignment.CenterHorizontally).padding(vertical = Bob.Space.sm))
+        }
+        if (state.editing) {
+            EditBar(
+                onWidgets = { state.pickWidget = true },
+                onApps = { state.openLauncher() },
+                onWallpaper = {
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                onSettings = { state.customize = true },
+                onDone = { state.editing = false },
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = Bob.Space.sm),
+            )
+        }
+    }
+}
+
+/** Shown while editing the desktop: add things, change the look, finish. */
+@Composable
+private fun EditBar(
+    onWidgets: () -> Unit,
+    onApps: () -> Unit,
+    onWallpaper: () -> Unit,
+    onSettings: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(colors.surfaceContainer)
+            .border(Bob.Size.stroke, colors.outlineVariant, CircleShape)
+            .padding(horizontal = Bob.Space.md, vertical = Bob.Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.TextButton(onClick = onWidgets) { Text("Widgets") }
+        androidx.compose.material3.TextButton(onClick = onApps) { Text("Apps") }
+        androidx.compose.material3.TextButton(onClick = onWallpaper) { Text("Wallpaper") }
+        androidx.compose.material3.TextButton(onClick = onSettings) { Text("Home settings") }
+        FilledTonalButton(onClick = onDone) { Text("Done") }
     }
 }
 
@@ -571,47 +610,5 @@ private fun SearchPill(onClick: () -> Unit) {
         Icon(Icons.Filled.Search, null, Modifier.size(Bob.Size.iconSmall), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(Bob.Space.md))
         Text("Search apps", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .size(Bob.Size.touch)
-            .clip(CircleShape)
-            .background(colors.surfaceContainer)
-            .border(Bob.Size.stroke, colors.outlineVariant, CircleShape)
-            .clickable(onClickLabel = description, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, Modifier.size(Bob.Size.icon), tint = colors.onSurface) }
-}
-
-/** A section heading on the wallpaper, with one optional action. */
-@Composable
-private fun SectionTitle(
-    title: String,
-    action: String? = null,
-    secondary: String? = null,
-    onSecondary: () -> Unit = {},
-    onAction: () -> Unit = {},
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Bob.Size.touch).padding(bottom = Bob.Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            color = Bob.Wallpaper.text,
-            style = MaterialTheme.typography.titleLarge.copy(shadow = Bob.Wallpaper.shadow),
-            maxLines = 1,
-        )
-        Spacer(Modifier.weight(1f))
-        if (secondary != null) {
-            androidx.compose.material3.OutlinedButton(onClick = onSecondary) { Text(secondary) }
-            Spacer(Modifier.width(Bob.Space.sm))
-        }
-        if (action != null) FilledTonalButton(onClick = onAction) { Text(action) }
     }
 }

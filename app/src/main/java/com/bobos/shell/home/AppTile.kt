@@ -180,12 +180,18 @@ fun AppTile(
                 textAlign = TextAlign.Center,
             )
         }
-        AppMenu(app, actions, menu) { menu = false }
+        AppMenu(app, actions, menu, onDismiss = { menu = false })
     }
 }
 
 @Composable
-fun AppMenu(app: AppEntry, actions: AppActions, expanded: Boolean, onDismiss: () -> Unit) {
+fun AppMenu(
+    app: AppEntry,
+    actions: AppActions,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    extra: List<Pair<String, () -> Unit>> = emptyList(),
+) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         @Composable
         fun item(label: String, run: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); run() })
@@ -196,6 +202,7 @@ fun AppMenu(app: AppEntry, actions: AppActions, expanded: Boolean, onDismiss: ()
         HorizontalDivider()
         item(if (actions.isFavorite(app)) "Remove from desktop" else "Add to desktop") { actions.toggleFavorite(app) }
         item(if (actions.isDocked(app)) "Unpin from bar" else "Pin to bar") { actions.toggleDock(app) }
+        extra.forEach { (label, run) -> item(label, run) }
         HorizontalDivider()
         item("App info") { actions.info(app) }
         item(if (Shortcuts.isShortcut(app.packageName)) "Remove shortcut" else "Uninstall") { actions.uninstall(app) }

@@ -157,11 +157,52 @@ private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: 
     }
 }
 
+/** A number with minus and plus buttons. */
+@Composable
+private fun Stepper(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        androidx.compose.material3.OutlinedIconButton(onClick = { onChange((value - 1).coerceIn(range)) }, enabled = value > range.first) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            "$value", color = Label, style = MaterialTheme.typography.titleMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(Bob.Size.touch),
+        )
+        androidx.compose.material3.OutlinedIconButton(onClick = { onChange((value + 1).coerceIn(range)) }, enabled = value < range.last) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** A choice from a list too long for segmented buttons: tap to open a menu. */
+@Composable
+private fun Pick(label: String, selected: DesktopGesture, onSelect: (DesktopGesture) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Box {
+            androidx.compose.material3.OutlinedButton(onClick = { open = true }) { Text(selected.label) }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DesktopGesture.entries.forEach { g ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(g.label) }, onClick = { open = false; onSelect(g) })
+                }
+            }
+        }
+    }
+}
+
 /** Every home, dock and panel option. Used by the Customize sheet and by Bob OS Settings. */
 @Composable
 fun CustomizeOptions() {
     val context = LocalContext.current
-    var look by remember { mutableStateOf(HomePrefs.look(context)) }
+    var look by remember { mutableStateOf(DesktopStore.look(context)) }
     var dockOn by remember { mutableStateOf(DockPins.isDockEnabled(context)) }
     var barInApps by remember { mutableStateOf(DockPins.inApps(context)) }
     var dockWindows by remember { mutableStateOf(DockPins.opensInWindow(context)) }
@@ -169,9 +210,10 @@ fun CustomizeOptions() {
     var gestures by remember { mutableStateOf(ShellPrefs.bobGestures(context)) }
     var hideStatus by remember { mutableStateOf(ShellPrefs.hideStatusBar(context)) }
 
-    fun saveLook(l: HomeLook) {
+    fun saveLook(l: DesktopLook) {
         look = l
-        HomePrefs.setLook(context, l)
+        DesktopStore.setLook(context, l)
+        DesktopStore.fitToGrid(context)
     }
 
     fun refreshDock() = BobShellService.instance?.syncDock()
@@ -183,11 +225,30 @@ fun CustomizeOptions() {
         }
     }
 
-    Group("Home screen") {
+    Group("Desktop grid") {
+        Stepper("Columns", look.columns, 3..12) { saveLook(look.copy(columns = it)) }
+        Stepper("Rows", look.rows, 2..9) { saveLook(look.copy(rows = it)) }
+        Choice("Icon size", listOf(45 to "S", 60 to "M", 75 to "L", 90 to "XL"), look.iconPercent) { saveLook(look.copy(iconPercent = it)) }
+        Choice("Icon labels", listOf(true to "Show", false to "Hide"), look.labels) { saveLook(look.copy(labels = it)) }
+        Choice("Page dots", listOf(true to "Show", false to "Hide"), look.pageDots) { saveLook(look.copy(pageDots = it)) }
+        Choice("Lock desktop", listOf(false to "Off", true to "On"), look.locked) { saveLook(look.copy(locked = it)) }
+        Text(
+            "Lock desktop stops icons and widgets from being moved by accident.",
+            color = Secondary, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
+        )
+    }
+
+    Group("Top of the desktop") {
         Choice("Clock", listOf("large" to "Large", "small" to "Small", "hidden" to "Hidden"), look.clock) { saveLook(look.copy(clock = it)) }
-        Choice("Favorites columns", listOf(3, 4, 5, 6).map { it to "$it" }, look.columns) { saveLook(look.copy(columns = it)) }
-        Choice("Icon size", listOf(56 to "Small", 68 to "Medium", 80 to "Large"), look.iconDp) { saveLook(look.copy(iconDp = it)) }
+        Choice("Search bar", listOf(true to "Show", false to "Hide"), look.search) { saveLook(look.copy(search = it)) }
         Choice("Workspaces", listOf(true to "Show", false to "Hide"), look.showWorkspaces) { saveLook(look.copy(showWorkspaces = it)) }
+    }
+
+    Group("Desktop gestures") {
+        Pick("Swipe up", look.swipeUp) { saveLook(look.copy(swipeUp = it)) }
+        Pick("Swipe down", look.swipeDown) { saveLook(look.copy(swipeDown = it)) }
+        Pick("Double tap", look.doubleTap) { saveLook(look.copy(doubleTap = it)) }
     }
 
     Group("Bottom bar") {

@@ -411,7 +411,7 @@ fun HomeDockPage() {
     // Recreated after a reset so every control shows the defaults.
     androidx.compose.runtime.key(version) { CustomizeOptions() }
     OutlinedButton(onClick = {
-        HomePrefs.resetLook(context)
+        com.bobos.shell.home.DesktopStore.resetLook(context)
         DockPins.resetLook(context)
         BobShellService.instance?.syncDock()
         version++

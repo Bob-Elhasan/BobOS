@@ -107,6 +107,10 @@ adb shell input keyevent KEYCODE_HOME
 adb shell am start -n $PKG/.home.HomeActivity --es bob_debug customize
 shot 11-customize 4
 adb shell input keyevent KEYCODE_BACK
+# Desktop edit mode: grid dots, widget handles, the edit bar.
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug edit
+shot 12b-desktop-edit 3
+adb shell input keyevent KEYCODE_BACK
 
 # Keyboard: focus the Bob OS keyboard test field via the settings app's keyboard page.
 adb shell input keyevent KEYCODE_HOME
