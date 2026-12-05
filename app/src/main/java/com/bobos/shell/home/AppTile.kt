@@ -156,28 +156,20 @@ fun AppTile(
                 .padding(vertical = Bob.Space.md, horizontal = Bob.Space.xs),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val icon = remember(app.packageName) { AppCatalog.icon(context, app.packageName) }
-            if (icon != null) {
-                Image(icon.asImageBitmap(), null, Modifier.size(iconSize))
-            } else {
-                Box(Modifier.size(iconSize).clip(Bob.Shape.md).background(colors.surfaceContainerHighest))
+            val icon = remember(app.packageName, AppCatalog.version.intValue) { AppCatalog.icon(context, app.packageName) }
+            val iconLook = remember(AppCatalog.version.intValue) { IconLookStore.get(context) }
+            Box {
+                if (icon != null) {
+                    Image(icon.asImageBitmap(), null, Modifier.size(iconSize))
+                } else {
+                    Box(Modifier.size(iconSize).clip(Bob.Shape.md).background(colors.surfaceContainerHighest))
+                }
+                IconBadge(app.packageName, iconLook.badges, iconSize, Modifier.align(Alignment.TopEnd))
             }
             Spacer(Modifier.height(Bob.Space.sm))
-            Text(
-                app.label,
-                color = when {
-                    selected -> colors.onSecondaryContainer
-                    onWallpaper -> Bob.Wallpaper.text
-                    else -> colors.onSurface
-                },
-                style = if (onWallpaper && !selected) {
-                    MaterialTheme.typography.bodySmall.copy(shadow = Bob.Wallpaper.shadow)
-                } else {
-                    MaterialTheme.typography.bodySmall
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+            AppLabel(
+                app.label, iconLook, onWallpaper = onWallpaper && !selected,
+                color = if (selected) colors.onSecondaryContainer else androidx.compose.ui.graphics.Color.Unspecified,
             )
         }
         AppMenu(app, actions, menu, onDismiss = { menu = false })
@@ -192,6 +184,9 @@ fun AppMenu(
     onDismiss: () -> Unit,
     extra: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
+    val context = LocalContext.current
+    var editApp by remember { mutableStateOf(false) }
+    if (editApp) EditAppDialog(app) { editApp = false }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         @Composable
         fun item(label: String, run: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); run() })
@@ -203,6 +198,11 @@ fun AppMenu(
         item(if (actions.isFavorite(app)) "Remove from desktop" else "Add to desktop") { actions.toggleFavorite(app) }
         item(if (actions.isDocked(app)) "Unpin from bar" else "Pin to bar") { actions.toggleDock(app) }
         extra.forEach { (label, run) -> item(label, run) }
+        if (!Shortcuts.isShortcut(app.packageName)) {
+            item("Edit name and icon") { editApp = true }
+            val hidden = AppOverrides.isHidden(context, app.packageName)
+            item(if (hidden) "Show in All apps" else "Hide from All apps") { AppOverrides.setHidden(context, app.packageName, !hidden) }
+        }
         HorizontalDivider()
         item("App info") { actions.info(app) }
         item(if (Shortcuts.isShortcut(app.packageName)) "Remove shortcut" else "Uninstall") { actions.uninstall(app) }

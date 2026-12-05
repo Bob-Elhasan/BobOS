@@ -257,7 +257,8 @@ private fun DesktopIcon(
     var dy by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val iconSize = min(cellW, if (look.labels) cellH * 0.66f else cellH) * (look.iconPercent / 100f)
-    val icon = remember(app.packageName) { AppCatalog.icon(context, app.packageName) }
+    val icon = remember(app.packageName, AppCatalog.version.intValue) { AppCatalog.icon(context, app.packageName) }
+    val iconLook = remember(AppCatalog.version.intValue) { IconLookStore.get(context) }
 
     Box(
         Modifier
@@ -319,19 +320,14 @@ private fun DesktopIcon(
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (icon != null) Image(icon.asImageBitmap(), app.label, Modifier.size(iconSize))
-            else Box(Modifier.size(iconSize).clip(Bob.Shape.md).background(MaterialTheme.colorScheme.surfaceContainerHighest))
+            Box {
+                if (icon != null) Image(icon.asImageBitmap(), app.label, Modifier.size(iconSize))
+                else Box(Modifier.size(iconSize).clip(Bob.Shape.md).background(MaterialTheme.colorScheme.surfaceContainerHighest))
+                IconBadge(app.packageName, iconLook.badges, iconSize, Modifier.align(Alignment.TopEnd))
+            }
             if (look.labels) {
                 Spacer(Modifier.height(Bob.Space.xs))
-                Text(
-                    app.label,
-                    color = Bob.Wallpaper.text,
-                    style = MaterialTheme.typography.bodySmall.copy(shadow = Bob.Wallpaper.shadow),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = Bob.Space.xs),
-                )
+                AppLabel(app.label, iconLook, onWallpaper = true, modifier = Modifier.padding(horizontal = Bob.Space.xs))
             }
         }
         AppMenu(

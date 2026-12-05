@@ -412,6 +412,7 @@ fun HomeDockPage() {
     androidx.compose.runtime.key(version) { CustomizeOptions() }
     OutlinedButton(onClick = {
         com.bobos.shell.home.DesktopStore.resetLook(context)
+        com.bobos.shell.home.IconLookStore.reset(context)
         DockPins.resetLook(context)
         BobShellService.instance?.syncDock()
         version++

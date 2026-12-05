@@ -85,6 +85,9 @@ object RecentApps {
         save(context, order.filter { isLaunchable(context, it) })
     }
 
+    /** Packages, most recently used first. */
+    fun order(context: Context): List<String> = load(context)
+
     /** Recent apps to show in the dock: newest first, not pinned. */
     fun forDock(context: Context, pinned: Set<String>, limit: Int = 6): List<AppEntry> =
         load(context).asSequence()

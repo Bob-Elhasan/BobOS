@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -180,7 +181,11 @@ private fun Stepper(label: String, value: Int, range: IntRange, onChange: (Int) 
 
 /** A choice from a list too long for segmented buttons: tap to open a menu. */
 @Composable
-private fun Pick(label: String, selected: DesktopGesture, onSelect: (DesktopGesture) -> Unit) {
+private fun Pick(label: String, selected: DesktopGesture, onSelect: (DesktopGesture) -> Unit) =
+    Pick(label, DesktopGesture.entries.map { it to it.label }, selected, onSelect)
+
+@Composable
+private fun <T> Pick(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs),
@@ -188,10 +193,12 @@ private fun Pick(label: String, selected: DesktopGesture, onSelect: (DesktopGest
     ) {
         Text(label, color = Label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Box {
-            androidx.compose.material3.OutlinedButton(onClick = { open = true }) { Text(selected.label) }
+            androidx.compose.material3.OutlinedButton(onClick = { open = true }) {
+                Text(options.firstOrNull { it.first == selected }?.second ?: options.first().second)
+            }
             androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DesktopGesture.entries.forEach { g ->
-                    androidx.compose.material3.DropdownMenuItem(text = { Text(g.label) }, onClick = { open = false; onSelect(g) })
+                options.forEach { (value, text) ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(text) }, onClick = { open = false; onSelect(value) })
                 }
             }
         }
@@ -218,6 +225,17 @@ fun CustomizeOptions() {
 
     fun refreshDock() = BobShellService.instance?.syncDock()
 
+    var icons by remember { mutableStateOf(IconLookStore.get(context)) }
+    val packs = remember { IconPacks.installed(context) }
+    var hiddenDialog by remember { mutableStateOf(false) }
+    if (hiddenDialog) HiddenAppsDialog { hiddenDialog = false }
+
+    fun saveIcons(l: IconLook) {
+        icons = l
+        IconLookStore.set(context, l)
+        AppCatalog.version.intValue++
+    }
+
     Column {
     Group("Wallpaper") {
         ActionRow("Change wallpaper") {
@@ -237,6 +255,40 @@ fun CustomizeOptions() {
             color = Secondary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
         )
+    }
+
+    Group("Icons") {
+        Pick("Shape", IconShape.entries.map { it to it.label }, icons.shape) { saveIcons(icons.copy(shape = it)) }
+        Pick(
+            "Icon pack",
+            listOf<Pair<String?, String>>(null to "System icons") + packs.map { it.pkg to it.label },
+            icons.pack,
+        ) { saveIcons(icons.copy(pack = it)) }
+        if (packs.isEmpty()) {
+            Text(
+                "Install any icon pack from the app store and it shows up here.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = Bob.Space.sm),
+            )
+        }
+        Choice("Notification badges", BadgeStyle.entries.map { it to it.label }, icons.badges) { saveIcons(icons.copy(badges = it)) }
+        Choice("Label size", listOf(11 to "S", 13 to "M", 15 to "L", 17 to "XL"), icons.labelSp) { saveIcons(icons.copy(labelSp = it)) }
+        Choice("Label shadow", listOf(true to "On", false to "Off"), icons.labelShadow) { saveIcons(icons.copy(labelShadow = it)) }
+        Choice("Label lines", listOf(1 to "One", 2 to "Two"), icons.labelLines) { saveIcons(icons.copy(labelLines = it)) }
+        Text(
+            "Hold any app and pick Edit name and icon to change just that one.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = Bob.Space.sm),
+        )
+    }
+
+    Group("App drawer") {
+        Pick("Columns", listOf(0 to "Fit to width") + (4..10).map { it to "$it" }, icons.drawerColumns) { saveIcons(icons.copy(drawerColumns = it)) }
+        Choice("Sort", DrawerSort.entries.map { it to it.label }, icons.drawerSort) { saveIcons(icons.copy(drawerSort = it)) }
+        Choice("Hidden apps", listOf(false to "Keep hidden", true to "Show all"), icons.drawerShowHidden) { saveIcons(icons.copy(drawerShowHidden = it)) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = Bob.Space.sm), horizontalArrangement = Arrangement.End) {
+            androidx.compose.material3.OutlinedButton(onClick = { hiddenDialog = true }) { Text("Choose hidden apps") }
+        }
     }
 
     Group("Top of the desktop") {

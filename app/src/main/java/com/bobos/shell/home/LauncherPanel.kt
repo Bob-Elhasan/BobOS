@@ -94,7 +94,23 @@ fun LauncherPanel(
     var columns by remember { mutableIntStateOf(6) }
     val focus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
-    val shown = remember(query, apps) { AppCatalog.rank(apps, query) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val iconLook = remember(AppCatalog.version.intValue) { IconLookStore.get(context) }
+    val shown = remember(query, apps, iconLook) {
+        if (query.isNotBlank()) {
+            // Search finds hidden apps too.
+            AppCatalog.rank(apps, query)
+        } else {
+            val hidden = if (iconLook.drawerShowHidden) emptySet() else AppOverrides.hidden(context)
+            val visible = AppCatalog.rank(apps, query).filterNot { it.packageName in hidden }
+            if (iconLook.drawerSort == DrawerSort.RECENT) {
+                val order = com.bobos.shell.shell.RecentApps.order(context).withIndex().associate { it.value to it.index }
+                visible.sortedWith(compareBy<com.bobos.shell.core.AppEntry> { order[it.packageName] ?: Int.MAX_VALUE }.thenBy { it.label.lowercase() })
+            } else {
+                visible
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(query) { selected = 0 }
@@ -183,7 +199,7 @@ fun LauncherPanel(
                 HorizontalDivider(color = colors.outlineVariant)
 
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    columns = (maxWidth / CELL).toInt().coerceAtLeast(3)
+                    columns = if (iconLook.drawerColumns > 0) iconLook.drawerColumns else (maxWidth / CELL).toInt().coerceAtLeast(3)
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
                         state = grid,

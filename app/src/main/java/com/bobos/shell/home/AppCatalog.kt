@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.core.graphics.drawable.toBitmap
 import com.bobos.shell.core.AppEntry
 import java.util.concurrent.Executors
 
@@ -84,7 +83,11 @@ object AppCatalog {
         val list = runCatching {
             pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
                 .filter { it.activityInfo.packageName != context.packageName || it.activityInfo.name.endsWith("MainActivity") }
-                .map { AppEntry(it.loadLabel(pm).toString(), it.activityInfo.packageName, it.activityInfo.name) }
+                .map {
+                    val pkg = it.activityInfo.packageName
+                    // Your own name for the app, if you renamed it.
+                    AppEntry(AppOverrides.label(context, pkg) ?: it.loadLabel(pm).toString(), pkg, it.activityInfo.name)
+                }
                 .distinctBy { it.packageName + "/" + it.activity }
         }.getOrElse { return@synchronized cached.orEmpty() }
         val all = list.plus(Shortcuts.asEntries(context)).sortedBy { it.label.lowercase() }
@@ -112,12 +115,40 @@ object AppCatalog {
 
     fun find(context: Context, pkg: String): AppEntry? = apps(context).firstOrNull { it.packageName == pkg }
 
+    /**
+     * The app's icon as you set it up: your own pick for this app, else the
+     * icon pack's, else the app's own, cut to the chosen shape.
+     */
     fun icon(context: Context, pkg: String): Bitmap? {
         icons.get(pkg)?.let { return it }
         if (Shortcuts.isShortcut(pkg)) return Shortcuts.icon(context, pkg)?.also { icons.put(pkg, it) }
         return runCatching {
-            context.packageManager.getApplicationIcon(pkg).toBitmap(ICON_PX, ICON_PX).also { icons.put(pkg, it) }
+            val look = IconLookStore.get(context)
+            val custom = AppOverrides.icon(context, pkg)?.split('/', limit = 2)?.takeIf { it.size == 2 }
+                ?.let { (pack, name) -> IconPacks.drawable(context, pack, name) }
+            val fromPack = if (custom == null && look.pack != null) {
+                cached?.firstOrNull { it.packageName == pkg }?.let { e ->
+                    IconPacks.forApp(context, look.pack, android.content.ComponentName(e.packageName, e.activity))
+                }
+            } else null
+            val d = custom ?: fromPack ?: context.packageManager.getApplicationIcon(pkg)
+            IconRenderer.render(d, ICON_PX, if (custom != null || fromPack != null) IconShape.SYSTEM else look.shape)
+                .also { icons.put(pkg, it) }
         }.getOrNull()
+    }
+
+    /** Shape or icon pack changed: draw every icon again. */
+    fun restyle(context: Context) {
+        icons.evictAll()
+        IconPacks.clear()
+        refresh(context)
+        android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ }
+    }
+
+    /** One app's icon changed. */
+    fun forgetIcon(pkg: String) {
+        icons.remove(pkg)
+        android.os.Handler(android.os.Looper.getMainLooper()).post { version.intValue++ }
     }
 
     /** The icon if it is already in memory; never touches the system. For drawing code. */
