@@ -1,44 +1,45 @@
-# Bob OS PC mode plan
+# Bob OS PC mode
 
-Goal: use the tablet as a PC with mouse, keyboard, pen or finger, with real freeform windows (confirmed working, see `research/device-measurements.md`).
+Goal: use the tablet as a PC with mouse, keyboard, pen or finger, with real freeform windows.
 
 ## Surfaces
 
 | Surface | What it does |
 |---|---|
-| **Dock** | One glass bar, bottom center. Left: All Apps button. Middle: pinned apps. Right of a thin divider: recently opened apps not already pinned (max 6). Running apps show a dot; the focused app a wider bar. |
-| **All Apps** | Glass panel rising from the All Apps button: search field focused on open (type to filter), recent apps row, alphabetical grid with letter index. Esc or click outside closes it. |
-| **Context menu** | Right-click (mouse), long-press (finger or pen) on any app: Open in window / Open full screen / Pin or Unpin / App info. |
-| **App switcher** | Keyboard chord, pen gesture or dock button: grid of open apps with thumbnails. |
+| **Desktop** | Home screen: clock, search, workspaces, favorite apps, widgets. Typing on the bare desktop starts a search. |
+| **Launcher** | Search and launch over any app. Arrows or Tab move, Enter opens, Shift+Enter opens in a window, Ctrl+Enter asks the assistant, Esc closes. |
+| **Dock / bar** | Apps button, pinned apps, running apps, clock, notifications, Control Center. 56 dp tall. |
+| **Overview** | Open windows with live previews and desktops along the top. |
+| **Panels** | Notifications and Control Center, sliding in from the right. |
+| **App menu** | Right-click or long-press any app: open in window, open full screen, pin, app info. |
+
+## Keyboard
+
+Logo is the key with the four squares or the Huawei logo. Ctrl+Alt works in its place on keyboards that keep Logo for themselves.
+
+| Keys | Action |
+|---|---|
+| Logo, or Alt+Space | Launcher |
+| Logo+Left / Right | Snap to that side. Again for a third, then two thirds |
+| Logo+Up | Maximize, or back to a window |
+| Logo+Down | Center |
+| Logo+Q | Close the window |
+| Alt+Tab, Logo+Tab | Overview |
+| Ctrl+Logo+Left / Right | Previous or next desktop |
+| Logo+A / Logo+N | Control Center / Notifications |
+| Esc | Close the launcher or a panel |
+
+Moving, snapping and closing windows needs Bob Power (Settings > Windows). A window reopens at the size and place it was last left.
 
 ## Input model: one behavior, three pointers
 
 | Action | Mouse | Pen | Finger |
 |---|---|---|---|
-| Highlight | Hover | Hover (pen reports hover) | Touch-down |
 | Open | Click | Tap | Tap |
-| Menu | Right-click | Long-press, or pen button if it reports one | Long-press |
-| Scroll lists | Wheel | Drag | Drag |
-| Reorder dock | Drag | Drag | Drag |
+| Menu | Right-click | Long-press | Long-press |
+| Scroll | Wheel | Drag | Drag |
 
-The pen is treated as a finger with hover. Mouse hover shows tooltips with the app name; touch never needs hover.
+## Not built yet
 
-## Tightness rules
-
-- Dock height 56 dp, icons 40 dp, 6 dp gaps; tooltip after 400 ms of hover.
-- Every interaction responds on pointer-down; panels open with `spring.default`.
-- Opening All Apps to first result: one keystroke (Logo or a bound key), type, Enter.
-- No animation blocks input: panels can be dismissed mid-animation.
-
-## Data sources
-
-- Pinned apps: saved in Bob OS.
-- Recent apps: `UsageStatsManager` (Usage access permission).
-- Running apps: usage events plus window events from the shell service; real task list later through Shizuku.
-
-## Build order
-
-1. Dock v2 (All Apps button, pinned, recents divider, context menu, mouse hover and right-click).
-2. All Apps panel with type-to-search.
-3. App switcher.
-4. Window controls (snap, restore) through Shizuku.
+- Bob OS's own title bar and resize handles on windows. This needs measurements from the real tablet first.
+- External display support.

@@ -1,23 +1,38 @@
 # Bob OS
 
-A desktop-style launcher for the Huawei MatePad (SLG-W09, HarmonyOS 3/4), with a taskbar, a start menu, keyboard shortcuts and freeform window support.
+A PC-style shell for the Huawei MatePad 11.5 S (SLG-W09, HarmonyOS 4.3). No root and no Google services needed.
 
-Bob OS is a fork of [Taskbar](https://github.com/farmerbb/Taskbar) by Braden Farmer, licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`). The Taskbar fork lives in `legacy/taskbar` as a reference build; its original README is `legacy/taskbar/UPSTREAM-TASKBAR-README.md`. The Bob OS app is in `app/`, and the plan is in `docs/BOB-OS-SPEC.md`.
+What it gives the tablet:
+
+- **Desktop home**: workspaces (app layouts you launch in one tap), favorite apps, widgets.
+- **Launcher**: press Logo or Alt+Space anywhere, type, Enter. Works over any app.
+- **Dock and bar**: pinned and running apps, clock, notifications, Control Center.
+- **Windows**: freeform windows with snapping (halves, thirds, quarters), an overview with desktops, and keyboard shortcuts. Needs Bob Power, a small helper started once per restart over wireless ADB.
+- **Bob Keyboard**: English and Arabic, on screen and for the magnetic keyboard.
+- **Assistant**: Claude or Gemini with your own API key. It can open apps and arrange windows, and asks before closing anything.
 
 ## Install on the tablet
 
-1. On the tablet, open **https://github.com/Bob-Elhasan/BobOS/releases/latest** and download `BobOS.apk` (the Bob OS app). `BobOS-Taskbar-legacy.apk` is the older Taskbar-based build.
+1. On the tablet, open **https://github.com/Bob-Elhasan/BobOS/releases/latest** and download `BobOS.apk`.
 2. Allow your browser to install unknown apps when asked. If HarmonyOS blocks it, turn off **Pure Mode** in Settings.
-3. Open Bob OS. Use **Huawei Hub** for setup screens, **Device Lab** to copy a device report, and **Keyboard** to turn on Bob Keyboard.
+3. Open Bob OS and follow the setup steps. Each one can be done later from Settings.
 
-Every push to `main` builds a new APK automatically and replaces the `latest` release.
+Every push to `main` builds a new APK and replaces the `latest` release.
 
-## Optional: freeform windows (needs a PC with ADB, no root)
+## Build
 
 ```
-adb shell settings put global enable_freeform_support 1
-adb shell settings put global force_resizable_activities 1
-adb reboot
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Whether Huawei's firmware honors these settings is untested.
+The release build is shrunk with R8 (about 6 MB). CI runs the unit tests, builds release and debug, and takes screenshots on an emulator for every push.
+
+## Docs
+
+- `docs/DESIGN.md`: the design system (tokens, components, rules).
+- `docs/PC-MODE.md`: how the shell behaves and its keyboard shortcuts.
+- `docs/COMPATIBILITY.md`: what works on Huawei and what does not.
+- `docs/BOB-OS-SPEC.md`: the original plan, kept for history.
+
+Bob OS started as a fork of [Taskbar](https://github.com/farmerbb/Taskbar) by Braden Farmer (Apache License 2.0, see `LICENSE` and `NOTICE`).
