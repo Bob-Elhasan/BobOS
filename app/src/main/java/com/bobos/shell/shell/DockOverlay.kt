@@ -506,7 +506,7 @@ object DockPins {
     }
 
     fun isDockEnabled(context: Context) =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ENABLED, true)
 
     fun setDockEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()

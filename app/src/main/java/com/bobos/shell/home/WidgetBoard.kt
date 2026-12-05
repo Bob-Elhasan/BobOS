@@ -139,7 +139,7 @@ fun WidgetBoard(
                     var dy by remember { mutableFloatStateOf(0f) }
                     var dw by remember { mutableFloatStateOf(0f) }
                     var dh by remember { mutableFloatStateOf(0f) }
-                    val selected = editing == w.id
+                    val selected = editing == w.id || editing == EDIT_ALL_WIDGETS
                     val widthDp = cell * w.w + with(density) { dw.toDp() }
                     val heightDp = cell * w.h + with(density) { dh.toDp() }
                     Box(
@@ -241,6 +241,9 @@ fun WidgetBoard(
         }
     }
 }
+
+/** Passed as `editing` to show move, resize and remove on every widget at once. */
+const val EDIT_ALL_WIDGETS = Int.MIN_VALUE
 
 /** Picker listing every widget installed apps offer, with previews. */
 @Composable

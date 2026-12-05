@@ -5,6 +5,7 @@
     android:accessibilityFlags="flagRequestFilterKeyEvents|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRequestFilterKeyEvents="true"
     android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="50"
     android:description="@string/shell_service_description" />

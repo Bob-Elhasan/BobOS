@@ -24,7 +24,7 @@ import kotlin.math.abs
  * Back (side edges) stays Huawei's.
  */
 class BottomGestures(
-    private val context: Context,
+    private val context: android.accessibilityservice.AccessibilityService,
     private val onDock: () -> Unit,
     private val onHome: () -> Unit,
     private val onSwitcher: () -> Unit,
@@ -74,6 +74,7 @@ class BottomGestures(
         var startY = 0f
         var lastMoveY = 0f
         var holdFired = false
+        var downAt = 0L
         val holdCheck = Runnable {
             // Finger paused after travelling up far enough: switcher.
             if (startY - lastMoveY > 70 * density) {
@@ -89,6 +90,7 @@ class BottomGestures(
                     startY = e.rawY
                     lastMoveY = e.rawY
                     holdFired = false
+                    downAt = e.eventTime
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (abs(e.rawY - lastMoveY) > 6 * density) {
@@ -103,6 +105,8 @@ class BottomGestures(
                         val up = startY - e.rawY
                         val side = e.rawX - startX
                         when {
+                            // A tap belongs to the app underneath: hand it over.
+                            TapThrough.isTap(side, up, e.eventTime - downAt, density) -> TapThrough.pass(context, v, e.rawX, e.rawY)
                             abs(side) > 90 * density && up < 50 * density -> onPreviousApp()
                             up > 150 * density -> onHome()
                             up > 16 * density -> onDock()

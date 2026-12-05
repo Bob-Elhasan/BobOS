@@ -81,6 +81,9 @@ class TaskbarStrip(
     private val barPx get() = dp(Bob.Size.bar.value)
     private val touchPx get() = dp(Bob.Size.touch.value)
 
+    /** Gap between the floating bar and the screen edges. */
+    private val marginPx get() = dp(Bob.Space.sm.value)
+
     fun show() {
         if (root != null) return
         val pal = BobTheme.palette(context)
@@ -88,8 +91,8 @@ class TaskbarStrip(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(Bob.Space.md.value), 0, dp(Bob.Space.lg.value), 0)
-            // Edge to edge, so square corners: solid tonal fill with a hairline outline.
-            background = BobSurfaceDrawable.floating(context, 0f)
+            // Floats just off the edges with soft corners, like the dock.
+            background = BobSurfaceDrawable.floating(context, Bob.Radius.LG)
         }
         bar.addView(iconButton(R.drawable.ic_dock_home, "Home") { onHome() })
         bar.addView(iconButton(R.drawable.ic_dock_apps, "Apps") { onLauncher() })
@@ -133,20 +136,20 @@ class TaskbarStrip(
         battery = statusText(pal.onSurfaceVariant, Bob.Type.BODY).also { bar.addView(it) }
 
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            wm.currentWindowMetrics.bounds.width() - 2 * marginPx,
             barPx,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM
-            y = restingY()
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = restingY() + marginPx
         }
         // Only count the bar as shown if the system accepted it.
         if (runCatching { wm.addView(bar, lp) }.isFailure) return
         root = bar
         bar.visibility = if (imeUp) View.GONE else View.VISIBLE
-        covered.value = if (imeUp) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar
+        covered.value = if (imeUp) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar + Bob.Space.sm
         populate()
         handler.post(tick)
     }
@@ -157,7 +160,7 @@ class TaskbarStrip(
     fun setImeVisible(value: Boolean) {
         imeUp = value
         root?.visibility = if (value) View.GONE else View.VISIBLE
-        covered.value = if (value || root == null) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar
+        covered.value = if (value || root == null) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar + Bob.Space.sm
     }
 
     fun hide() {

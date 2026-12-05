@@ -162,6 +162,7 @@ private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: 
 fun CustomizeOptions() {
     val context = LocalContext.current
     var look by remember { mutableStateOf(HomePrefs.look(context)) }
+    var dockOn by remember { mutableStateOf(DockPins.isDockEnabled(context)) }
     var dockIcon by remember { mutableStateOf(DockPins.iconSizeDp(context)) }
     var dockWidth by remember { mutableStateOf(DockPins.widthFraction(context)) }
     var dockRecents by remember { mutableStateOf(DockPins.showRecents(context)) }
@@ -193,6 +194,9 @@ fun CustomizeOptions() {
     }
 
     Group("Dock") {
+        Choice("Dock and bottom bar", listOf(true to "On", false to "Off"), dockOn) {
+            dockOn = it; DockPins.setDockEnabled(context, it); refreshDock()
+        }
         Choice("Icon size", listOf(44 to "S", 56 to "M", 64 to "L", 72 to "XL"), dockIcon) {
             dockIcon = it; DockPins.setIconSizeDp(context, it); refreshDock()
         }

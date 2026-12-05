@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -110,13 +111,21 @@ class HomeActivity : ComponentActivity() {
         if (widgetManager(this).bindAppWidgetIdIfAllowed(id, info.provider)) {
             configureOrPlace(id, info)
         } else {
-            @Suppress("DEPRECATION")
-            startActivityForResult(
-                Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
-                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
-                REQ_BIND,
-            )
+            // Android asks the user once to let Bob OS show widgets. If this
+            // firmware has no such screen, say so instead of crashing.
+            runCatching {
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider),
+                    REQ_BIND,
+                )
+            }.onFailure {
+                widgetHost.deleteAppWidgetId(id)
+                pendingWidget = null
+                android.widget.Toast.makeText(this, "This tablet didn't let Bob OS add that widget.", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -441,8 +450,14 @@ private fun Desktop(
     @Composable
     fun WidgetsColumn(modifier: Modifier) {
         Column(modifier) {
-            SectionTitle("Widgets", action = if (state.editingWidget != null) "Done" else "Add widget") {
-                if (state.editingWidget != null) state.editingWidget = null else state.pickWidget = true
+            val editing = state.editingWidget != null
+            SectionTitle(
+                "Widgets",
+                action = if (editing) "Done" else "Add widget",
+                secondary = if (!editing && state.widgets.isNotEmpty()) "Edit" else null,
+                onSecondary = { state.editingWidget = EDIT_ALL_WIDGETS },
+            ) {
+                if (editing) state.editingWidget = null else state.pickWidget = true
             }
             WidgetBoard(
                 host = activity.widgetHost,
@@ -470,6 +485,8 @@ private fun Desktop(
                 if (look.clock != "hidden") Clock(large = look.clock == "large")
                 Spacer(Modifier.weight(1f))
                 SearchPill { state.openLauncher() }
+                Spacer(Modifier.width(Bob.Space.md))
+                RoundButton(Icons.Filled.Edit, "Customize home and dock") { state.customize = true }
                 Spacer(Modifier.width(Bob.Space.md))
                 RoundButton(Icons.Filled.Settings, "Bob OS settings") {
                     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -573,7 +590,13 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
 
 /** A section heading on the wallpaper, with one optional action. */
 @Composable
-private fun SectionTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
+private fun SectionTitle(
+    title: String,
+    action: String? = null,
+    secondary: String? = null,
+    onSecondary: () -> Unit = {},
+    onAction: () -> Unit = {},
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Bob.Size.touch).padding(bottom = Bob.Space.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -585,6 +608,10 @@ private fun SectionTitle(title: String, action: String? = null, onAction: () -> 
             maxLines = 1,
         )
         Spacer(Modifier.weight(1f))
+        if (secondary != null) {
+            androidx.compose.material3.OutlinedButton(onClick = onSecondary) { Text(secondary) }
+            Spacer(Modifier.width(Bob.Space.sm))
+        }
         if (action != null) FilledTonalButton(onClick = onAction) { Text(action) }
     }
 }

@@ -14,7 +14,7 @@ import android.view.WindowManager
  * Bob OS's Notification Center, the right third its Control Center. The
  * middle stays Huawei's, so Huawei's own shade is always reachable.
  */
-class EdgePulls(private val context: Context, private val onPull: (PanelKind) -> Unit) {
+class EdgePulls(private val context: android.accessibilityservice.AccessibilityService, private val onPull: (PanelKind) -> Unit) {
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
@@ -36,19 +36,30 @@ class EdgePulls(private val context: Context, private val onPull: (PanelKind) ->
         val top = wm.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.statusBars()).top
         val height = top.coerceAtLeast((24 * density).toInt())
         val v = View(context)
+        var startX = 0f
         var startY = 0f
+        var downAt = 0L
         var fired = false
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
                     startY = e.rawY
+                    downAt = e.eventTime
                     fired = false
                 }
-                MotionEvent.ACTION_MOVE -> if (!fired && e.rawY - startY > 16 * density) {
-                    fired = true
-                    onPull(kind)
+                // Only a pull downward opens the panel.
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - startY
+                    if (!fired && dy > 16 * density && dy > kotlin.math.abs(e.rawX - startX)) {
+                        fired = true
+                        onPull(kind)
+                    }
                 }
-                MotionEvent.ACTION_UP -> if (!fired) onPull(kind)
+                // A tap belongs to the app underneath: hand it over.
+                MotionEvent.ACTION_UP -> if (!fired && TapThrough.isTap(e.rawX - startX, e.rawY - startY, e.eventTime - downAt, density)) {
+                    TapThrough.pass(context, v, e.rawX, e.rawY)
+                }
             }
             true
         }

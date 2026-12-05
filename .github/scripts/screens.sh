@@ -38,7 +38,6 @@ p0="${APPS[0]%%/*}"; p1="${APPS[1]%%/*}"; p2="${APPS[2]%%/*}"
 cat > bob_dock.xml <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <boolean name="enabled" value="true" />
     <string name="hide_mode">ALWAYS_SHOW</string>
     <string name="pins">${pins}</string>
 </map>

@@ -95,6 +95,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val present = physicalKeyboardPresent()
         if (present == keyboardPresent) return
         keyboardPresent = present
+        if (!present) lastPhysicalKeyAt = 0L
         updateInputViewShown()
         if (!present && currentInputStarted) requestShowSelf(0)
     }
@@ -161,6 +162,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val attached = hardKeyboardAttached()
         hardWasAttached = attached
         if (wasAttached && !attached && currentInputStarted) {
+            lastPhysicalKeyAt = 0L
             updateInputViewShown()
             requestShowSelf(0)
         } else if (!wasAttached && attached) {
@@ -168,11 +170,32 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         }
     }
 
+    /**
+     * The on-screen keys show unless you are actually typing on a physical
+     * keyboard. Huawei reports the keyboard cover as connected even folded
+     * behind the tablet, so "connected" alone can't hide the keys: a real
+     * keystroke in the last few minutes does. Detaching the cover resets it.
+     */
     override fun onEvaluateInputViewShown(): Boolean {
         hardWasAttached = hardKeyboardAttached()
-        val shown = super.onEvaluateInputViewShown() || !physicalKeyboardPresent()
-        setCandidatesViewShown(!shown && hardKeyboardAttached())
+        val typingOnHardware = (physicalKeyboardPresent() || hardWasAttached) &&
+            android.os.SystemClock.uptimeMillis() - lastPhysicalKeyAt < PHYSICAL_TYPING_MS
+        val shown = !typingOnHardware
+        setCandidatesViewShown(!shown)
         return shown
+    }
+
+    /** When a physical key last typed something; 0 = not since the keyboard was attached. */
+    private var lastPhysicalKeyAt = 0L
+
+    private fun notePhysicalKey(event: KeyEvent) {
+        if (KeyEvent.isModifierKey(event.keyCode)) return
+        val dev = event.device ?: return
+        if (dev.isVirtual) return
+        val first = android.os.SystemClock.uptimeMillis() - lastPhysicalKeyAt >= PHYSICAL_TYPING_MS
+        lastPhysicalKeyAt = android.os.SystemClock.uptimeMillis()
+        // First keystroke: tuck the on-screen keys away, keep the bar.
+        if (first && isInputViewShown) updateInputViewShown()
     }
 
     private fun hardKeyboardAttached(): Boolean {
@@ -236,7 +259,13 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                 onCopy = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.copy) } },
                 onSelectAll = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) } },
                 onSwitchKeyboard = {
-                    (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+                    if (!isInputViewShown) {
+                        // Only the bar is up (physical typing): bring the keys back.
+                        lastPhysicalKeyAt = 0L
+                        updateInputViewShown()
+                    } else {
+                        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+                    }
                 },
             )
         } }
@@ -634,6 +663,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (currentInputConnection == null || event.isSoftKeyboard()) return super.onKeyDown(keyCode, event)
+        notePhysicalKey(event)
 
         // Physical typing goes straight to the app. A word started on screen ends here,
         // or the next committed character would replace it.
@@ -700,6 +730,9 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     companion object {
+        /** How long after a physical keystroke the on-screen keys stay tucked away. */
+        private const val PHYSICAL_TYPING_MS = 5 * 60_000L
+
         private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
         private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
