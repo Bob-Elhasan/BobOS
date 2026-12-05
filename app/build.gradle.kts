@@ -80,6 +80,8 @@ dependencies {
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Bob OS talks ADB to itself (127.0.0.1:5555) to restart Bob Power without a computer.
+    implementation("dev.mobile:dadb:2.0.0")
     implementation("androidx.autofill:autofill:1.1.0")
     // Claude assistant: the official Anthropic Java SDK (works from Kotlin).
     implementation("com.anthropic:anthropic-java:3.3.0")

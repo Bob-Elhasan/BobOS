@@ -95,6 +95,7 @@ class BobShellService : AccessibilityService() {
         running = true
         instance = this
         com.bobos.shell.power.BobPower.watch(this)
+        com.bobos.shell.power.SelfStart.onPowerChanged(this, false)
         lastUiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
@@ -141,6 +142,8 @@ class BobShellService : AccessibilityService() {
         else registerReceiver(controlReceiver, filter, CONTROL_PERMISSION, null)
         // The helper can start (or stop) long after the shell: follow it.
         com.bobos.shell.power.BobPower.onChange = { up ->
+            // Gone (Huawei killed it, or the cable was unplugged): try to bring it back by itself.
+            com.bobos.shell.power.SelfStart.onPowerChanged(this, up)
             mainHandler.post {
                 if (up) applyStatusBar()
                 refreshStrip()
@@ -345,7 +348,7 @@ class BobShellService : AccessibilityService() {
     /** Snap layouts for the front-most window (needs Shizuku). */
     fun showWindowMenu() {
         if (!Privileged.ready) {
-            android.widget.Toast.makeText(this, "Snap layouts need Shizuku. Set it up in Bob OS settings.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "Snap layouts need Bob Power. Start it in Bob OS Settings, Windows.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         Windows.list { tasks -> tasks?.firstOrNull { it.visible && it.freeform }?.let { flyout?.show(it) } }

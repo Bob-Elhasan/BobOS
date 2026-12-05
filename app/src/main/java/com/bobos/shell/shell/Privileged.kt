@@ -16,16 +16,16 @@ import java.util.concurrent.TimeUnit
 object Privileged {
 
     enum class State(val label: String) {
-        NOT_INSTALLED("Off: start Bob Power with the command below"),
-        NOT_RUNNING("Off: start Bob Power, or open Shizuku"),
-        NO_PERMISSION("Shizuku is running: allow Bob OS in it"),
+        NOT_INSTALLED("Off: start Bob Power in Settings, Windows"),
+        NOT_RUNNING("Off: start Bob Power in Settings, Windows"),
+        NO_PERMISSION("Your helper app is running: allow Bob OS in it"),
         READY("On"),
     }
 
     /** Which helper is doing the work right now. */
     fun backend(): String? = when {
         com.bobos.shell.power.BobPower.available -> "Bob Power"
-        shizukuReady -> "Shizuku"
+        shizukuReady -> "another helper app"
         else -> null
     }
 

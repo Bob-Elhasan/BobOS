@@ -95,7 +95,7 @@ object HuaweiHub {
             ),
             Shortcut(
                 "Developer options",
-                "USB debugging, wireless debugging (for Shizuku) and freeform switches.",
+                "USB debugging (for Bob Power) and freeform switches.",
                 listOf(action(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)),
             ),
             Shortcut(

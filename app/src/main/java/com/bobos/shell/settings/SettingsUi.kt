@@ -318,90 +318,22 @@ fun PermissionsPage() {
 fun WindowsPage() {
     val context = LocalContext.current
     val tick = rememberResumeTick()
-    var check by remember { mutableIntStateOf(0) }
     var ready by remember { mutableStateOf(Privileged.ready) }
-    var backend by remember { mutableStateOf(Privileged.backend()) }
-    // Re-check Bob Power off the main thread whenever the page shows or "Check again" is tapped.
-    androidx.compose.runtime.LaunchedEffect(tick, check) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bobos.shell.power.BobPower.refreshBlocking() }
-        ready = Privileged.ready
-        backend = Privileged.backend()
-    }
-    val c = MaterialTheme.colorScheme
-
-    SettingsGroup("Power features") {
-        StatusRow(
-            "Bob Power",
-            if (ready) "On, through ${backend ?: "Bob Power"}"
-            else "Off since the tablet last restarted" + (com.bobos.shell.power.BobPower.lastError?.let { "\nDetails: $it" } ?: ""),
-            ready, action = "Check again",
-        ) { check++ }
-    }
-
-    if (!ready) {
-        Card(
-            shape = Bob.Shape.lg,
-            colors = CardDefaults.cardColors(containerColor = c.secondaryContainer),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(Bob.Space.xl)) {
-                Text("Start Bob Power", style = MaterialTheme.typography.titleLarge, color = c.onSecondaryContainer)
-                Spacer(Modifier.height(Bob.Space.sm))
-                Text(
-                    "Needed once after every restart. Connect your phone's ADB app (or a computer) to the tablet, paste this command, then come back and tap Check again.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSecondaryContainer,
-                )
-                Spacer(Modifier.height(Bob.Space.lg))
-                Text(
-                    com.bobos.shell.power.BobPower.START_COMMAND,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                    color = c.onSurface,
-                    modifier = Modifier.fillMaxWidth().clip(Bob.Shape.md).background(c.surfaceContainerLowest).padding(Bob.Space.lg),
-                )
-                Spacer(Modifier.height(Bob.Space.lg))
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Bob.Space.md)) {
-                    Button(onClick = {
-                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob Power", com.bobos.shell.power.BobPower.START_COMMAND))
-                        android.widget.Toast.makeText(context, "Copied. Paste it into your ADB app.", android.widget.Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy command") }
-                    OutlinedButton(onClick = {
-                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob Power", com.bobos.shell.power.BobPower.PC_COMMAND))
-                        android.widget.Toast.makeText(context, "Copied the computer version (adb shell).", android.widget.Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy for a computer") }
-                }
-            }
+    androidx.compose.runtime.LaunchedEffect(tick) {
+        while (true) {
+            ready = Privileged.ready
+            kotlinx.coroutines.delay(4_000)
         }
-        Spacer(Modifier.height(Bob.Space.xl))
     }
 
-    SettingsGroup("What it unlocks") {
+    BobPowerSection()
+
+    SettingsGroup("What Bob Power unlocks") {
         listOf(
-            "Snap to halves" to "Drag a window past the left or right edge",
-            "Snap layouts" to "Drag a window to the top, or use the pen or a key",
-            "Keep windows on screen" to "Windows pulled under the status bar or off an edge come back",
-            "Real app switcher" to "Shows open windows and closes them for real",
             "Hide the status bar" to "Clock and icons move to Bob OS's bottom bar",
+            "Snap and close windows" to "Drag a window to an edge or the top, use the pen or a key, and close windows for real",
+            "Real list of open windows" to "The switcher and bottom bar show the windows that are really open",
         ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Needs Bob Power", actionable = false) {} }
-    }
-
-    val shizuku = remember(tick) { runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0); true }.getOrDefault(false) }
-    SettingsGroup("Alternative", footer = "Bob OS also works with Shizuku if you already use it. Bob Power is preferred: it only answers Bob OS.") {
-        ListItem(
-            headlineContent = { Text("Shizuku") },
-            supportingContent = { Text(if (shizuku) "Installed. Open it, start it, and allow Bob OS." else "Not installed") },
-            trailingContent = {
-                if (shizuku) {
-                    OutlinedButton(onClick = {
-                        context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                            ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        Privileged.requestPermission()
-                    }) { Text("Open") }
-                }
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
     }
 
     var replaceRecents by remember { mutableStateOf(com.bobos.shell.shell.ShellPrefs.replaceRecents(context)) }
@@ -526,7 +458,7 @@ fun bobOsPages(
             listOf(
                 Page("Permissions", Icons.Filled.Security, "access setup notification accessibility battery overlay usage home") { PermissionsPage() },
                 Page("Home & Dock", Icons.Filled.Dashboard, "wallpaper clock icons favorites dock width hiding recent gestures panels reset") { HomeDockPage() },
-                Page("Windows", Icons.Filled.ViewQuilt, "snap shizuku layouts multitasking switcher") { WindowsPage() },
+                Page("Windows", Icons.Filled.ViewQuilt, "snap bob power layouts multitasking switcher status bar usb computer") { WindowsPage() },
                 Page("Keyboard", Icons.Filled.Keyboard, "layout language arabic emoji autofill capital typing") { KeyboardPage() },
                 Page("Assistant", Icons.Filled.AutoAwesome, "claude gemini ai chat assistant api key model screen") { AssistantPage() },
                 Page("Pen & Keys", Icons.Filled.Gesture, "pencil stylus shortcut gesture double tap button magnetic") { PenKeysPage() },

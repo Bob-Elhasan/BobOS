@@ -238,34 +238,20 @@ fun CustomizeOptions() {
         }
     }
 
-    Group("Power features") {
-        val st = remember { com.bobos.shell.shell.Privileged.state(context.packageManager) }
+    Group("Bob Power") {
+        val ready = com.bobos.shell.shell.Privileged.ready
         Row(Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Shizuku", color = Label, style = MaterialTheme.typography.bodyLarge)
-                Text(st.label, color = Secondary, style = MaterialTheme.typography.bodySmall)
+                Text(if (ready) "Running" else "Not running", color = Label, style = MaterialTheme.typography.bodyLarge)
+                Text("Hides the status bar, snaps and closes windows.", color = Secondary, style = MaterialTheme.typography.bodySmall)
             }
-            val action = when (st) {
-                com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> "Get Shizuku"
-                com.bobos.shell.shell.Privileged.State.NOT_RUNNING -> "Open Shizuku"
-                com.bobos.shell.shell.Privileged.State.NO_PERMISSION -> "Allow"
-                com.bobos.shell.shell.Privileged.State.READY -> null
-            }
-            if (action != null) {
-                Button(
-                    onClick = {
-                        when (st) {
-                            com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(
-                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                            com.bobos.shell.shell.Privileged.State.NOT_RUNNING ->
-                                context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                    ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            else -> com.bobos.shell.shell.Privileged.requestPermission()
-                        }
-                    },
-                ) { Text(action) }
+            if (!ready) {
+                Button(onClick = {
+                    context.startActivity(
+                        Intent(context, com.bobos.shell.MainActivity::class.java)
+                            .putExtra("skip_setup", true).putExtra("page", "Windows").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }) { Text("Set up") }
             }
         }
     }

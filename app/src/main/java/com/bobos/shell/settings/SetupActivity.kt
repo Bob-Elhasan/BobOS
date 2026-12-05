@@ -164,8 +164,8 @@ private fun steps(): List<Step> = listOf(
         },
     ),
     Step(
-        Icons.Filled.ViewQuilt, "Windows like a PC (optional)",
-        "Bob Power snaps windows to halves and layouts, shows real open windows in the switcher, and can hide the status bar. It's started with one command from your phone's ADB app. You can do this later.",
+        Icons.Filled.ViewQuilt, "Connect to your computer once (optional)",
+        "Bob Power hides the status bar, snaps and closes windows, and shows the real list of open windows. To start it, plug the tablet into a computer once and run one file. After that it restarts itself until the tablet restarts. You can do this later.",
         "Show me how",
         { Privileged.ready },
         {

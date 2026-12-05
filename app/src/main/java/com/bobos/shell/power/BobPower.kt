@@ -14,13 +14,20 @@ import java.util.concurrent.TimeUnit
 /** Bob OS's side of Bob Power: finds the running helper and sends it commands. */
 object BobPower {
 
-    /** The command to paste into an ADB app or `adb shell` after each restart. */
+    /**
+     * Starts Bob Power as the shell user. The one source of truth: the computer scripts in
+     * tools/bob-power/ carry a copy (a unit test checks they match), and [SelfStart] runs it
+     * through the tablet's own ADB.
+     */
     const val START_COMMAND =
         "CP=\$(pm path com.bobos.shell | head -1 | cut -d: -f2); CLASSPATH=\$CP setsid app_process /system/bin " +
             "--nice-name=bob_power com.bobos.shell.power.BobPowerServer >/dev/null 2>&1 </dev/null &"
 
-    /** Same command for a computer: `adb shell "<command>"`. */
+    /** Same command for a Mac or Linux terminal: `adb shell "<command>"`, with `$` kept for the tablet. */
     val PC_COMMAND = "adb shell \"" + START_COMMAND.replace("\"", "\\\"").replace("$", "\\$") + "\""
+
+    /** Same command for a Windows Command Prompt, which leaves `$` alone. */
+    val WINDOWS_COMMAND = "adb shell \"" + START_COMMAND + "\""
 
     @Volatile
     var available = false

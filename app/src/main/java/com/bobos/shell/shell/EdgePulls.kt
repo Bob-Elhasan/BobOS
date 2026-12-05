@@ -88,7 +88,7 @@ object ShellPrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_panels", v).apply()
 
     /** Hide the status bar's clock, icons and notification icons (needs Shizuku). */
-    fun hideStatusBar(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("hide_status_bar", false)
+    fun hideStatusBar(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("hide_status_bar", true)
 
     fun setHideStatusBar(context: Context, v: Boolean) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("hide_status_bar", v).apply()

@@ -115,7 +115,7 @@ fun HuaweiPage(developer: Boolean) {
     SettingsGroup("Advanced") {
         Row("Accessibility", "Accessibility", "Where Bob OS Shell is turned on", Icons.Filled.Accessibility)
         Divider()
-        Row("Developer options", "Developer options", "USB and wireless debugging, for Shizuku", Icons.Filled.Code)
+        Row("Developer options", "Developer options", "USB debugging, for Bob Power", Icons.Filled.Code)
     }
 
     if (developer) HuaweiExplorer()

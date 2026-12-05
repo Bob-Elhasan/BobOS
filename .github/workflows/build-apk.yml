@@ -67,9 +67,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest BobOS.apk \
+          # The computer side of Bob Power, so it downloads from the same page.
+          (cd tools && zip -qr "../Bob-Power-for-your-computer.zip" bob-power)
+          gh release create latest BobOS.apk Bob-Power-for-your-computer.zip \
             --title "Bob OS (build ${{ github.run_number }})" \
-            --notes "Built from ${{ github.sha }}. Install BobOS.apk on the tablet; it updates over any earlier Bob OS build." \
+            --notes "Built from ${{ github.sha }}. Install BobOS.apk on the tablet; it updates over any earlier Bob OS build. To start Bob Power, download Bob-Power-for-your-computer.zip on your computer, unzip it and follow its README." \
             --latest
 
   # Visual QA: run Bob OS on an Android 12 (API 31) emulator shaped like the

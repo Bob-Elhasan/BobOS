@@ -11,3 +11,5 @@ output*.json
 /legacy/taskbar/app/build
 /legacy/taskbar/.gradle
 /legacy/taskbar/build
+tools/bob-power/platform-tools/
+tools/bob-power/platform-tools.zip
