@@ -2453,3 +2453,4 @@ min
 avg
 approx
 misc
+lite

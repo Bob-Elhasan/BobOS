@@ -46,6 +46,12 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
     }
     private var pendingSave: ScheduledFuture<*>? = null
 
+    /** Guards the file itself. Taken before the engine lock, never after it. */
+    private val fileLock = Any()
+
+    /** Goes up on [forget], so a save or load that started earlier cannot bring old words back. */
+    private var epoch = 0
+
     // ------------------------------------------------------------- loading
 
     /** Reads a dictionary: one word per line, most frequent first. Closes the stream. */
@@ -71,8 +77,14 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
     /** Reads the learned words written by an earlier run. Missing or damaged files are ignored. */
     fun loadUser() {
         val file = userFile ?: return
+        val started = synchronized(this) { epoch }
+        synchronized(fileLock) { applyUserLines(file, started) }
+    }
+
+    private fun applyUserLines(file: File, started: Int) {
         val lines = runCatching { if (file.exists()) file.readLines(Charsets.UTF_8) else emptyList() }.getOrDefault(emptyList())
         synchronized(this) {
+            if (epoch != started) return
             for (line in lines) {
                 val p = line.split('\t')
                 when {
@@ -141,15 +153,20 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
     }
 
     /** Forgets everything learned and removes the file. */
-    @Synchronized
     fun forget() {
-        userWords.clear()
-        bigrams.clear()
-        bigramTotal = 0
-        pendingSave?.cancel(false)
-        pendingSave = null
+        synchronized(this) {
+            userWords.clear()
+            bigrams.clear()
+            bigramTotal = 0
+            epoch++
+            pendingSave?.cancel(false)
+            pendingSave = null
+        }
         val file = userFile ?: return
-        saver.execute { runCatching { file.delete() } }
+        synchronized(fileLock) {
+            runCatching { file.delete() }
+            runCatching { File(file.parentFile, file.name + ".tmp").delete() }
+        }
     }
 
     private fun bump(k: String, word: String, sentenceStart: Boolean, by: Int) {
@@ -210,12 +227,21 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
 
     private fun save() {
         val file = userFile ?: return
+        var started = 0
         val text = synchronized(this) {
+            started = epoch
             val sb = StringBuilder()
             userWords.forEach { (_, e) -> sb.append("w\t").append(e.display).append('\t').append(e.count).append('\n') }
             bigrams.forEach { (p, next) -> next.forEach { (w, n) -> sb.append("b\t").append(p).append('\t').append(w).append('\t').append(n).append('\n') } }
             sb.toString()
         }
+        synchronized(fileLock) {
+            if (synchronized(this) { epoch } != started) return
+            writeFile(file, text)
+        }
+    }
+
+    private fun writeFile(file: File, text: String) {
         runCatching {
             val tmp = File(file.parentFile, file.name + ".tmp")
             tmp.writeText(text, Charsets.UTF_8)
@@ -228,7 +254,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
 
     // -------------------------------------------------------------- lookup
 
-    /** True for dictionary words, extra valid words, and words the user has typed more than once or kept. */
+    /** True for dictionary words, extra valid words, and words the user has typed three times or kept. */
     @Synchronized
     fun isKnown(word: String): Boolean = known(key(word))
 
@@ -299,9 +325,10 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
 
     /**
      * The word [typed] was most likely meant to be, or null. Only answers when
-     * [typed] is not a known word, is at least three letters long, and one known
-     * word at one edit (a neighbouring key, two swapped letters, one missing or
-     * one extra letter) clearly beats the others.
+     * [typed] is not a known word, is at least three letters long (two for a
+     * missing apostrophe, as in im), and one known word at one edit (a neighbouring
+     * key, two swapped letters, one missing or one extra letter) clearly beats
+     * the others.
      */
     @Synchronized
     fun correction(typed: String, previous: String?, language: Language): String? {
@@ -312,9 +339,15 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
             val d = display(t)
             return if (language == Language.ENGLISH && typed == t && d != t) d else null
         }
-        if (t.length < 3 || plausible(t, language)) return null
+        if (t.length < 2) return null
+        val regular = plausible(t, language)
+        if (language == Language.ARABIC && (regular || t.length < 3)) return null
         val prev = previous?.let { key(it) }?.takeIf { it.isNotEmpty() }
-        val list = candidates(t, prev, language)
+        var list = candidates(t, prev, language)
+        // A regular form of a known word (tables, thats) is only touched for a missing
+        // apostrophe or a missing double letter. Two letters: a missing apostrophe only.
+        if (t.length == 2) list = list.filter { it.cost <= MISSING_APOSTROPHE }
+        else if (regular) list = list.filter { it.cost <= MISSING_DOUBLE }
         val best = list.firstOrNull() ?: return null
         val margin = list.getOrNull(1)?.let { it.score - best.score } ?: Float.MAX_VALUE
         val sure = when (language) {
@@ -322,6 +355,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
             Language.ENGLISH -> margin >= MARGIN && when {
                 t.length <= 3 -> best.cost <= SWAP_OR_NEIGHBOUR && best.score <= MAX_SCORE_SHORT
                 t.length == 4 -> best.score <= MAX_SCORE_SHORT
+                t.length >= 7 -> best.score <= MAX_SCORE_LONG
                 else -> best.score <= MAX_SCORE
             }
             // The Arabic list is small and Arabic words take many forms, so only fix near-certain slips.
@@ -400,8 +434,8 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
         val base = if (n < m) {
             // A letter is missing from what was typed.
             when {
-                odd == '\'' -> 0.25f
-                doubled -> 0.45f
+                odd == '\'' -> MISSING_APOSTROPHE
+                doubled -> MISSING_DOUBLE
                 else -> 0.8f
             }
         } else {
@@ -439,7 +473,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
             stem("er", "", "e") || stem("ers", "", "e") || stem("est", "", "e") || stem("ier", "y") || stem("iest", "y") ||
             stem("ness", "") || stem("ment", "") || stem("ments", "") || stem("ful", "") || stem("less", "") ||
             stem("able", "", "e") || stem("ion", "", "e") || stem("ions", "", "e") ||
-            arrayOf("un", "re", "non", "over", "under").any { k.startsWith(it) && k.length - it.length >= 3 && known(k.substring(it.length)) }
+            arrayOf("un", "re", "non", "over", "under").any { k.startsWith(it) && k.length - it.length >= 4 && isInDictionary(k.substring(it.length)) }
     }
 
     private fun plausibleArabic(k: String): Boolean {
@@ -476,7 +510,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
         const val MAX_BIGRAMS = 10000
 
         /** Typed this often (or kept once), a new word counts as known. */
-        private const val KNOWN_COUNT = 2
+        private const val KNOWN_COUNT = 3
         private const val MAX_COUNT = 100000
 
         /** Completion ranking: a word that followed the previous word counts as this many uses. */
@@ -488,13 +522,16 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
         private const val RANK_WEIGHT = 0.6f
         private const val MAX_SCORE = 1.55f
         private const val MAX_SCORE_SHORT = 1.25f
+        private const val MAX_SCORE_LONG = 1.7f
+        private const val MISSING_APOSTROPHE = 0.25f
+        private const val MISSING_DOUBLE = 0.45f
         private const val MARGIN = 0.15f
         private const val MARGIN_ARABIC = 0.25f
         private const val SWAP_OR_NEIGHBOUR = 0.7f
         private const val EQUIVALENT = 0.3f
         private const val FIRST_LETTER = 0.25f
 
-        private val arabicMarks = 'ً'..'ْ'
+        private val arabicMarks = '\u064B'..'\u0652'
 
         /** Lookup form of a word: lowercase, straight apostrophe, no Arabic vowel marks. */
         fun key(word: String): String {
@@ -502,7 +539,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
             for (c in word) {
                 when {
                     c == '’' -> sb.append('\'')
-                    c in arabicMarks || c == 'ـ' -> Unit
+                    c in arabicMarks || c == '\u0640' -> Unit
                     else -> sb.append(c)
                 }
             }
@@ -524,7 +561,7 @@ class WordEngine(private val userFile: File? = null, private val saveDelayMs: Lo
         }
 
         fun scriptOf(word: String): Language =
-            if (word.any { it in '؀'..'ۿ' }) Language.ARABIC else Language.ENGLISH
+            if (word.any { it in '\u0600'..'\u06FF' }) Language.ARABIC else Language.ENGLISH
 
         /** Arabic letters people swap all the time: hamza forms, final ha and ta marbuta, final ya. */
         private val equivalents = listOf("اأإآ", "هة", "يىئ", "وؤ")

@@ -17,6 +17,7 @@ class WordEngineTest {
     private fun engine(userFile: File? = null, saveDelayMs: Long = 4000): WordEngine {
         val e = WordEngine(userFile, saveDelayMs)
         e.load(en, asset("words_en.txt").inputStream())
+        e.loadValid(asset("words_en_more.txt").inputStream())
         e.load(ar, asset("words_ar.txt").inputStream())
         return e
     }
@@ -36,7 +37,7 @@ class WordEngineTest {
         assertEquals(arabic.size, arabic.toSet().size)
         assertEquals("the", english.first())
         assertTrue(english.all { w -> w == w.lowercase() && w.all { it in 'a'..'z' || it == '\'' } })
-        assertTrue(arabic.all { w -> w.all { it in '؀'..'ۿ' } })
+        assertTrue(arabic.all { w -> w.all { it in '\u0600'..'\u06FF' } })
         assertTrue(listOf("don't", "i'm", "it's").all { it in english })
     }
 
@@ -97,7 +98,7 @@ class WordEngineTest {
         assertTrue(e.suggest("th", null, ar).isEmpty())
         assertTrue(e.isKnown("شكرا"))
         // Vowel marks do not hide a known word.
-        assertTrue(e.isKnown("شُكرا"))
+        assertTrue(e.isKnown("ش\u064Fكرا"))
     }
 
     // -------------------------------------------------------------- correction
@@ -112,6 +113,11 @@ class WordEngineTest {
         assertEquals("because", e.correction("becuase", null, en))
         assertEquals("tomorrow", e.correction("tommorrow", null, en))
         assertEquals("tomorrow", e.correction("tomorow", null, en))
+        assertEquals("that's", e.correction("thats", null, en))
+        assertEquals("I'm", e.correction("im", null, en))
+        assertEquals("until", e.correction("untill", null, en))
+        assertEquals("occurred", e.correction("occured", null, en))
+        assertEquals("separate", e.correction("seperate", null, en))
     }
 
     @Test
@@ -128,6 +134,9 @@ class WordEngineTest {
         // Regular forms of known words are left alone even when not listed.
         assertNull(e.correction("tables", null, en))
         assertNull(e.correction("keyboards", null, en))
+        // Real words that are not common enough to offer are still left alone.
+        for (w in listOf("git", "mac", "ward", "kite", "json", "ahmed", "uber")) assertNull(w, e.correction(w, null, en))
+        assertTrue(e.suggest("kotl", null, en).isEmpty())
     }
 
     @Test
@@ -158,10 +167,10 @@ class WordEngineTest {
     }
 
     @Test
-    fun newWordsNeedTwoUsesBeforeTheyCount() {
+    fun newWordsNeedThreeUsesBeforeTheyCount() {
         val e = engine()
         assertFalse(e.isKnown("bobos"))
-        e.learn("bobos", null)
+        repeat(2) { e.learn("bobos", null) }
         assertFalse(e.isKnown("bobos"))
         assertTrue(e.suggest("bob", null, en).none { it == "bobos" })
         e.learn("bobos", null)
@@ -191,18 +200,18 @@ class WordEngineTest {
     @Test
     fun namesKeepTheirCapital() {
         val e = engine()
-        repeat(2) { e.learn("Kareem", "hi") }
+        repeat(3) { e.learn("Kareem", "hi") }
         assertTrue("Kareem" in e.suggest("kar", null, en))
         // A capital that only came from the start of a sentence is not kept.
-        repeat(2) { e.learn("Zzword", null, sentenceStart = true) }
+        repeat(3) { e.learn("Zzword", null, sentenceStart = true) }
         assertTrue("zzword" in e.suggest("zzw", null, en))
     }
 
     @Test
     fun unlearnTakesBackOneUse() {
         val e = engine()
-        e.learn("bobos", "my")
-        e.learn("bobos", "my")
+        repeat(3) { e.learn("bobos", "my") }
+        assertTrue(e.isKnown("bobos"))
         e.unlearn("bobos", "my")
         assertFalse(e.isKnown("bobos"))
     }
@@ -244,7 +253,7 @@ class WordEngineTest {
         val file = File.createTempFile("bobwords", ".txt")
         try {
             val a = engine(file, saveDelayMs = 60_000)
-            repeat(2) { a.learn("bobos", "my") }
+            repeat(3) { a.learn("bobos", "my") }
             a.flush()
             assertTrue(file.length() > 0)
 
@@ -255,8 +264,8 @@ class WordEngineTest {
 
             b.forget()
             assertFalse(b.isKnown("bobos"))
+            assertFalse(file.exists())
             val c = engine(file)
-            Thread.sleep(200)
             c.loadUser()
             assertFalse(c.isKnown("bobos"))
         } finally {
@@ -273,7 +282,7 @@ class WordEngineTest {
             e.learn("qq$a$b$c", null)
             if (++n > WordEngine.MAX_WORDS + 500) break@outer
         }
-        repeat(2) { e.learn("survivor", null) }
+        repeat(3) { e.learn("survivor", null) }
         assertTrue(e.isKnown("survivor"))
         // Words typed once are the first to go; nothing breaks.
         assertTrue(e.suggest("qq", null, en).isEmpty())

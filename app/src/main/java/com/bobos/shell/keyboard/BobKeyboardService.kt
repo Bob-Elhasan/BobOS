@@ -11,12 +11,14 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.compose.ui.unit.dp
 import com.bobos.shell.ui.Bob
 import com.bobos.shell.ui.BobTheme
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -27,11 +29,17 @@ import kotlin.math.abs
  * through [onKeyDown] first, so it can type the selected language on the
  * physical keys and switch language with Ctrl+Space, Logo+Space or Alt+Shift.
  * Leave Huawei's physical keyboard layout on English (US).
+ *
+ * On-screen typing in ordinary text fields keeps the current word as composing
+ * text, offers completions and next words in the shortcut bar, and fixes clear
+ * typos on space. [WordComposer] holds that logic and the rules that keep the
+ * composing state in step with the editor.
  */
 class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private var state = KeyboardState()
     private var keyboardView: KeyboardView? = null
+    private val words: WordEngine get() = KeyboardWords.get(this)
     private var emojiView: androidx.compose.ui.platform.ComposeView? = null
 
     /** iOS-style emoji keyboard in place of the keys, same height. */
@@ -39,13 +47,14 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val kv = keyboardView ?: return
         val ev = emojiView ?: return
         if (show) {
+            composer.finish()
             val h = (kv.height / density).dp
             ev.setContent {
                 BobTheme { EmojiPanel(
                     height = h,
                     context = this,
-                    onEmoji = { currentInputConnection?.commitText(it, 1) },
-                    onDelete = { sendChord(KeyEvent.KEYCODE_DEL, 0) },
+                    onEmoji = { composer.insert(it) },
+                    onDelete = { composer.backspace(false); render() },
                     onAbc = { showEmoji(false) },
                 ) }
             }
@@ -57,7 +66,6 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         }
     }
     private var lastShiftTap = 0L
-    private var lastSpaceAt = 0L
     private var autoShifted = false
     private val consumedHardKeys = HashSet<Int>()
     private val prefs by lazy { getSharedPreferences(KeyboardPrefs.FILE, Context.MODE_PRIVATE) }
@@ -95,6 +103,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         super.onCreate()
         window.window?.decorView?.let { imeHost.attach(it) }
         keyboardPresent = physicalKeyboardPresent()
+        KeyboardWords.get(this)
         getSystemService(android.hardware.input.InputManager::class.java)
             .registerInputDeviceListener(deviceListener, android.os.Handler(mainLooper))
         state = state.copy(language = Language.fromTag(prefs.getString(KeyboardPrefs.LANGUAGE, null)))
@@ -103,16 +112,21 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     // ---------------------------------------------------------------- views
 
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BobTheme.palette(this@BobKeyboardService).surfaceContainerLow)
         }
-        root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (Bob.Size.touch.value * density).toInt()))
+        column.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (Bob.Size.touch.value * density).toInt()))
         val container = android.widget.FrameLayout(this)
+        // Long-press alternates are drawn on a layer over the bar and the keys, inside
+        // this window, so a popup for the top row has the bar's height to open into.
+        val popups = KeyPopupView(this)
         keyboardView = KeyboardView(this).also {
             it.listener = this
             it.state = state
             it.rows = if (KeyboardPrefs.layout(this) == "pc") PcLayout.rows else IpadLayout.rows
+            it.hapticsEnabled = KeyboardPrefs.flag(this, KeyboardPrefs.HAPTICS)
+            it.popupHost = popups
             container.addView(it)
         }
         emojiView = androidx.compose.ui.platform.ComposeView(this).also {
@@ -120,7 +134,10 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             it.visibility = View.GONE
             container.addView(it)
         }
-        root.addView(container)
+        column.addView(container)
+        val root = android.widget.FrameLayout(this)
+        root.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(popups, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         return root
     }
 
@@ -166,6 +183,12 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private val languageName = androidx.compose.runtime.mutableStateOf(Language.ENGLISH.displayName)
 
+    /** Word suggestions for the bar: empty, or exactly three slots (left, middle, right). */
+    private val strip = androidx.compose.runtime.mutableStateOf<List<StripItem?>>(emptyList())
+
+    /** True while password manager chips cover the centre of the bar. */
+    private val chipsShown = androidx.compose.runtime.mutableStateOf(false)
+
     /** iPad shortcut bar: edit actions left, language center, clipboard right. Real vector icons. */
     /** Autofill chips (NordPass and other password managers) sit over the bar's centre. */
     private var inputStrip: LinearLayout? = null
@@ -202,13 +225,16 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         view.setContent { BobTheme {
             ShortcutBar(
                 language = languageName.value,
-                onUndo = { sendChord(KeyEvent.KEYCODE_Z, CTRL) },
-                onRedo = { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) },
-                onPaste = { currentInputConnection?.performContextMenuAction(android.R.id.paste) },
+                suggestions = strip.value,
+                showCentre = !chipsShown.value,
+                onSuggestion = { pickSuggestion(it) },
+                onUndo = { outsideAction { sendChord(KeyEvent.KEYCODE_Z, CTRL) } },
+                onRedo = { outsideAction { sendChord(KeyEvent.KEYCODE_Z, CTRL or SHIFT) } },
+                onPaste = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.paste) } },
                 onLanguage = { toggleLanguage() },
-                onCut = { currentInputConnection?.performContextMenuAction(android.R.id.cut) },
-                onCopy = { currentInputConnection?.performContextMenuAction(android.R.id.copy) },
-                onSelectAll = { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) },
+                onCut = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.cut) } },
+                onCopy = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.copy) } },
+                onSelectAll = { outsideAction { currentInputConnection?.performContextMenuAction(android.R.id.selectAll) } },
                 onSwitchKeyboard = {
                     (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
                 },
@@ -220,6 +246,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     override fun onDestroy() {
         runCatching { getSystemService(android.hardware.input.InputManager::class.java).unregisterInputDeviceListener(deviceListener) }
         imeHost.destroy()
+        runCatching { words.flush() }
         super.onDestroy()
     }
 
@@ -278,6 +305,8 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         strip.removeAllViews()
         val suggestions = response.inlineSuggestions
         strip.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+        // The chips take over the centre of the bar; word suggestions come back when they go.
+        chipsShown.value = suggestions.isNotEmpty()
         val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_HEIGHT_DP * density).toInt())
         suggestions.forEach { suggestion ->
             runCatching {
@@ -299,8 +328,12 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        // The keyboard is going away: the word in progress stays in the text as it is.
+        composer.finish()
+        composer.breakFlow()
         inputStrip?.let { it.removeAllViews(); it.visibility = View.GONE }
         candidatesStrip?.let { it.removeAllViews(); it.visibility = View.GONE }
+        chipsShown.value = false
     }
 
     // ------------------------------------------------------------ on-screen
@@ -314,13 +347,31 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onKeyFlick(key: Key.Glyph) = typeGlyph(key.base, flick = true)
 
+    /** A long-press alternate. */
+    override fun onText(text: String) = typeOutput(text)
+
+    /** Backspace held for a while. */
+    override fun onDeleteWord() {
+        composer.deleteWord()
+        updateAutoShift()
+        render()
+    }
+
+    /** Space bar trackpad. Sideways moves set the cursor directly when its position is known. */
     override fun onCursor(dx: Int, dy: Int) {
-        repeat(abs(dx)) { sendChord(if (dx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, 0) }
-        repeat(abs(dy)) { sendChord(if (dy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, 0) }
+        composer.beforeOutsideAction()
+        if (dx != 0 && !composer.moveCursorBy(dx)) {
+            repeat(abs(dx)) { sendChord(if (dx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, 0) }
+            composer.selectionUnknown()
+        }
+        if (dy != 0) {
+            repeat(abs(dy)) { sendChord(if (dy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, 0) }
+            composer.selectionUnknown()
+        }
     }
 
     private fun typeGlyph(base: Char, flick: Boolean) {
-        val ic = currentInputConnection ?: return
+        if (currentInputConnection == null) return
         if (state.ctrl || state.alt) {
             // Ctrl/Alt chords go to the app as real key events, like a physical keyboard.
             val code = keyCodeFor(base)
@@ -329,7 +380,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                 if (state.ctrl) meta = meta or CTRL
                 if (state.alt) meta = meta or ALT
                 if (state.shift) meta = meta or SHIFT
-                sendChord(code, meta)
+                outsideAction { sendChord(code, meta) }
             }
             state = state.copy(ctrl = false, alt = false, shift = false)
             render()
@@ -340,8 +391,13 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             base.isLetter() -> state.letterShift
             else -> state.shift
         }
-        state.language.output(base, shifted)?.let { ic.commitText(it, 1) }
-        lastSpaceAt = 0L
+        val out = state.language.output(base, shifted)
+        if (out != null) typeOutput(out) else render()
+    }
+
+    /** Types text from a key or a long-press alternate, then lets go of a one-shot Shift. */
+    private fun typeOutput(out: String) {
+        composer.type(out)
         if (state.shift) {
             state = state.copy(shift = false)
             autoShifted = false
@@ -372,44 +428,104 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                     toggleLanguage()
                     state = state.copy(ctrl = false)
                 } else {
-                    typeSpace()
+                    composer.space(doublePeriod = KeyboardPrefs.flag(this, "double_space") && isPlainText())
+                    updateAutoShift()
                 }
             }
             Special.BACKSPACE -> {
-                sendChord(KeyEvent.KEYCODE_DEL, if (state.ctrl) CTRL else 0)
-                lastSpaceAt = 0L
+                composer.backspace(state.ctrl)
                 updateAutoShift()
             }
             Special.ENTER -> {
+                composer.commitAsTyped()
                 enter()
+                composer.selectionUnknown()
                 updateAutoShift()
             }
-            Special.TAB -> sendChord(KeyEvent.KEYCODE_TAB, if (state.shift) SHIFT else 0)
-            Special.ESC -> sendChord(KeyEvent.KEYCODE_ESCAPE, 0)
-            Special.LEFT -> sendChord(KeyEvent.KEYCODE_DPAD_LEFT, nav)
-            Special.RIGHT -> sendChord(KeyEvent.KEYCODE_DPAD_RIGHT, nav)
-            Special.UP -> sendChord(KeyEvent.KEYCODE_DPAD_UP, nav)
-            Special.DOWN -> sendChord(KeyEvent.KEYCODE_DPAD_DOWN, nav)
-            Special.HIDE -> requestHideSelf(0)
+            Special.TAB -> outsideAction { sendChord(KeyEvent.KEYCODE_TAB, if (state.shift) SHIFT else 0) }
+            Special.ESC -> outsideAction { sendChord(KeyEvent.KEYCODE_ESCAPE, 0) }
+            Special.LEFT -> outsideAction { sendChord(KeyEvent.KEYCODE_DPAD_LEFT, nav) }
+            Special.RIGHT -> outsideAction { sendChord(KeyEvent.KEYCODE_DPAD_RIGHT, nav) }
+            Special.UP -> outsideAction { sendChord(KeyEvent.KEYCODE_DPAD_UP, nav) }
+            Special.DOWN -> outsideAction { sendChord(KeyEvent.KEYCODE_DPAD_DOWN, nav) }
+            Special.HIDE -> {
+                composer.finish()
+                requestHideSelf(0)
+            }
             Special.EMOJI -> showEmoji(true)
         }
         render()
     }
 
-    /** iOS: double-tap space types ". " after a word. */
-    private fun typeSpace() {
-        val ic = currentInputConnection ?: return
-        val now = SystemClock.uptimeMillis()
-        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-        if (KeyboardPrefs.flag(this, "double_space") && now - lastSpaceAt < 450 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit() && isPlainText()) {
-            ic.deleteSurroundingText(1, 0)
-            ic.commitText(". ", 1)
-            lastSpaceAt = 0L
-        } else {
-            ic.commitText(" ", 1)
-            lastSpaceAt = now
+    /**
+     * Something the app does itself (arrow keys, Tab, undo, paste, a Ctrl chord):
+     * the word in progress ends first, and afterwards the keyboard no longer
+     * assumes where the cursor is until the editor reports it.
+     */
+    private fun outsideAction(action: () -> Unit) {
+        composer.beforeOutsideAction()
+        action()
+        composer.selectionUnknown()
+    }
+
+    // ---------------------------------------------------------------- words
+
+    /** Composing text, suggestions and autocorrect for the on-screen keys. */
+    private val composer: WordComposer by lazy {
+        WordComposer(
+            words,
+            object : WordComposer.Host {
+                override val connection: InputConnection? get() = currentInputConnection
+                override val language: Language get() = state.language
+                override fun sendDelete(ctrl: Boolean) = sendChord(KeyEvent.KEYCODE_DEL, if (ctrl) CTRL else 0)
+                override fun showSuggestions(items: List<StripItem?>) {
+                    if (strip.value != items) strip.value = items
+                }
+                override fun cursorMoved() {
+                    // With the magnetic keyboard attached nothing here is on screen.
+                    if (!isInputViewShown) return
+                    composer.refreshContext()
+                    updateAutoShift()
+                    render()
+                }
+            },
+            now = { SystemClock.uptimeMillis() },
+        )
+    }
+
+    /** A tap on a word in the bar. */
+    private fun pickSuggestion(item: StripItem) {
+        composer.pick(item)
+        if (state.shift) {
+            state = state.copy(shift = false)
+            autoShifted = false
         }
         updateAutoShift()
+        render()
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        composer.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+    }
+
+    /** A new field, or the same field starting over. */
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // Passwords, addresses and fields that ask for no suggestions are typed plainly and never learned.
+        val predict = canPredict(attribute) && KeyboardPrefs.flag(this, KeyboardPrefs.SUGGESTIONS)
+        composer.start(
+            selStart = attribute?.initialSelStart ?: -1,
+            selEnd = attribute?.initialSelEnd ?: -1,
+            predict = predict,
+            autocorrect = KeyboardPrefs.flag(this, KeyboardPrefs.AUTOCORRECT),
+            learn = ((attribute?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0,
+        )
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        composer.stop()
     }
 
     private fun isPlainText(): Boolean {
@@ -418,8 +534,37 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val variation = type and InputType.TYPE_MASK_VARIATION
         return variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
             variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
             variation != InputType.TYPE_TEXT_VARIATION_URI &&
-            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+    }
+
+    /** Suggestions, composing text and learning only make sense in ordinary prose fields. */
+    private fun canPredict(info: EditorInfo?): Boolean {
+        val type = info?.inputType ?: return false
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_FILTER
+    }
+
+    private fun isPasswordField(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
     }
 
     /** iOS auto-capitalization, driven by what the app asks for. */
@@ -468,6 +613,8 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun toggleLanguage() {
+        // A word is typed in one language: close the one in progress first.
+        composer.beforeOutsideAction()
         val enabled = KeyboardPrefs.languages(this)
         var next = state.language.next()
         repeat(Language.entries.size) { if (next !in enabled) next = next.next() }
@@ -488,6 +635,11 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (currentInputConnection == null || event.isSoftKeyboard()) return super.onKeyDown(keyCode, event)
 
+        // Physical typing goes straight to the app. A word started on screen ends here,
+        // or the next committed character would replace it.
+        composer.finish()
+        composer.breakFlow()
+
         // Language switch: Ctrl+Space, Logo(Meta)+Space, or Alt+Shift.
         if (keyCode == KeyEvent.KEYCODE_SPACE && (event.isCtrlPressed || event.isMetaPressed)) {
             if (event.repeatCount == 0) toggleLanguage()
@@ -501,10 +653,13 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             return super.onKeyDown(keyCode, event)
         }
 
-        // Retype printable keys in the selected language.
-        if (!event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && state.language != Language.ENGLISH) {
+        // Retype printable keys in the selected language. Never with a modifier other than
+        // Shift held (those are shortcuts for the app), and never in a password field
+        // (passwords are typed exactly as the hardware sends them).
+        val shortcut = (event.metaState and OTHER_MODIFIERS) != 0
+        if (!shortcut && state.language != Language.ENGLISH && !isPasswordField()) {
             val base = event.getUnicodeChar(0)
-            if (base != 0) {
+            if (base > 0 && (base and KeyCharacterMap.COMBINING_ACCENT) == 0 && base <= Char.MAX_VALUE.code) {
                 val c = base.toChar().lowercaseChar()
                 if (state.language.handles(c)) {
                     val out = state.language.output(c, event.isShiftPressed)
@@ -533,13 +688,14 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
             shift = false, ctrl = false, alt = false,
         )
         autoShifted = false
-        lastSpaceAt = 0L
         keyboardView?.let { kv ->
             val wanted = if (KeyboardPrefs.layout(this) == "pc") PcLayout.rows else IpadLayout.rows
             if (kv.rows !== wanted) kv.rows = wanted
+            kv.hapticsEnabled = KeyboardPrefs.flag(this, KeyboardPrefs.HAPTICS)
         }
         showEmoji(false)
         updateAutoShift()
+        composer.refreshContext()
         render()
     }
 
@@ -548,14 +704,48 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
         private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
 
+        /** Any of these held on the physical keyboard makes the key a shortcut, not a letter. */
+        private const val OTHER_MODIFIERS = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK or
+            KeyEvent.META_FUNCTION_ON or KeyEvent.META_SYM_ON
+
         /** Autofill chips: 40dp tall inside the 48dp shortcut bar. */
         private const val CHIP_HEIGHT_DP = 40f
     }
 }
 
+/** The one word engine of the process, shared by the keyboard and its settings page. */
+object KeyboardWords {
+    @Volatile
+    private var engine: WordEngine? = null
+
+    fun get(context: Context): WordEngine = engine ?: synchronized(this) {
+        engine ?: create(context.applicationContext).also { engine = it }
+    }
+
+    /** Dictionaries and learned words load in the background; until then there is simply nothing to suggest. */
+    private fun create(app: Context): WordEngine {
+        val e = WordEngine(File(app.filesDir, "keyboard_words.txt"))
+        Thread({
+            runCatching { e.load(Language.ENGLISH, app.assets.open("words_en.txt")) }
+            runCatching { e.loadValid(app.assets.open("words_en_more.txt")) }
+            runCatching { e.load(Language.ARABIC, app.assets.open("words_ar.txt")) }
+            runCatching { e.loadUser() }
+        }, "bob-words-load").start()
+        return e
+    }
+
+    /** Settings: forget every learned word and word pair. */
+    fun forget(context: Context) = get(context).forget()
+}
+
 object KeyboardPrefs {
     const val FILE = "bob_keyboard"
     const val LANGUAGE = "language"
+
+    /** Switches on the settings page, all on by default. */
+    const val SUGGESTIONS = "suggestions"
+    const val AUTOCORRECT = "autocorrect"
+    const val HAPTICS = "haptics"
 
     private fun p(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 

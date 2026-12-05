@@ -125,3 +125,45 @@ private val arabicShift: Map<Char, String> = mapOf(
 /** Combining marks are shown on a dotted circle so they are visible on a key cap. */
 fun capLabel(text: String): String =
     if (text.length == 1 && Character.getType(text[0]) == Character.NON_SPACING_MARK.toInt()) "◌$text" else text
+
+/** Long-press alternates, keyed by what the key types (lowercase for letters). */
+private val alternateMap: Map<String, List<String>> = mapOf(
+    "a" to "à á â ä æ ã å ā", "c" to "ç ć č", "e" to "è é ê ë ē ę", "g" to "ğ", "i" to "î ï í ì ī",
+    "l" to "ł", "n" to "ñ ń", "o" to "ô ö ò ó œ ø õ ō", "s" to "ß ś š", "u" to "û ü ù ú ū", "y" to "ÿ", "z" to "ž ź ż",
+    "." to "…", "?" to "¿", "!" to "¡", "-" to "\u2013 \u2014 •", "'" to "‘ ’", "\"" to "“ ” „",
+    "$" to "€ £ ¥ ¢", "%" to "‰", "&" to "§", "=" to "≠ ≈", "+" to "±", "<" to "≤ «", ">" to "≥ »", "*" to "×", "/" to "÷",
+    "0" to "°", "1" to "½ ¼ ¹", "2" to "²", "3" to "³",
+    "ا" to "أ إ آ ء", "ي" to "ى ئ", "ى" to "ي ئ", "ه" to "ة", "ة" to "ه", "و" to "ؤ", "ء" to "ئ ؤ",
+    "ل" to "لا لأ لإ لآ", "ك" to "گ", "ب" to "پ", "ج" to "چ", "ف" to "ڤ", "ز" to "ژ",
+    // Vowel marks, all in one place. Each also sits on its usual Arabic (101) key.
+    "ذ" to "\u0651 \u064E \u064B \u064F \u064C \u0650 \u064D \u0652",
+    "،" to "؛", "؟" to "?",
+).mapValues { it.value.split(' ') }
+
+private const val ARABIC_ZERO = '\u0660'
+
+/**
+ * What a long press on a key offers, best first. Letters give their accented or
+ * variant forms. Other keys also give their upper symbol and its variants, so a
+ * long press can do everything a flick down does.
+ */
+fun Language.alternates(base: Char, shifted: Boolean): List<String> {
+    val main = output(base, shifted) ?: return emptyList()
+    val own = alternateMap[main.lowercase()].orEmpty().map { alt ->
+        // Capital letter, capital variants, where a single capital exists.
+        if (main.length == 1 && main[0].isUpperCase() && alt.uppercase().length == alt.length) alt.uppercase() else alt
+    }
+    val upper = if (shifted || (this == Language.ENGLISH && base.isLetter())) null else output(base, true)?.takeIf { it != main }
+    val viaUpper = if (upper == null) emptyList() else listOf(upper) + alternateMap[upper].orEmpty()
+    val out = ArrayList<String>()
+    if (base.isDigit()) {
+        // Arabic digits first when typing Arabic, then the symbol above the digit.
+        if (this == Language.ARABIC && !shifted) out += (ARABIC_ZERO + (base - '0')).toString()
+        out += viaUpper
+        out += own
+    } else {
+        out += own
+        out += viaUpper
+    }
+    return out.distinct().filter { it != main }
+}

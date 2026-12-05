@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.bobos.shell.keyboard.KeyboardPrefs
+import com.bobos.shell.keyboard.KeyboardWords
 import com.bobos.shell.keyboard.Language
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Bindings
@@ -68,6 +69,10 @@ fun KeyboardPage() {
     var languages by remember { mutableStateOf(KeyboardPrefs.languages(context)) }
     var autocap by remember { mutableStateOf(KeyboardPrefs.flag(context, "autocap")) }
     var doubleSpace by remember { mutableStateOf(KeyboardPrefs.flag(context, "double_space")) }
+    var suggestions by remember { mutableStateOf(KeyboardPrefs.flag(context, KeyboardPrefs.SUGGESTIONS)) }
+    var autocorrect by remember { mutableStateOf(KeyboardPrefs.flag(context, KeyboardPrefs.AUTOCORRECT)) }
+    var haptics by remember { mutableStateOf(KeyboardPrefs.flag(context, KeyboardPrefs.HAPTICS)) }
+    var confirmForget by remember { mutableStateOf(false) }
 
     SettingsGroup("Bob Keyboard") {
         StatusRow(
@@ -103,7 +108,18 @@ fun KeyboardPage() {
         }
     }
 
-    SettingsGroup("Typing") {
+    SettingsGroup("Typing", footer = "Changes apply the next time you tap a text field.") {
+        SwitchRow("Suggestions", "Words to finish what you are typing, and what may come next, in the bar above the keys", suggestions) {
+            suggestions = it; KeyboardPrefs.setFlag(context, KeyboardPrefs.SUGGESTIONS, it)
+            // Autocorrect works on the word being suggested for, so it goes off with suggestions.
+            if (!it) { autocorrect = false; KeyboardPrefs.setFlag(context, KeyboardPrefs.AUTOCORRECT, false) }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
+        SwitchRow("Autocorrect", "Fixes clear typos when you press space. Backspace right after brings your word back", autocorrect) {
+            autocorrect = it; KeyboardPrefs.setFlag(context, KeyboardPrefs.AUTOCORRECT, it)
+            if (it) { suggestions = true; KeyboardPrefs.setFlag(context, KeyboardPrefs.SUGGESTIONS, true) }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         SwitchRow("Capital letters automatically", "At the start of sentences, when the app asks for it", autocap) {
             autocap = it; KeyboardPrefs.setFlag(context, "autocap", it)
         }
@@ -111,6 +127,34 @@ fun KeyboardPage() {
         SwitchRow("Double-space for a period", "Two quick spaces type “. ”", doubleSpace) {
             doubleSpace = it; KeyboardPrefs.setFlag(context, "double_space", it)
         }
+        HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
+        SwitchRow("Key vibration", "A light tick on every key", haptics) {
+            haptics = it; KeyboardPrefs.setFlag(context, KeyboardPrefs.HAPTICS, it)
+        }
+    }
+
+    SettingsGroup("Learned words", footer = "The keyboard remembers words you type so it can suggest them. They stay on this tablet, and nothing is learned in password fields.") {
+        ListItem(
+            headlineContent = { Text("Forget learned words") },
+            supportingContent = { Text("Go back to the built-in dictionary") },
+            trailingContent = { Button(onClick = { confirmForget = true }) { Text("Forget") } },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+    }
+
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text("Forget learned words?") },
+            text = { Text("Every word and word pair the keyboard has learned from your typing is removed. This cannot be undone.") },
+            confirmButton = {
+                Button(onClick = {
+                    KeyboardWords.forget(context)
+                    confirmForget = false
+                }) { Text("Forget") }
+            },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
+        )
     }
 
     SettingsGroup("Passwords", footer = "Password managers that support it (for example NordPass) show their suggestions inside the keyboard bar. Choose your password manager as the autofill service.") {
