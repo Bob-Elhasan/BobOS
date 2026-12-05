@@ -13,7 +13,13 @@ import androidx.core.graphics.scale
  * Apps that block screenshots (FLAG_SECURE) get no preview.
  */
 object Thumbnails {
-    private val cache = LruCache<String, Bitmap>(16)
+    /** Previews by size, not count: at most ~24 MB, oldest dropped first. */
+    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    /** Drops every preview (low memory). They come back as apps are used. */
+    fun clear() = cache.evictAll()
 
     /** Copying and shrinking a 2800 x 1840 picture takes several frames: never on the main thread. */
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "bob-thumbs").apply { isDaemon = true } }
@@ -30,7 +36,7 @@ object Thumbnails {
      * The whole screen, at most [maxWidth] wide, for the overview. Calls
      * [done] on the main thread with null if the picture couldn't be taken.
      */
-    fun captureScreen(service: AccessibilityService, maxWidth: Int = 1400, done: (Bitmap?) -> Unit) {
+    fun captureScreen(service: AccessibilityService, maxWidth: Int = 1200, done: (Bitmap?) -> Unit) {
         val now = SystemClock.uptimeMillis()
         val wait = (lastCapture + 400 - now).coerceAtLeast(0)
         android.os.Handler(service.mainLooper).postDelayed({

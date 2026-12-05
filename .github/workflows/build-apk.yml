@@ -25,13 +25,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Keep the same debug signing key between builds, so a new APK installs
-      # as an update over the old one instead of needing an uninstall.
+      # One fixed signing key for every build, so a new APK installs as an update
+      # over the old one instead of needing an uninstall. Created once, then kept
+      # in the Actions cache (main's cache is the one releases use).
       - name: Restore signing key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: bobos-debug-keystore-v1
+          path: ${{ runner.temp }}/bobos-key/bobos.jks
+          key: bobos-signing-key-v2
+
+      - name: Create signing key (first build only)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bobos-key"
+          if [ ! -s "$RUNNER_TEMP/bobos-key/bobos.jks" ]; then
+            keytool -genkeypair -keystore "$RUNNER_TEMP/bobos-key/bobos.jks" -alias bobos \
+              -keyalg RSA -keysize 4096 -validity 36500 -storepass bobos-tablet -keypass bobos-tablet \
+              -dname "CN=Bob OS"
+          fi
+          echo "BOBOS_KEYSTORE=$RUNNER_TEMP/bobos-key/bobos.jks" >> "$GITHUB_ENV"
 
       - name: Unit tests
         run: |

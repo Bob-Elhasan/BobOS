@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -436,6 +437,7 @@ fun AboutPage(developer: Boolean, onDeveloper: (Boolean) -> Unit) {
         HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         SwitchRow("Developer options", "Shows the labs: device, window and input tests", developer, onDeveloper)
     }
+    ProblemReports()
     SettingsGroup(footer = "Bob OS is based on Taskbar by Braden Farmer (Apache 2.0).") {
         ListItem(
             headlineContent = { Text("Made for HUAWEI MatePad 11.5 S (SLG-W09)") },
@@ -487,5 +489,41 @@ fun bobOsPages(
                 ),
             ),
         )
+    }
+}
+
+/** What went wrong lately, ready to copy and send. Stays on the tablet. */
+@Composable
+private fun ProblemReports() {
+    val context = LocalContext.current
+    val tick = rememberResumeTick()
+    var cleared by remember { mutableIntStateOf(0) }
+    val text = remember(tick, cleared) { com.bobos.shell.CrashGuard.reports(context) }
+    SettingsGroup(
+        "Problem reports",
+        footer = if (text.isEmpty()) "Nothing went wrong lately." else "Copy and send this to whoever is fixing Bob OS. It stays on this tablet until you do.",
+    ) {
+        if (text.isEmpty()) {
+            Text("No problems recorded", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(Bob.Space.lg))
+        } else {
+            Text(
+                text.take(1500),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 14,
+                modifier = Modifier.padding(Bob.Space.lg),
+            )
+            Row(Modifier.padding(start = Bob.Space.lg, end = Bob.Space.lg, bottom = Bob.Space.lg), horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm)) {
+                Button(onClick = {
+                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob OS problem report", text))
+                    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Copy") }
+                OutlinedButton(onClick = {
+                    com.bobos.shell.CrashGuard.clear(context)
+                    cleared++
+                }) { Text("Clear") }
+            }
+        }
     }
 }

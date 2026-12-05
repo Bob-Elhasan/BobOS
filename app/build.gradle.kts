@@ -13,20 +13,35 @@ android {
         // SLG-W09 runs HarmonyOS 4.3 on an Android 12 base (API 31/32).
         minSdk = 31
         targetSdk = 31
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI numbers every build, so each new APK is a newer version of the one before.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+    }
+
+    // One fixed key for every tablet build (CI keeps it in its cache), so a new
+    // APK installs over the old one. Without it, builds use the machine's debug key.
+    val bobosKey = System.getenv("BOBOS_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (bobosKey != null) {
+            create("bobos") {
+                storeFile = bobosKey
+                storePassword = System.getenv("BOBOS_KEYSTORE_PASSWORD") ?: "bobos-tablet"
+                keyAlias = "bobos"
+                keyPassword = System.getenv("BOBOS_KEYSTORE_PASSWORD") ?: "bobos-tablet"
+            }
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
-        // The build that goes on the tablet: shrunk and optimized. It is signed with the
-        // same key as debug builds, so it installs as an update over older Bob OS builds.
+        // The build that goes on the tablet: shrunk and optimized, signed with the fixed
+        // Bob OS key when CI provides it, so it installs as an update over older builds.
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("bobos") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
