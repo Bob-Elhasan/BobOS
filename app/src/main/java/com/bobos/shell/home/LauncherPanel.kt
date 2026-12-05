@@ -86,6 +86,8 @@ fun LauncherPanel(
     initialQuery: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
+    // Key hints only make sense with a real keyboard attached.
+    val keys = androidx.compose.ui.platform.LocalConfiguration.current.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY
     var field by remember { mutableStateOf(TextFieldValue(initialQuery, TextRange(initialQuery.length))) }
     val query = field.text
     var selected by remember { mutableIntStateOf(0) }
@@ -173,8 +175,10 @@ fun LauncherPanel(
                                 },
                         )
                     }
-                    Spacer(Modifier.width(Bob.Space.lg))
-                    KeyHint("Esc")
+                    if (keys) {
+                        Spacer(Modifier.width(Bob.Space.lg))
+                        KeyHint("Esc")
+                    }
                 }
                 HorizontalDivider(color = colors.outlineVariant)
 
@@ -234,20 +238,26 @@ fun LauncherPanel(
                             Icon(Icons.Filled.AutoAwesome, null, Modifier.size(Bob.Size.iconSmall), tint = colors.primary)
                             Spacer(Modifier.width(Bob.Space.sm))
                             Text("Ask $assistantName", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                            Spacer(Modifier.width(Bob.Space.sm))
-                            KeyHint("Ctrl")
-                            Spacer(Modifier.width(Bob.Space.xs))
-                            KeyHint("Enter")
+                            if (keys) {
+                                Spacer(Modifier.width(Bob.Space.sm))
+                                KeyHint("Ctrl")
+                                Spacer(Modifier.width(Bob.Space.xs))
+                                KeyHint("Enter")
+                            }
                         }
                     } else {
                         Text("${apps.size} apps", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     Spacer(Modifier.weight(1f))
-                    KeyHint("Enter")
-                    Text("Open", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    KeyHint("Shift")
-                    KeyHint("Enter")
-                    Text("In a window", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (keys) {
+                        KeyHint("Enter")
+                        Text("Open", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        KeyHint("Shift")
+                        KeyHint("Enter")
+                        Text("In a window", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    } else {
+                        Text("Hold an app for more", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
                 }
             }
         }

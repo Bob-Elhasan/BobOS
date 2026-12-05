@@ -88,7 +88,11 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
                 Zone.LEFT -> apply(task, WindowLauncher.boundsFor(context, Snap.LEFT))
                 Zone.RIGHT -> apply(task, WindowLauncher.boundsFor(context, Snap.RIGHT))
                 Zone.TOP -> flyout.show(task)
-                Zone.NONE -> clampInside(task)
+                Zone.NONE -> {
+                    // Left somewhere on purpose: that is where this app's window lives now.
+                    WindowMemory.save(context, task.packageName, task.bounds)
+                    clampInside(task)
+                }
             }
         }
     }

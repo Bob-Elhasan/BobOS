@@ -390,6 +390,67 @@ class BobShellService : AccessibilityService() {
      * - Recents key, Logo+Tab, Ctrl+Up: overview
      * - Ctrl+Logo+Left/Right: previous or next desktop
      */
+    /** Keys of a chord Bob OS swallowed on the way down; their key-up is swallowed too. */
+    private val chordKeys = HashSet<Int>()
+
+    /** A Logo key went down and nothing else was pressed since: its release opens the launcher. */
+    private var logoAlone = false
+
+    /**
+     * System-wide shortcuts, the PC way. Every Logo chord has a Ctrl+Alt twin,
+     * because some keyboards keep the Logo key to themselves.
+     *
+     *   Logo (tap) or Alt+Space      launcher
+     *   Logo/Ctrl+Alt + Left/Right   window left / right (again: third, two thirds)
+     *   Logo/Ctrl+Alt + Up           maximize or restore
+     *   Logo/Ctrl+Alt + Down         center
+     *   Logo/Ctrl+Alt + Q            close window
+     *   Logo + A / N                 control center / notifications
+     *   Esc                          closes the launcher, panels and snap layouts
+     */
+    private fun shellChord(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val isLogo = code == KeyEvent.KEYCODE_META_LEFT || code == KeyEvent.KEYCODE_META_RIGHT
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (isLogo && logoAlone) {
+                logoAlone = false
+                toggleLauncher()
+                return false
+            }
+            return chordKeys.remove(code)
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (isLogo) {
+            logoAlone = event.repeatCount == 0 || logoAlone
+            return false
+        }
+        logoAlone = false
+        if (KeyEvent.isModifierKey(code)) return false
+
+        val mod = event.isMetaPressed || (event.isCtrlPressed && event.isAltPressed)
+        val left = com.bobos.shell.core.Snap.LEFT
+        val right = com.bobos.shell.core.Snap.RIGHT
+        val run: (() -> Unit)? = when {
+            code == KeyEvent.KEYCODE_ESCAPE && (launcher?.showing == true || panels?.current != null || flyout?.showing == true) -> {
+                { launcher?.hide(); panels?.hide(); flyout?.hide() }
+            }
+            code == KeyEvent.KEYCODE_SPACE && event.isAltPressed && !event.isCtrlPressed -> { { toggleLauncher() } }
+            !mod -> null
+            code == KeyEvent.KEYCODE_DPAD_LEFT && !(event.isCtrlPressed && event.isMetaPressed) -> { { WindowOps.snap(this, foregroundPkg, left) } }
+            code == KeyEvent.KEYCODE_DPAD_RIGHT && !(event.isCtrlPressed && event.isMetaPressed) -> { { WindowOps.snap(this, foregroundPkg, right) } }
+            code == KeyEvent.KEYCODE_DPAD_UP -> { { WindowOps.toggleMaximize(this, foregroundPkg) } }
+            code == KeyEvent.KEYCODE_DPAD_DOWN -> { { WindowOps.center(this, foregroundPkg) } }
+            code == KeyEvent.KEYCODE_Q -> { { WindowOps.close(this, foregroundPkg) } }
+            code == KeyEvent.KEYCODE_A && event.isMetaPressed -> { { togglePanel(PanelKind.CONTROLS) } }
+            code == KeyEvent.KEYCODE_N && event.isMetaPressed -> { { togglePanel(PanelKind.NOTIFICATIONS) } }
+            else -> null
+        }
+        run ?: return false
+        if (event.repeatCount == 0) runCatching { run() }.onFailure { InputLog.add("SHELL chord failed: ${it.message}") }
+        chordKeys += code
+        return true
+    }
+
     private fun overviewKey(event: KeyEvent): Boolean {
         val sw = switcher ?: return false
         val code = event.keyCode
@@ -444,6 +505,7 @@ class BobShellService : AccessibilityService() {
             return true
         }
         if (overviewKey(event)) return true
+        if (shellChord(event)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             InputLog.add(
                 "GLOBAL ${Bindings.describe(code)} (code=$code, scan=${event.scanCode}, meta=0x${Integer.toHexString(event.metaState)}, device=${event.device?.name})",
@@ -515,6 +577,13 @@ class BobShellService : AccessibilityService() {
             ShellAction.ASSISTANT -> if (undo) com.bobos.shell.assistant.AssistantActivity.dismiss() else openAssistant()
             ShellAction.LAUNCHER -> toggleLauncher()
             ShellAction.WINDOW_MENU -> showWindowMenu()
+            ShellAction.SNAP_LEFT -> WindowOps.snap(this, foregroundPkg, com.bobos.shell.core.Snap.LEFT)
+            ShellAction.SNAP_RIGHT -> WindowOps.snap(this, foregroundPkg, com.bobos.shell.core.Snap.RIGHT)
+            ShellAction.MAXIMIZE -> WindowOps.toggleMaximize(this, foregroundPkg)
+            ShellAction.CENTER_WINDOW -> WindowOps.center(this, foregroundPkg)
+            ShellAction.CLOSE_WINDOW -> WindowOps.close(this, foregroundPkg)
+            ShellAction.NEXT_DESKTOP -> Desktops.switchTo(this, Desktops.current + 1)
+            ShellAction.PREV_DESKTOP -> Desktops.switchTo(this, Desktops.current - 1)
             ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> if (ShellPrefs.bobPanels(this)) {
                 togglePanel(if (action == ShellAction.NOTIFICATIONS) PanelKind.NOTIFICATIONS else PanelKind.CONTROLS)
             } else performGlobalAction(

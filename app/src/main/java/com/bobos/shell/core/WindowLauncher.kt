@@ -73,10 +73,9 @@ object WindowLauncher {
         if (com.bobos.shell.home.Shortcuts.isShortcut(app.packageName)) {
             com.bobos.shell.home.Shortcuts.launch(context, app.packageName, options.toBundle()).getOrThrow()
         } else {
-            context.startActivity(
-                intentFor(app).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
-                options.toBundle(),
-            )
+            // No MULTIPLE_TASK: an app that is already open comes forward instead of
+            // getting a second copy that the overview then can not tell apart.
+            context.startActivity(intentFor(app), options.toBundle())
         }
         if (modeSet.isSuccess) "Launch sent with windowing mode 5" else "Launch sent, but windowing mode call failed: ${modeSet.exceptionOrNull()?.message}"
     }
@@ -136,7 +135,12 @@ object WindowLauncher {
     /** Opens an app at a snap position. FULL opens it normally. */
     fun launchSnapped(context: Context, app: AppEntry, snap: Snap): Result<String> =
         if (snap == Snap.FULL) launchNormal(context, app).map { "full screen" }
-        else launchFreeform(context, app, boundsFor(context, snap))
+        else {
+            // "In a window" means where this app's window was last left, if we know.
+            val bounds = (if (snap == Snap.CENTER) com.bobos.shell.shell.WindowMemory.get(context, app.packageName) else null)
+                ?: boundsFor(context, snap)
+            launchFreeform(context, app, bounds)
+        }
 
     /** Needs `adb shell pm grant com.bobos.shell android.permission.WRITE_SECURE_SETTINGS`. */
     fun enableFreeformSettings(context: Context): Result<Unit> = runCatching {

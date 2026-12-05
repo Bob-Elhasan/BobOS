@@ -56,6 +56,8 @@ class SnapFlyout(private val context: Context) {
         listOf(Snap.FULL),
     )
 
+    val showing: Boolean get() = view != null
+
     fun show(task: TaskWindow) {
         hide()
         val h = ComposeOverlayHost()
