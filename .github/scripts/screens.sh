@@ -75,6 +75,8 @@ for c in "${APPS[@]:0:3}"; do
 done
 
 adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell input keyevent KEYCODE_HOME
 shot 01-home 4
 
 adb shell input keyevent KEYCODE_BACK
