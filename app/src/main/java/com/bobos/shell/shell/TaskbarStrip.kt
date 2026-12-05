@@ -60,7 +60,10 @@ class TaskbarStrip(
     private val tick = object : Runnable {
         override fun run() {
             updateStatus()
-            handler.postDelayed(this, 20_000)
+            // Wake just after the minute turns so the clock is never late, and
+            // at least every 20 s for the battery and badge.
+            val toMinute = 60_000 - System.currentTimeMillis() % 60_000 + 50
+            handler.postDelayed(this, minOf(20_000L, toMinute))
         }
     }
 

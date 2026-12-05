@@ -419,35 +419,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         if (!keep) scheduleAutoHide(2800)
     }
 
-    /** Thin reveal strip just above the gesture bar; only exists when auto-hide is on. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun addStrip() {
-        // Replaced by Bob OS bottom gestures: a short swipe up reveals the dock.
-        if (true) return
-        if (DockPins.hideMode(context) == DockHideMode.ALWAYS_SHOW || strip != null) return
-        val v = View(context)
-        val lp = WindowManager.LayoutParams(
-            (context.resources.displayMetrics.widthPixels * 0.5f).toInt(),
-            (8 * density).toInt(),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = restingY() - (8 * density).toInt()
-        }
-        v.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) revealDock()
-            true
-        }
-        v.setOnHoverListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_HOVER_ENTER) revealDock()
-            true
-        }
-        strip = v
-        stripParams = lp
-        runCatching { wm.addView(v, lp) }
-    }
+    /** The reveal strip was replaced by Bob OS bottom gestures: a short swipe up reveals the dock. */
+    private fun addStrip() = Unit
 
     private fun updateStrip() {
         if (true) {
