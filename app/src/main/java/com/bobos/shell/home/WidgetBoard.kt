@@ -110,7 +110,30 @@ fun WidgetBoard(
                 ) { Text("Add a widget: calendar, notes, weather, music…", color = Secondary, style = MaterialTheme.typography.bodyLarge) }
             }
             widgets.forEach { w ->
-                val info: AppWidgetProviderInfo = manager.getAppWidgetInfo(w.id) ?: return@forEach
+                val info: AppWidgetProviderInfo? = manager.getAppWidgetInfo(w.id)
+                if (info == null) {
+                    // The app that owned this widget is gone. Say so and offer to remove it,
+                    // instead of leaving a hole nobody can select.
+                    key(w.id) {
+                        Column(
+                            Modifier
+                                .offset(cell * w.col, cell * w.row)
+                                .size(cell * w.w, cell * w.h)
+                                .padding(Bob.Space.sm)
+                                .clip(Bob.Shape.xl)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(Bob.Size.stroke, MaterialTheme.colorScheme.outlineVariant, Bob.Shape.xl)
+                                .clickable(role = Role.Button) { onRemove(w) }
+                                .padding(Bob.Space.md),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Text("Widget unavailable", style = MaterialTheme.typography.titleSmall, color = Label)
+                            Text("Its app was removed. Tap to clear.", style = MaterialTheme.typography.bodySmall, color = Secondary)
+                        }
+                    }
+                    return@forEach
+                }
                 key(w.id) {
                     var dx by remember { mutableFloatStateOf(0f) }
                     var dy by remember { mutableFloatStateOf(0f) }
@@ -159,6 +182,10 @@ fun WidgetBoard(
                                                 dy = 0f
                                                 onChange(w.copy(col = col, row = row))
                                             },
+                                            onDragCancel = {
+                                                dx = 0f
+                                                dy = 0f
+                                            },
                                         ) { change, drag ->
                                             change.consume()
                                             dx += drag.x
@@ -190,6 +217,10 @@ fun WidgetBoard(
                                                 dw = 0f
                                                 dh = 0f
                                                 onChange(w.copy(w = nw, h = nh))
+                                            },
+                                            onDragCancel = {
+                                                dw = 0f
+                                                dh = 0f
                                             },
                                         ) { change, drag ->
                                             change.consume()

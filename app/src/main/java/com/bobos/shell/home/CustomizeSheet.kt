@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -83,8 +84,9 @@ fun CustomizeSheet(onClose: () -> Unit) {
         ) {
             BobPanel(
                 Modifier
-                    .padding(bottom = Bob.Space.xl)
-                    .width(860.dp)
+                    .padding(start = Bob.Space.lg, end = Bob.Space.lg, bottom = Bob.Space.xl)
+                    .widthIn(max = 860.dp)
+                    .fillMaxWidth()
                     .heightIn(max = 820.dp)
                     // Taps inside the sheet don't close it.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
