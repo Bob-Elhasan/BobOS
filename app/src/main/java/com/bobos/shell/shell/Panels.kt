@@ -136,8 +136,10 @@ class Panels(private val service: AccessibilityService) {
     private var view: ComposeView? = null
     private var host: ComposeOverlayHost? = null
     private val visible = mutableStateOf(false)
-    var current: PanelKind? = null
-        private set
+    private val shown = mutableStateOf<PanelKind?>(null)
+    var current: PanelKind?
+        get() = shown.value
+        private set(value) { shown.value = value }
 
     fun toggle(kind: PanelKind) {
         if (current == kind) hide() else show(kind)
@@ -184,13 +186,9 @@ class Panels(private val service: AccessibilityService) {
     @Composable
     private fun PanelRoot() {
         val show by visible
-        var kind by remember { mutableStateOf(current ?: PanelKind.NOTIFICATIONS) }
-        LaunchedEffect(Unit) {
-            while (true) {
-                current?.let { kind = it }
-                delay(120)
-            }
-        }
+        // Keeps the last panel while it slides out (current is already null then).
+        var kind by remember { mutableStateOf(shown.value ?: PanelKind.NOTIFICATIONS) }
+        shown.value?.let { if (kind != it) kind = it }
         Box(
             Modifier
                 .fillMaxSize()

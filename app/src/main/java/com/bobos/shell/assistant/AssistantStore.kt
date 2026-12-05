@@ -40,8 +40,8 @@ object AssistantStore {
     fun geminiModel(c: Context) = prefs(c).getString("gemini_model", DEFAULT_GEMINI_MODEL)!!.ifBlank { DEFAULT_GEMINI_MODEL }
     fun setGeminiModel(c: Context, m: String) = prefs(c).edit().putString("gemini_model", m.trim()).apply()
 
-    /** Attach a picture of the screen to the first question after opening. */
-    fun shareScreen(c: Context) = prefs(c).getBoolean("share_screen", true)
+    /** Attach a picture of the screen to the first question after opening. Off until the user turns it on. */
+    fun shareScreen(c: Context) = prefs(c).getBoolean("share_screen", false)
     fun setShareScreen(c: Context, on: Boolean) = prefs(c).edit().putBoolean("share_screen", on).apply()
 
     /** Let the assistant open apps, move windows and open panels. */

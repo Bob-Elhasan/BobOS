@@ -90,8 +90,30 @@ class SetupActivity : ComponentActivity() {
 }
 
 object SetupPrefs {
-    fun done(c: Context) = c.getSharedPreferences("bob_setup", Context.MODE_PRIVATE).getBoolean("done", false)
-    fun markDone(c: Context) = c.getSharedPreferences("bob_setup", Context.MODE_PRIVATE).edit().putBoolean("done", true).apply()
+    private fun prefs(c: Context) = c.getSharedPreferences("bob_setup", Context.MODE_PRIVATE)
+    fun done(c: Context) = prefs(c).getBoolean("done", false)
+    fun markDone(c: Context) = prefs(c).edit().putBoolean("done", true).remove("step").apply()
+
+    /** Where the user got to, so leaving for a system screen (or Huawei killing us there) resumes in place. */
+    fun step(c: Context) = prefs(c).getInt("step", -1)
+    fun setStep(c: Context, i: Int) = prefs(c).edit().putInt("step", i).apply()
+
+    /** Steps Android can't check for us; the user says when they're done. */
+    fun confirmed(c: Context, key: String) = prefs(c).getBoolean("ok_$key", false)
+    fun setConfirmed(c: Context, key: String) = prefs(c).edit().putBoolean("ok_$key", true).apply()
+}
+
+/** Huawei's "App launch" list, where an app is allowed to auto-start and run in the background. */
+private fun openAppLaunch(c: Context) {
+    val tries = listOf(
+        Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+        Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"),
+        Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${c.packageName}")),
+    )
+    for (i in tries) {
+        if (runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
 }
 
 private class Step(
@@ -101,6 +123,8 @@ private class Step(
     val action: String,
     val done: (Context) -> Boolean,
     val run: (Context) -> Unit,
+    /** Set for steps that can't be checked: the user confirms them, stored under this key. */
+    val manual: String? = null,
 )
 
 private fun steps(): List<Step> = listOf(
@@ -123,6 +147,11 @@ private fun steps(): List<Step> = listOf(
         Icons.Filled.BatteryChargingFull, "Keep Bob OS running",
         "Huawei closes background apps to save battery. Allow Bob OS to keep running so the dock and gestures don't disappear.",
         "Allow", { Readiness.battery(it) }, { openSystem(it, Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, withPackage = true) },
+    ),
+    Step(
+        Icons.Filled.RocketLaunch, "Let Bob OS start on its own",
+        "Huawei also decides which apps may start themselves. In App launch, find Bob OS, switch it to Manage manually, and turn on Auto-launch, Secondary launch and Run in background. Without this the dock can vanish after a restart.",
+        "Open App launch", { SetupPrefs.confirmed(it, "applaunch") }, { openAppLaunch(it) }, manual = "applaunch",
     ),
     Step(
         Icons.Filled.Keyboard, "Use Bob Keyboard",
@@ -152,8 +181,15 @@ private fun steps(): List<Step> = listOf(
 private fun Setup(onFinish: () -> Unit) {
     val context = LocalContext.current
     val all = remember { steps() }
-    var index by remember { mutableIntStateOf(-1) } // -1 = welcome
-    val tick = rememberResumeTick()
+    var index by remember { mutableIntStateOf(SetupPrefs.step(context).coerceIn(-1, all.lastIndex)) } // -1 = welcome
+    var confirmTick by remember { mutableIntStateOf(0) }
+    val tick = rememberResumeTick() + confirmTick
+    fun go(i: Int) {
+        index = i
+        SetupPrefs.setStep(context, i)
+    }
+    // Back walks the steps instead of dropping out of setup half way.
+    androidx.activity.compose.BackHandler(enabled = index >= 0) { go(index - 1) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(Bob.Space.xxxl)) {
         if (index >= 0) {
@@ -177,18 +213,32 @@ private fun Setup(onFinish: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            if (index >= 0) TextButton(onClick = { if (index < all.lastIndex) index++ else onFinish() }) { Text("Skip") } else Spacer(Modifier.width(Bob.Size.stroke))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (index >= 0) {
+                TextButton(onClick = { go(index - 1) }) { Text("Back") }
+            }
+            Spacer(Modifier.weight(1f))
             if (index < 0) {
-                Button(onClick = { index = 0 }, modifier = Modifier.height(Bob.Size.row)) { Text("Get started", style = MaterialTheme.typography.titleMedium) }
+                Button(onClick = { go(0) }, modifier = Modifier.height(Bob.Size.row)) { Text("Get started", style = MaterialTheme.typography.titleMedium) }
             } else {
                 val s = all[index]
                 val done = remember(tick, index) { s.done(context) }
+                val last = index == all.lastIndex
+                val next = { if (last) onFinish() else go(index + 1) }
                 if (done) {
-                    Button(onClick = { if (index < all.lastIndex) index++ else onFinish() }, modifier = Modifier.height(Bob.Size.row)) {
-                        Text(if (index < all.lastIndex) "Continue" else "Finish", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = next, modifier = Modifier.height(Bob.Size.row)) {
+                        Text(if (last) "Finish" else "Continue", style = MaterialTheme.typography.titleMedium)
                     }
                 } else {
+                    TextButton(onClick = next) { Text(if (last) "Finish without this" else "Do this later") }
+                    if (s.manual != null) {
+                        Spacer(Modifier.width(Bob.Space.sm))
+                        TextButton(onClick = {
+                            SetupPrefs.setConfirmed(context, s.manual)
+                            confirmTick++
+                        }) { Text("I've done this") }
+                    }
+                    Spacer(Modifier.width(Bob.Space.sm))
                     Button(onClick = { s.run(context) }, modifier = Modifier.height(Bob.Size.row)) { Text(s.action, style = MaterialTheme.typography.titleMedium) }
                 }
             }
@@ -206,6 +256,10 @@ private fun Hero(icon: ImageVector, title: String, body: String, done: Boolean) 
         Spacer(Modifier.height(Bob.Space.xxl))
         Text(title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = c.onSurface)
         Spacer(Modifier.height(Bob.Space.lg))
-        Text(if (done) "Done." else body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = c.onSurfaceVariant)
+        if (done) {
+            Text("Done", style = MaterialTheme.typography.titleMedium, color = c.primary)
+            Spacer(Modifier.height(Bob.Space.sm))
+        }
+        Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = c.onSurfaceVariant)
     }
 }

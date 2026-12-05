@@ -78,6 +78,16 @@ object AssistantTools {
 
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Asks the user before something that loses work or locks the tablet.
+     * Set by the assistant panel while it is on screen; blocks the calling
+     * (background) thread until answered. With no panel to ask, the answer is no.
+     */
+    @Volatile
+    var confirm: ((question: String) -> Boolean)? = null
+
+    private fun allowed(question: String): Boolean = confirm?.invoke(question) ?: false
+
     private fun onMain(block: () -> String): String {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
         var out = "error: timed out"
@@ -138,6 +148,8 @@ object AssistantTools {
             "close_window" -> {
                 if (!Privileged.ready) return "error: Bob Power is off, so windows can't be closed."
                 val w = windowFor(c, args["app"] as? String ?: return "error: app is required") ?: return "error: that app has no open window"
+                val label = AppCatalog.apps(c).firstOrNull { it.packageName == w.packageName }?.label ?: w.packageName
+                if (!allowed("Close $label? Unsaved work in it may be lost.")) return "The user said no. Do not try again unless they ask."
                 Privileged.execBlocking("am stack remove ${w.rootTaskId}")
                 "closed"
             }
@@ -154,6 +166,7 @@ object AssistantTools {
                     else -> return "error: unknown action"
                 }
                 val shell = BobShellService.instance ?: return "error: the Bob OS shell is off"
+                if (action == ShellAction.LOCK && !allowed("Lock the tablet?")) return "The user said no. Do not try again unless they ask."
                 onMain { shell.perform(action); "done" }
             }
             "open_url" -> {

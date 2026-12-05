@@ -129,6 +129,23 @@ class AssistantActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var attachScreen by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
+    private var asking by mutableStateOf<Pair<String, (Boolean) -> Unit>?>(null)
+
+    /** Called from the worker thread by a tool; waits for the user's answer. */
+    private fun confirm(question: String): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var answer = false
+        runOnUiThread {
+            asking = question to { yes ->
+                answer = yes
+                asking = null
+                latch.countDown()
+            }
+        }
+        latch.await(60, java.util.concurrent.TimeUnit.SECONDS)
+        runOnUiThread { asking = null }
+        return answer
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -142,11 +159,17 @@ class AssistantActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         current = this
+        AssistantTools.confirm = ::confirm
     }
 
     override fun onPause() {
         super.onPause()
-        if (current === this) current = null
+        if (current === this) {
+            current = null
+            AssistantTools.confirm = null
+        }
+        // Nobody is left to answer: treat an open question as no.
+        asking?.second?.invoke(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -165,7 +188,11 @@ class AssistantActivity : ComponentActivity() {
 
     private fun send(text: String) {
         if (busy || text.isBlank()) return
-        val b = backendFor(AssistantStore.provider(this)) ?: return
+        val p = AssistantStore.provider(this)
+        val b = backendFor(p) ?: run {
+            error = "Add your ${p.label} API key first, then ask again."
+            return
+        }
         backend = b
         error = null
         val image = if (attachScreen) ScreenGrab.last?.let { ScreenGrab.jpeg(it) } else null
@@ -221,6 +248,7 @@ class AssistantActivity : ComponentActivity() {
         var input by remember { mutableStateOf("") }
         val list = rememberLazyListState()
 
+        Confirm()
         LaunchedEffect(lines.size, lines.lastOrNull()?.text?.length) {
             if (lines.isNotEmpty()) list.animateScrollToItem(lines.lastIndex)
         }
@@ -228,6 +256,7 @@ class AssistantActivity : ComponentActivity() {
         Box(
             Modifier
                 .fillMaxSize()
+                .background(c.scrim.copy(alpha = Bob.SCRIM_ALPHA))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
         ) {
             BobPanel(
@@ -272,7 +301,9 @@ class AssistantActivity : ComponentActivity() {
                     Spacer(Modifier.height(Bob.Space.md))
 
                     if (!hasKey || editingKey) {
+                        error?.let { e -> Text(e, color = c.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = Bob.Space.md)) }
                         KeySetup(provider) {
+                            error = null
                             hasKey = AssistantStore.apiKey(this@AssistantActivity, provider) != null
                             editingKey = false
                         }
@@ -338,6 +369,18 @@ class AssistantActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun Confirm() {
+        val (question, answer) = asking ?: return
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { answer(false) },
+            title = { Text("Let the assistant do this?") },
+            text = { Text(question) },
+            confirmButton = { Button(onClick = { answer(true) }) { Text("Allow") } },
+            dismissButton = { OutlinedButton(onClick = { answer(false) }) { Text("Don't allow") } },
+        )
     }
 
     @Composable

@@ -420,6 +420,34 @@ fun WindowsPage() {
             com.bobos.shell.shell.ShellPrefs.setReplaceRecents(context, it)
         }
     }
+
+    SettingsGroup(
+        "Keyboard shortcuts",
+        footer = "Logo is the key with the four squares or the Huawei logo. If your keyboard keeps Logo for itself, Ctrl+Alt does the same job. Moving and closing windows needs Bob Power.",
+    ) {
+        val keys = listOf(
+            "Logo, or Alt+Space" to "Search and launch apps",
+            "Logo+Left / Right" to "Snap the window to that side. Press again for a third, then two thirds",
+            "Logo+Up" to "Maximize, or back to a window",
+            "Logo+Down" to "Center the window",
+            "Logo+Q" to "Close the window",
+            "Alt+Tab, Logo+Tab" to "Overview",
+            "Ctrl+Logo+Left / Right" to "Previous or next desktop",
+            "Logo+A" to "Control Center",
+            "Logo+N" to "Notifications",
+            "Esc" to "Close the launcher or a panel",
+        )
+        keys.forEachIndexed { i, (k, what) ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Bob.Space.lg, vertical = Bob.Space.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(k, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(0.4f))
+                Text(what, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.6f))
+            }
+            if (i < keys.lastIndex) HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
+        }
+    }
 }
 
 @Composable
