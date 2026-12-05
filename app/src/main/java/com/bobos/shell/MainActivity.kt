@@ -74,10 +74,10 @@ import com.bobos.shell.huawei.HuaweiHub
 import com.bobos.shell.ui.matchSystemBars
 import com.bobos.shell.keyboard.KeyboardPrefs
 import com.bobos.shell.keyboard.Language
-import com.bobos.shell.lab.AppEntry
+import com.bobos.shell.core.AppEntry
 import com.bobos.shell.lab.DeviceReport
 import com.bobos.shell.lab.InputProbeView
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Bindings
 import com.bobos.shell.shell.DockPins
@@ -100,6 +100,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("bob_selftest", false) == true) {
+            // Offline check used by the build pipeline; it sends nothing.
+            Thread { com.bobos.shell.assistant.AssistantSelfTest.run() }.start()
+        }
         // First launch: the setup assistant walks through everything Bob OS needs.
         if (!com.bobos.shell.settings.SetupPrefs.done(this) && intent?.getBooleanExtra("skip_setup", false) != true) {
             startActivity(android.content.Intent(this, com.bobos.shell.settings.SetupActivity::class.java))
@@ -125,15 +129,6 @@ object InputLog {
     }
 }
 
-private enum class Section(val title: String, val icon: ImageVector) {
-    LAB("Device Lab", Icons.Filled.Science),
-    WINDOWS("Window Lab", Icons.Filled.Apps),
-    INPUT("Input Lab", Icons.Filled.TouchApp),
-    BINDINGS("Pen & Keys", Icons.Filled.Gesture),
-    DESIGN("Design Lab", Icons.Filled.Palette),
-    HUAWEI("Huawei Hub", Icons.Filled.Hub),
-    KEYBOARD("Keyboard", Icons.Filled.Keyboard),
-}
 
 @Composable
 private fun BobOsHub() {
@@ -152,7 +147,6 @@ private fun BobOsHub() {
             deviceLab = { DeviceLab() },
             windowLab = { WindowLab() },
             inputLab = { InputLab() },
-            designLab = { com.bobos.shell.ui.DesignLab() },
         ),
     )
 }
@@ -166,7 +160,7 @@ private fun Header(@Suppress("UNUSED_PARAMETER") title: String, subtitle: String
 private fun copy(context: Context, label: String, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java)
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(context, "Copied. Paste it into the chat with Claude.", Toast.LENGTH_LONG).show()
+    Toast.makeText(context, "Copied to the clipboard.", Toast.LENGTH_LONG).show()
 }
 
 // ------------------------------------------------------------------ Device Lab
@@ -177,7 +171,7 @@ private fun DeviceLab() {
     var refresh by remember { mutableIntStateOf(0) }
     val sections = remember(refresh) { DeviceReport.collect(context) }
     Column {
-        Header("Device Lab", "Everything Bob OS needs to know about this tablet. Copy the report and send it to Claude.")
+        Header("Device Lab", "Everything Bob OS needs to know about this tablet. Copy the report to share it.")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { copy(context, "Bob OS report", DeviceReport.asText(DeviceReport.collect(context), InputLog.lines.take(80))) }) {
                 Text("Copy full report")
@@ -211,7 +205,7 @@ private fun WindowLab() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var query by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Pick an app, then try each launch mode and tell Claude what happened.") }
+    var status by remember { mutableStateOf("Pick an app, then try each launch mode.") }
     LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { WindowLauncher.launchableApps(context) } }
 
     Column {
@@ -312,179 +306,6 @@ private fun InputLab() {
         LazyColumn(Modifier.fillMaxHeight()) {
             items(InputLog.lines) { line ->
                 Text(line, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(vertical = 1.dp))
-            }
-        }
-    }
-}
-
-// ------------------------------------------------------------------ Huawei Hub
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HuaweiHubScreen() {
-    val context = LocalContext.current
-    var showAll by remember { mutableStateOf(false) }
-    var packages by remember { mutableStateOf<List<HuaweiHub.PackageEntry>>(emptyList()) }
-    var expanded by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf("") }
-    LaunchedEffect(showAll) { packages = withContext(Dispatchers.IO) { HuaweiHub.scan(context, showAll) } }
-    val shortcuts = remember { HuaweiHub.shortcuts(context) }
-
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Header("Huawei Hub", "Bob OS's links into Huawei's system packages: setup screens, plus every screen Huawei exports.") }
-        if (status.isNotEmpty()) item { Text(status, color = Accent) }
-        items(shortcuts) { s ->
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xFF161A20), RoundedCornerShape(10.dp))
-                    .clickable { status = HuaweiHub.open(context, s).fold({ "Opened: $it" }, { "Couldn't open '${s.title}':\n${it.message}" }) }
-                    .padding(14.dp),
-            ) {
-                Column {
-                    Text(s.title, fontWeight = FontWeight.SemiBold)
-                    Text(s.why, fontSize = 13.sp, color = Color(0xFF8A94A3))
-                }
-            }
-        }
-        item {
-            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Installed packages (${packages.size})", fontWeight = FontWeight.Bold, color = Accent, modifier = Modifier.padding(top = 6.dp))
-                FilterChip(selected = showAll, onClick = { showAll = !showAll }, label = { Text("Include all system packages") })
-                OutlinedButton(onClick = {
-                    val text = packages.joinToString("\n\n") { p ->
-                        "${p.packageName} (${p.label}, ${p.versionName})\n" + p.exportedActivities.joinToString("\n") { "  $it" }
-                    }
-                    copy(context, "Huawei packages", text)
-                }) { Text("Copy list") }
-            }
-        }
-        items(packages, key = { it.packageName }) { p ->
-            Column(
-                Modifier.fillMaxWidth().background(Color(0xFF121519), RoundedCornerShape(10.dp))
-                    .clickable { expanded = if (expanded == p.packageName) null else p.packageName }
-                    .padding(12.dp),
-            ) {
-                Text("${p.label}  ·  ${p.exportedActivities.size} screens", fontWeight = FontWeight.SemiBold)
-                Text("${p.packageName}  ${p.versionName}", fontSize = 12.sp, color = Color(0xFF8A94A3), fontFamily = FontFamily.Monospace)
-                if (expanded == p.packageName) {
-                    p.exportedActivities.forEach { a ->
-                        Text(
-                            a.removePrefix(p.packageName),
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Accent,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable {
-                                    status = HuaweiHub.openActivity(context, p.packageName, a)
-                                        .fold({ "Opened $a" }, { "Blocked: $a (${it.javaClass.simpleName})" })
-                                }
-                                .padding(vertical = 6.dp, horizontal = 8.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// -------------------------------------------------------------------- Keyboard
-
-@Composable
-private fun KeyboardScreen() {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences(KeyboardPrefs.FILE, Context.MODE_PRIVATE) }
-    var language by remember { mutableStateOf(Language.fromTag(prefs.getString(KeyboardPrefs.LANGUAGE, null))) }
-    var test by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Header("Bob Keyboard", "A laptop-style on-screen keyboard that shares its language with the physical keyboard.")
-        Text("1. Turn on Bob Keyboard, then 2. switch to it.")
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = {
-                HuaweiHub.open(context, HuaweiHub.shortcuts(context).first { it.title == "Keyboards" })
-            }) { Text("1. Turn on Bob Keyboard") }
-            Button(onClick = {
-                context.getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-            }) { Text("2. Switch to Bob Keyboard") }
-        }
-        Text("Language", fontWeight = FontWeight.Bold, color = Accent)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Language.entries.forEach { l ->
-                FilterChipCompat(l.displayName, language == l) {
-                    language = l
-                    prefs.edit().putString(KeyboardPrefs.LANGUAGE, l.tag).apply()
-                }
-            }
-        }
-        Text(
-            "Switch language: the 🌐 key, Ctrl+Space, Logo+Space or Alt+Shift (on the physical keyboard too). " +
-                "Keep Huawei's physical keyboard layout on English (US); Bob Keyboard retypes keys in the chosen language.",
-            color = Color(0xFF8A94A3),
-        )
-        OutlinedTextField(value = test, onValueChange = { test = it }, label = { Text("Try it here") }, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FilterChipCompat(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
-}
-
-// ------------------------------------------------------------------ Pen & Keys
-
-@Composable
-private fun BindingsScreen() {
-    val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Header(
-                "Pen & Keys",
-                "Give M-Pencil Pro gestures and Huawei keys an action in every app. Uses the Bob OS Shell accessibility service.",
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    if (BobShellService.running) "Shell service: running" else "Shell service: off. Turn on 'Bob OS Shell' in Accessibility.",
-                    color = if (BobShellService.running) Accent else Color(0xFFFFB454),
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                OutlinedButton(onClick = {
-                    HuaweiHub.open(context, HuaweiHub.shortcuts(context).first { it.title == "Accessibility" })
-                }) { Text("Open Accessibility") }
-                OutlinedButton(onClick = { tick++ }) { Text("Refresh") }
-            }
-        }
-        item {
-            Text(
-                "Tip: with the service on, Input Lab shows GLOBAL lines for keys pressed in any app. " +
-                    "Do each pen gesture once (double-tap, pinch, rotate, quick button) and note which code appears.",
-                color = Color(0xFF8A94A3),
-            )
-        }
-        items(Bindings.measured, key = { it.code }) { known ->
-            var action by remember(tick) { mutableStateOf(Bindings.get(context, known.code)) }
-            var open by remember { mutableStateOf(false) }
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xFF161A20), RoundedCornerShape(10.dp)).padding(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(known.label, fontWeight = FontWeight.SemiBold)
-                    Text(known.source, fontSize = 12.sp, color = Color(0xFF8A94A3))
-                }
-                Box {
-                    OutlinedButton(onClick = { open = true }) { Text(action.label) }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                        ShellAction.entries.forEach { a ->
-                            DropdownMenuItem(text = { Text(a.label) }, onClick = {
-                                Bindings.set(context, known.code, a)
-                                action = a
-                                open = false
-                            })
-                        }
-                    }
-                }
             }
         }
     }

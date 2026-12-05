@@ -14,6 +14,10 @@ import androidx.core.graphics.scale
  */
 object Thumbnails {
     private val cache = LruCache<String, Bitmap>(16)
+
+    /** Copying and shrinking a 2800 x 1840 picture takes several frames: never on the main thread. */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "bob-thumbs").apply { isDaemon = true } }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastCapture = 0L
 
     fun get(pkg: String): Bitmap? = cache.get(pkg)
@@ -34,7 +38,7 @@ object Thumbnails {
             runCatching {
                 service.takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    service.mainExecutor,
+                    worker,
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                             val out = runCatching {
@@ -46,10 +50,12 @@ object Thumbnails {
                                     else it.scale(maxWidth, (it.height * (maxWidth.toFloat() / it.width)).toInt()).also { _ -> it.recycle() }
                                 }
                             }.getOrNull()
-                            done(out)
+                            main.post { done(out) }
                         }
 
-                        override fun onFailure(errorCode: Int) = done(null)
+                        override fun onFailure(errorCode: Int) {
+                            main.post { done(null) }
+                        }
                     },
                 )
             }.onFailure { done(null) }
@@ -77,7 +83,7 @@ object Thumbnails {
         runCatching {
             service.takeScreenshot(
                 Display.DEFAULT_DISPLAY,
-                service.mainExecutor,
+                worker,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         runCatching {
@@ -96,12 +102,12 @@ object Thumbnails {
                                 soft.recycle()
                             }
                         }
-                        onDone?.invoke()
+                        onDone?.let { main.post(it) }
                     }
 
                     override fun onFailure(errorCode: Int) {
                         android.util.Log.w("BobOS", "preview for $pkg failed: error $errorCode")
-                        onDone?.invoke()
+                        onDone?.let { main.post(it) }
                     }
                 },
             )

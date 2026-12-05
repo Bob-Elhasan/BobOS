@@ -21,6 +21,14 @@ android {
         debug {
             isMinifyEnabled = false
         }
+        // The build that goes on the tablet: shrunk and optimized. It is signed with the
+        // same key as debug builds, so it installs as an update over older Bob OS builds.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     compileOptions {
@@ -40,9 +48,13 @@ android {
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST",
-                "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/*.md",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/*.md", "META-INF/native-image/**",
             )
         }
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     lint {
@@ -71,4 +83,7 @@ dependencies {
     implementation("androidx.autofill:autofill:1.1.0")
     // Claude assistant: the official Anthropic Java SDK (works from Kotlin).
     implementation("com.anthropic:anthropic-java:3.3.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

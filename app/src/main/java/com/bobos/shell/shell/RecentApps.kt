@@ -6,7 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.os.Process
-import com.bobos.shell.lab.AppEntry
+import com.bobos.shell.core.AppEntry
 
 /**
  * Recently opened apps for the dock.
@@ -28,17 +28,25 @@ object RecentApps {
         "com.huawei.systemmanager",
     )
 
-    private fun load(context: Context): MutableList<String> =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "")!!
-            .split(",").filter { it.isNotBlank() }.toMutableList()
+    /** In-memory copy; the saved file is only read once per process. */
+    private var memory: List<String>? = null
 
+    @Synchronized
+    private fun load(context: Context): MutableList<String> {
+        val list = memory ?: context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
+            .split(",").filter { it.isNotBlank() }.also { memory = it }
+        return list.toMutableList()
+    }
+
+    @Synchronized
     private fun save(context: Context, list: List<String>) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, list.take(MAX).joinToString(",")).apply()
+        val kept = list.take(MAX)
+        memory = kept
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, kept.joinToString(",")).apply()
     }
 
     fun isLaunchable(context: Context, pkg: String): Boolean =
-        pkg !in ignored && pkg != context.packageName &&
-            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        pkg !in ignored && pkg != context.packageName && com.bobos.shell.home.AppCatalog.isLaunchable(context, pkg)
 
     /** Called when an app comes to the foreground. Returns true if the list changed. */
     fun record(context: Context, pkg: String): Boolean {
@@ -78,19 +86,12 @@ object RecentApps {
     }
 
     /** Recent apps to show in the dock: newest first, not pinned. */
-    fun forDock(context: Context, pinned: Set<String>, limit: Int = 6): List<AppEntry> {
-        val pm = context.packageManager
-        return load(context).asSequence()
+    fun forDock(context: Context, pinned: Set<String>, limit: Int = 6): List<AppEntry> =
+        load(context).asSequence()
             .filter { it !in pinned }
-            .mapNotNull { pkg ->
-                val intent = pm.getLaunchIntentForPackage(pkg) ?: return@mapNotNull null
-                val cls = intent.component?.className ?: return@mapNotNull null
-                val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
-                AppEntry(label, pkg, cls)
-            }
+            .mapNotNull { pkg -> com.bobos.shell.home.AppCatalog.find(context, pkg) }
             .take(limit)
             .toList()
-    }
 
     fun launchIntent(app: AppEntry): Intent = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)

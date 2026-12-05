@@ -1,5 +1,7 @@
 package com.bobos.shell.home
 
+import com.bobos.shell.core.SafeJson
+import com.bobos.shell.core.SafeJson.mapObjects
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,7 +13,7 @@ import android.os.Bundle
 import android.os.Process
 import android.widget.Toast
 import androidx.core.graphics.drawable.toBitmap
-import com.bobos.shell.lab.AppEntry
+import com.bobos.shell.core.AppEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,13 +36,10 @@ object Shortcuts {
 
     fun isShortcut(pkg: String) = pkg.startsWith(PREFIX)
 
-    fun all(context: Context): List<Item> = runCatching {
-        val arr = JSONArray(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
+    fun all(context: Context): List<Item> =
+        SafeJson.array(context.getSharedPreferences(FILE, Context.MODE_PRIVATE), KEY).mapObjects { o ->
             Item(o.getString("key"), o.getString("label"), o.getString("owner"), o.optString("sid").ifBlank { null }, o.optString("uri").ifBlank { null })
         }
-    }.getOrDefault(emptyList())
 
     private fun save(context: Context, list: List<Item>) {
         val arr = JSONArray()
@@ -66,7 +65,7 @@ object Shortcuts {
         icon?.let { bmp -> runCatching { iconFile(context, item.key).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
         // New shortcuts go straight onto Favorites so they appear on Home.
         if (!HomePrefs.isFavorite(context, PREFIX + item.key)) HomePrefs.toggleFavorite(context, PREFIX + item.key)
-        AppCatalog.apps(context, reload = true)
+        AppCatalog.refresh(context)
     }
 
     fun remove(context: Context, pkg: String) {
@@ -74,7 +73,7 @@ object Shortcuts {
         save(context, all(context).filter { it.key != key })
         iconFile(context, key).delete()
         if (HomePrefs.isFavorite(context, pkg)) HomePrefs.toggleFavorite(context, pkg)
-        AppCatalog.apps(context, reload = true)
+        AppCatalog.refresh(context)
     }
 
     /** Opens a shortcut; [options] can carry window bounds for PC mode. */

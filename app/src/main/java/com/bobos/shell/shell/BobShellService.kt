@@ -38,14 +38,23 @@ class BobShellService : AccessibilityService() {
     private var foregroundKey: String? = null
 
     /** The app set as the home screen right now (Bob OS Home or Huawei's launcher). */
-    private fun defaultHomePackage(): String? = runCatching {
-        packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
-        )?.activityInfo?.packageName
-    }.getOrNull()
+    private fun defaultHomePackage(): String? {
+        // Asked on every window change, so the answer is kept for a few seconds.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - homeCheckedAt < 5_000) return homePackage
+        homeCheckedAt = now
+        homePackage = runCatching {
+            packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            )?.activityInfo?.packageName
+        }.getOrNull()
+        return homePackage
+    }
+
+    private var homePackage: String? = null
+    private var homeCheckedAt = -10_000L
     private var dock: DockOverlay? = null
-    private var glassPanel: GlassTestPanel? = null
     private var switcher: AppSwitcher? = null
     private var panels: Panels? = null
     private var edges: EdgePulls? = null
@@ -61,6 +70,7 @@ class BobShellService : AccessibilityService() {
     private var screenMode = ScreenMode.HOME
     private var snap: SnapController? = null
     private val captureHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -102,24 +112,34 @@ class BobShellService : AccessibilityService() {
             onDock = { if (DockPins.isDockEnabled(this)) dock?.revealFromGesture() },
             onHome = {
                 panels?.hide()
-                switcher?.hide()
+            switcher?.hide()
                 performGlobalAction(GLOBAL_ACTION_HOME)
             },
             onSwitcher = { if (switcher?.isShowing != true) toggleSwitcher() },
             onPreviousApp = { openPreviousApp() },
         )
-        glassPanel = GlassTestPanel(this)
         paused = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_PAUSED, false)
-        registerReceiver(controlReceiver, IntentFilter().apply {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val filter = IntentFilter().apply {
             addAction(ACTION_PAUSE)
             addAction(ACTION_RESUME)
             addAction(ACTION_SWITCHER)
             addAction(ACTION_PANEL)
-            if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            if (debuggable) {
                 addAction(ACTION_FLYOUT)
                 addAction(ACTION_POWER_TEST)
             }
-        })
+        }
+        // Only Bob OS itself may drive the shell. Test builds stay open so QA can script them over ADB.
+        if (debuggable) registerReceiver(controlReceiver, filter)
+        else registerReceiver(controlReceiver, filter, CONTROL_PERMISSION, null)
+        // The helper can start (or stop) long after the shell: follow it.
+        com.bobos.shell.power.BobPower.onChange = { up ->
+            mainHandler.post {
+                if (up) applyStatusBar()
+                refreshStrip()
+            }
+        }
         if (!paused && DockPins.isDockEnabled(this)) dock?.show()
         syncEdges()
         postStatusNotification()
@@ -128,10 +148,18 @@ class BobShellService : AccessibilityService() {
         InputLog.add("SHELL service connected (paused=$paused)")
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        // Switched off in Accessibility settings: hand the status bar back right away.
+        ShellHealth.restoreStatusBar()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        com.bobos.shell.power.BobPower.onChange = null
+        mainHandler.removeCallbacksAndMessages(null)
+        captureHandler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(controlReceiver) }
         dock?.hide()
-        glassPanel?.hide()
         switcher?.hide()
         panels?.hide()
         edges?.hide()
@@ -139,7 +167,7 @@ class BobShellService : AccessibilityService() {
         snap?.release()
         strip?.hide()
         // Give the status bar back when the shell stops.
-        if (Privileged.ready) Privileged.exec("cmd statusbar send-disable-flag none")
+        ShellHealth.restoreStatusBar()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -161,7 +189,6 @@ class BobShellService : AccessibilityService() {
         dock?.onDisplayChanged()
         strip?.onDisplayChanged()
         syncEdges()
-        glassPanel?.hide()
     }
 
     // ------------------------------------------------------------- pause
@@ -171,9 +198,10 @@ class BobShellService : AccessibilityService() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_PAUSED, value).apply()
         if (value) {
             dock?.hide()
-            glassPanel?.hide()
             switcher?.hide()
             panels?.hide()
+            // Snap preview and layouts flyout too: paused means nothing of ours on screen.
+            snap?.release()
             edges?.hide()
             gestures?.hide()
             strip?.hide()
@@ -224,12 +252,6 @@ class BobShellService : AccessibilityService() {
         if (!paused && DockPins.isDockEnabled(this)) d.show() else d.hide()
     }
 
-    fun showGlass(settings: GlassTestSettings) {
-        if (!paused) glassPanel?.show(settings)
-    }
-
-    fun hideGlass() = glassPanel?.hide()
-
     fun suppressDock(value: Boolean) {
         homeSheetOpen = value
         dock?.setSuppressed(homeSheetOpen || stripActive)
@@ -239,12 +261,12 @@ class BobShellService : AccessibilityService() {
      * Full screen or split: the dock collapses to the bottom bar.
      * Home or windows: the full dock.
      */
-    private fun updateScreenMode() {
+    private fun updateScreenMode(current: List<android.view.accessibility.AccessibilityWindowInfo>? = null) {
         val s = resources.displayMetrics
         val w = s.widthPixels
         val h = s.heightPixels
         val appRects = runCatching {
-            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            (current ?: windows).filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
                 .map { android.graphics.Rect().also { r -> it.getBoundsInScreen(r) } }
         }.getOrDefault(emptyList())
         val onHome = foregroundKey?.endsWith("/true") == true
@@ -280,6 +302,8 @@ class BobShellService : AccessibilityService() {
         if (!st.isShowing) return
         if (Privileged.ready) {
             Windows.list { tasks ->
+                // Unknown (helper busy or gone): keep what the bar shows.
+                if (tasks == null) return@list
                 val open = tasks.filter { RecentApps.isLaunchable(this, it.packageName) }.distinctBy { it.packageName }
                     .mapNotNull { com.bobos.shell.home.AppCatalog.find(this, it.packageName) }
                 st.update(open, foregroundPkg)
@@ -316,13 +340,13 @@ class BobShellService : AccessibilityService() {
             android.widget.Toast.makeText(this, "Snap layouts need Shizuku. Set it up in Bob OS settings.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
-        Windows.list { tasks -> tasks.firstOrNull { it.visible && it.freeform }?.let { flyout?.show(it) } }
+        Windows.list { tasks -> tasks?.firstOrNull { it.visible && it.freeform }?.let { flyout?.show(it) } }
     }
 
     /** Swipe along the bottom edge: back to the app used before this one. */
     private fun openPreviousApp() {
         val prev = RecentApps.forDock(this, setOfNotNull(foregroundPkg), limit = 1).firstOrNull() ?: return
-        com.bobos.shell.lab.WindowLauncher.launchNormal(this, prev)
+        com.bobos.shell.core.WindowLauncher.launchNormal(this, prev)
     }
 
     fun togglePanel(kind: PanelKind) {
@@ -522,13 +546,17 @@ class BobShellService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // Keyboard shown or hidden: the dock must never cover it.
-            val ime = runCatching { windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } }.getOrDefault(false)
+            // One read of the window list per event; everything below shares it.
+            val now = runCatching { windows }.getOrDefault(emptyList())
+            val ime = now.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
             if (ime != imeVisible) {
                 imeVisible = ime
                 dock?.setImeVisible(ime)
+                // The bottom bar must never sit on top of the keyboard.
+                strip?.setImeVisible(ime)
             }
-            if (!paused) runCatching { snap?.onWindowsChanged(windows) }
-            if (!paused) updateScreenMode()
+            if (!paused) runCatching { snap?.onWindowsChanged(now) }
+            if (!paused) updateScreenMode(now)
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -583,6 +611,9 @@ class BobShellService : AccessibilityService() {
         const val ACTION_PANEL = "com.bobos.shell.PANEL"
         const val ACTION_FLYOUT = "com.bobos.shell.FLYOUT"
         const val ACTION_POWER_TEST = "com.bobos.shell.POWER_TEST"
+
+        /** Signature permission: only apps signed like Bob OS can send shell commands. */
+        const val CONTROL_PERMISSION = "com.bobos.shell.permission.CONTROL"
 
         @Volatile
         var running: Boolean = false

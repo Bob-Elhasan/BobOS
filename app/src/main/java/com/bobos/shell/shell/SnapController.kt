@@ -11,8 +11,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.ui.BobGlass
 import com.bobos.shell.ui.GlassDrawable
 import kotlin.math.abs
@@ -80,7 +80,7 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
         hidePreview()
         if (!Privileged.ready) return
         Windows.list { tasks ->
-            val task = tasks.filter { it.visible && it.freeform }.minByOrNull { t ->
+            val task = tasks?.filter { it.visible && it.freeform }?.minByOrNull { t ->
                 abs(t.bounds.left - r.left) + abs(t.bounds.top - r.top) + abs(t.bounds.width() - r.width())
             } ?: return@list
             when (zone) {

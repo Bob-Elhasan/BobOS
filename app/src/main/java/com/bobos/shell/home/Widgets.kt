@@ -1,5 +1,7 @@
 package com.bobos.shell.home
 
+import com.bobos.shell.core.SafeJson
+import com.bobos.shell.core.SafeJson.mapObjects
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -24,13 +26,10 @@ object WidgetStore {
     const val HOST_ID = 1024
     const val COLUMNS = 6
 
-    fun load(context: Context): List<PlacedWidget> = runCatching {
-        val arr = JSONArray(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
+    fun load(context: Context): List<PlacedWidget> =
+        SafeJson.array(context.getSharedPreferences(FILE, Context.MODE_PRIVATE), KEY).mapObjects { o ->
             PlacedWidget(o.getInt("id"), o.getInt("col"), o.getInt("row"), o.getInt("w"), o.getInt("h"))
         }
-    }.getOrDefault(emptyList())
 
     fun save(context: Context, list: List<PlacedWidget>) {
         val arr = JSONArray()

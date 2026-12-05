@@ -497,7 +497,7 @@ fun AboutPage(developer: Boolean, onDeveloper: (Boolean) -> Unit) {
             modifier = Modifier.clickable { context.startActivity(Intent(context, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
         )
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-        SwitchRow("Developer options", "Shows the labs: device, window, input and design tests", developer, onDeveloper)
+        SwitchRow("Developer options", "Shows the labs: device, window and input tests", developer, onDeveloper)
     }
     SettingsGroup(footer = "Bob OS is based on Taskbar by Braden Farmer (Apache 2.0).") {
         ListItem(
@@ -515,7 +515,6 @@ fun bobOsPages(
     deviceLab: @Composable () -> Unit,
     windowLab: @Composable () -> Unit,
     inputLab: @Composable () -> Unit,
-    designLab: @Composable () -> Unit,
 ): List<PageGroup> = buildList {
     add(
         PageGroup(
@@ -548,7 +547,6 @@ fun bobOsPages(
                     Page("Device Lab", Icons.Filled.DeveloperBoard, scrolls = false) { deviceLab() },
                     Page("Window Lab", Icons.Filled.Apps, scrolls = false) { windowLab() },
                     Page("Input Lab", Icons.Filled.TouchApp, scrolls = false) { inputLab() },
-                    Page("Design Lab", Icons.Filled.Brush, scrolls = false) { designLab() },
                 ),
             ),
         )

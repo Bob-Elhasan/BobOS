@@ -30,6 +30,7 @@ object Privileged {
     }
 
     private val io = Executors.newSingleThreadExecutor()
+    private val readers = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     private const val REQUEST = 4242
 
@@ -53,10 +54,13 @@ object Privileged {
         runCatching { Shizuku.requestPermission(REQUEST) }
     }
 
-    /** Runs a shell command as the shell user. Blocking: call off the main thread. */
+    /**
+     * Runs a shell command as the shell user. Blocking: call off the main thread.
+     * Null means the command could not be run or did not finish in [timeoutMs].
+     */
     fun execBlocking(command: String, timeoutMs: Long = 4000): String? {
         if (com.bobos.shell.power.BobPower.available) {
-            com.bobos.shell.power.BobPower.execBlocking(command)?.let { return it }
+            com.bobos.shell.power.BobPower.execBlocking(command, timeoutMs)?.let { return it }
         }
         if (!shizukuReady) return null
         return runCatching {
@@ -68,9 +72,15 @@ object Privileged {
             )
             m.isAccessible = true
             val p = m.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-            val out = p.inputStream.bufferedReader().readText()
-            p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            out
+            // Read on a helper thread: a command that hangs must not hang the caller.
+            val reader = readers.submit<String> { p.inputStream.bufferedReader().use { it.readText() } }
+            try {
+                reader.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (e: Exception) {
+                reader.cancel(true)
+                runCatching { p.destroy() }
+                throw e
+            }
         }.onFailure { android.util.Log.w("BobOS", "shell failed: $command", it) }.getOrNull()
     }
 
@@ -96,36 +106,16 @@ data class TaskWindow(
 /** Window control on top of [Privileged]. */
 object Windows {
 
-    private val rootRe = Regex("""RootTask id=(\d+) bounds=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]""")
-    private val taskRe = Regex("""taskId=(\d+): ([\w.]+)/\S+ bounds=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)] userId=\d+ visible=(true|false)""")
-
-    fun parse(output: String): List<TaskWindow> {
-        val result = ArrayList<TaskWindow>()
-        var root = -1
-        var freeform = false
-        output.lineSequence().forEach { line ->
-            rootRe.find(line)?.let {
-                root = it.groupValues[1].toInt()
-                freeform = false
-                return@forEach
-            }
-            if (line.contains("mWindowingMode=freeform")) freeform = true
-            taskRe.find(line)?.let { m ->
-                val g = m.groupValues
-                result += TaskWindow(
-                    taskId = g[1].toInt(),
-                    rootTaskId = root,
-                    packageName = g[2],
-                    bounds = Rect(g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].toInt()),
-                    visible = g[7] == "true",
-                    freeform = freeform,
-                )
-            }
-        }
-        return result
+    /** Null when [output] is not a window list (failed or denied command). */
+    fun parse(output: String?): List<TaskWindow>? = com.bobos.shell.core.WindowParser.parse(output)?.map {
+        TaskWindow(it.taskId, it.rootTaskId, it.packageName, Rect(it.left, it.top, it.right, it.bottom), it.visible, it.freeform)
     }
 
-    fun list(done: (List<TaskWindow>) -> Unit) = Privileged.exec("am stack list") { done(parse(it.orEmpty())) }
+    /** The real windows right now. Blocking. Null when they could not be read. */
+    fun listBlocking(): List<TaskWindow>? = parse(Privileged.execBlocking("am stack list"))
+
+    /** [done] gets null when the windows could not be read: unknown, not "none". */
+    fun list(done: (List<TaskWindow>?) -> Unit) = Privileged.exec("am stack list") { done(parse(it)) }
 
     fun resize(taskId: Int, r: Rect, done: (() -> Unit)? = null) =
         Privileged.exec("am task resize $taskId ${r.left} ${r.top} ${r.right} ${r.bottom}") { done?.invoke() }

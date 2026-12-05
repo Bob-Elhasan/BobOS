@@ -22,8 +22,8 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.bobos.shell.InputLog
-import com.bobos.shell.lab.AppEntry
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.AppEntry
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.ui.BobGlass
 import com.bobos.shell.ui.GlassDrawable
 
@@ -83,10 +83,11 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = restingY()
         }
+        populate(layout)
+        // If the system refuses the window, stay hidden instead of crashing the shell.
+        if (runCatching { wm.addView(layout, lp) }.isFailure) return
         root = layout
         params = lp
-        populate(layout)
-        wm.addView(layout, lp)
         applyGlass(layout)
         visible = true
         addStrip()
@@ -95,6 +96,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     fun hide() {
         handler.removeCallbacksAndMessages(null)
+        springs.values.forEach { it.cancel() }
+        springs.clear()
         root?.let { runCatching { wm.removeView(it) } }
         strip?.let { runCatching { wm.removeView(it) } }
         root = null
@@ -374,8 +377,13 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         if (shouldAutoHide()) handler.postDelayed(hideRunnable, delayMs)
     }
 
+    /** One running spring per property: a new move replaces the old one instead of fighting it. */
+    private val springs = HashMap<DynamicAnimation.ViewProperty, SpringAnimation>()
+
     private fun spring(view: View, property: DynamicAnimation.ViewProperty, target: Float, end: (() -> Unit)? = null) {
+        springs.remove(property)?.cancel()
         SpringAnimation(view, property, target).apply {
+            springs[property] = this
             spring = SpringForce(target).setDampingRatio(BobGlass.springDefault.damping).setStiffness(BobGlass.springDefault.stiffness)
             if (end != null) addEndListener { _, canceled, _, _ -> if (!canceled) end() }
             start()

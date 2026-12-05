@@ -1,10 +1,12 @@
 package com.bobos.shell.home
 
+import com.bobos.shell.core.SafeJson
+import com.bobos.shell.core.SafeJson.mapObjects
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,20 +67,15 @@ object HomePrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(FAVORITES, list.joinToString(",")).apply()
     }
 
-    fun workspaces(context: Context): List<Workspace> = runCatching {
-        val arr = JSONArray(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(WORKSPACES, "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            val slots = o.getJSONArray("slots")
-            Workspace(
-                o.getString("name"),
-                (0 until slots.length()).map { j ->
-                    val s = slots.getJSONObject(j)
-                    s.getString("pkg") to Snap.valueOf(s.getString("snap"))
-                },
-            )
+    fun workspaces(context: Context): List<Workspace> =
+        SafeJson.array(context.getSharedPreferences(FILE, Context.MODE_PRIVATE), WORKSPACES).mapObjects { o ->
+            val slots = (o.optJSONArray("slots") ?: JSONArray()).mapObjects { s ->
+                // A position this build doesn't know opens as a centered window instead of dropping the app.
+                val snap = Snap.entries.firstOrNull { it.name == s.optString("snap") } ?: Snap.CENTER
+                s.getString("pkg") to snap
+            }
+            Workspace(o.getString("name"), slots)
         }
-    }.getOrDefault(emptyList())
 
     private fun saveAll(context: Context, list: List<Workspace>) {
         val arr = JSONArray()

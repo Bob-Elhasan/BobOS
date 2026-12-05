@@ -19,9 +19,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.bobos.shell.R
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.lab.AppEntry
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.AppEntry
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.ui.BobTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -120,10 +120,20 @@ class TaskbarStrip(
             gravity = Gravity.BOTTOM
             y = restingY()
         }
+        // Only count the bar as shown if the system accepted it.
+        if (runCatching { wm.addView(bar, lp) }.isFailure) return
         root = bar
-        runCatching { wm.addView(bar, lp) }
+        bar.visibility = if (imeUp) View.GONE else View.VISIBLE
         populate()
         handler.post(tick)
+    }
+
+    private var imeUp = false
+
+    /** The on-screen keyboard owns the bottom of the screen while it is up. */
+    fun setImeVisible(value: Boolean) {
+        imeUp = value
+        root?.visibility = if (value) View.GONE else View.VISIBLE
     }
 
     fun hide() {

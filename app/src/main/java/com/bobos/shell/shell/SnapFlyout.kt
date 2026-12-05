@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.ui.BobGlass
 
 /**

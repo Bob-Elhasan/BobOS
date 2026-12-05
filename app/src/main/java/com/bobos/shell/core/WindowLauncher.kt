@@ -1,4 +1,4 @@
-package com.bobos.shell.lab
+package com.bobos.shell.core
 
 import android.app.ActivityOptions
 import android.content.Context

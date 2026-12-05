@@ -99,9 +99,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import com.bobos.shell.MainActivity
-import com.bobos.shell.lab.AppEntry
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.AppEntry
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.DockPins
 import com.bobos.shell.ui.BobGlass
@@ -259,6 +259,8 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // If the shell was killed while it had the status bar emptied, give it back.
+        com.bobos.shell.shell.ShellHealth.check(this)
         state.reload++
     }
 
@@ -310,7 +312,8 @@ private fun Home(state: HomeState) {
     var toast by remember { mutableStateOf<String?>(null) }
 
     val reload = state.reload
-    val apps = remember(reload) { AppCatalog.apps(context, reload = true) }
+    val catalog = AppCatalog.version.intValue
+    val apps = remember(reload, catalog) { AppCatalog.apps(context) }
     var favorites by remember(reload) { mutableStateOf(HomePrefs.favorites(context)) }
     var workspaces by remember(reload) { mutableStateOf(HomePrefs.workspaces(context)) }
 

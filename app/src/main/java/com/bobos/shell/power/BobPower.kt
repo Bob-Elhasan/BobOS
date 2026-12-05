@@ -26,6 +26,16 @@ object BobPower {
     var available = false
         private set
 
+    /** Told (on a background thread) each time the helper appears or goes away. */
+    @Volatile
+    var onChange: ((Boolean) -> Unit)? = null
+
+    private fun setAvailable(value: Boolean) {
+        if (available == value) return
+        available = value
+        runCatching { onChange?.invoke(value) }
+    }
+
     private var tokenFile: File? = null
     private val poller = Executors.newSingleThreadScheduledExecutor()
     private var started = false
@@ -37,11 +47,11 @@ object BobPower {
         tokenFile = File(dir ?: File(BobPowerServer.TOKEN_DIR), "power_token")
         if (started) return
         started = true
-        poller.scheduleWithFixedDelay({ available = ping() }, 0, 5, TimeUnit.SECONDS)
+        poller.scheduleWithFixedDelay({ runCatching { setAvailable(ping()) } }, 0, 5, TimeUnit.SECONDS)
     }
 
     /** Check right now (blocking, background threads only). */
-    fun refreshBlocking(): Boolean = ping().also { available = it }
+    fun refreshBlocking(): Boolean = ping().also { setAvailable(it) }
 
     private fun token(): String? = runCatching { tokenFile?.readText()?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
 
@@ -50,19 +60,30 @@ object BobPower {
     var lastError: String? = null
         private set
 
-    private fun talk(request: String): String? {
-        val t = token() ?: run {
+    private fun talk(request: String, readTimeoutMs: Int = 3_000): String? {
+        val key = token() ?: run {
             lastError = "no key file at ${tokenFile?.path} (exists=${tokenFile?.exists()})"
             return null
         }
         return runCatching {
             Socket().use { s ->
                 s.connect(InetSocketAddress("127.0.0.1", BobPowerServer.PORT), 800)
-                s.soTimeout = 12_000
+                s.soTimeout = 2_000
                 val out = PrintWriter(s.getOutputStream(), true)
                 val input = BufferedReader(InputStreamReader(s.getInputStream()))
-                out.println("TOKEN $t")
+                val appNonce = PowerProtocol.nonce()
+                out.println("HELLO $appNonce")
+                val chal = input.readLine()?.split(' ')
+                // Whoever holds the port must prove it has the key, or it is not our helper.
+                if (chal == null || chal.size != 3 || chal[0] != "CHAL" ||
+                    !PowerProtocol.same(chal[2], PowerProtocol.helperProof(key, appNonce))
+                ) {
+                    lastError = "the program on port ${BobPowerServer.PORT} is not Bob Power (restart Bob Power)"
+                    return@use null
+                }
+                out.println("AUTH ${PowerProtocol.appProof(key, chal[1], appNonce)}")
                 out.println(request)
+                s.soTimeout = readTimeoutMs
                 input.readLine().also { lastError = if (it == null) "no reply" else null }
             }
         }.onFailure { lastError = "${it.javaClass.simpleName}: ${it.message}" }.getOrNull()
@@ -70,10 +91,22 @@ object BobPower {
 
     private fun ping(): Boolean = talk("PING") == "PONG"
 
-    /** Runs an allowed command as the shell user. Blocking: background threads only. */
-    fun execBlocking(command: String): String? {
-        val reply = talk("EXEC " + Base64.getEncoder().encodeToString(command.toByteArray())) ?: return null
-        if (!reply.startsWith("OK ")) return null
-        return String(Base64.getDecoder().decode(reply.removePrefix("OK ")))
+    /**
+     * Runs an allowed command as the shell user. Blocking: background threads only.
+     * Null when the helper is gone, refused the command, or it timed out.
+     */
+    fun execBlocking(command: String, timeoutMs: Long = 4000): String? {
+        val encoded = Base64.getEncoder().encodeToString(command.toByteArray())
+        val reply = talk("EXEC $encoded $timeoutMs", readTimeoutMs = (timeoutMs + 1500).toInt())
+        if (reply == null) {
+            // The helper stopped answering: say so now instead of at the next poll.
+            setAvailable(false)
+            return null
+        }
+        if (!reply.startsWith("OK")) {
+            lastError = "helper answered $reply for: $command"
+            return null
+        }
+        return runCatching { String(Base64.getDecoder().decode(reply.removePrefix("OK").trim())) }.getOrNull()
     }
 }

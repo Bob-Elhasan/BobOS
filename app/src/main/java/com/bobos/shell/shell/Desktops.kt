@@ -7,7 +7,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.WindowLauncher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -43,6 +43,7 @@ object Desktops {
     /** Last picture of each desktop, for the overview. Memory only. */
     private val thumbs = HashMap<Long, Bitmap>()
 
+    @Synchronized
     fun all(c: Context): List<Desktop> {
         load(c)
         return list.toList()
@@ -59,20 +60,19 @@ object Desktops {
         if (loaded) return
         loaded = true
         val p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        runCatching {
-            val arr = JSONArray(p.getString("desktops", "[]"))
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val ws = o.getJSONArray("windows")
-                list += Desktop(
-                    o.getLong("id"),
-                    (0 until ws.length()).map { j ->
-                        val w = ws.getJSONObject(j)
-                        val b = w.optJSONArray("b")?.let { Rect(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
-                        DesktopWindow(w.getString("pkg"), b, w.optBoolean("ff"))
-                    },
-                )
+        val arr = runCatching { JSONArray(p.getString("desktops", "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until arr.length()) {
+            // Each desktop and window is read on its own: one bad entry is skipped, the rest stay.
+            val o = arr.optJSONObject(i) ?: continue
+            val ws = o.optJSONArray("windows") ?: JSONArray()
+            val windows = (0 until ws.length()).mapNotNull { j ->
+                runCatching {
+                    val w = ws.getJSONObject(j)
+                    val b = w.optJSONArray("b")?.let { Rect(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
+                    DesktopWindow(w.getString("pkg"), b, w.optBoolean("ff"))
+                }.getOrNull()
             }
+            list += Desktop(o.optLong("id", System.currentTimeMillis() + i), windows)
         }
         if (list.isEmpty()) list += Desktop(System.currentTimeMillis(), emptyList())
         current = p.getInt("current", 0).coerceIn(0, list.lastIndex)
@@ -97,6 +97,7 @@ object Desktops {
     fun packagesOn(c: Context, index: Int): List<String> = all(c).getOrNull(index)?.windows?.map { it.pkg }.orEmpty()
 
     /** An app came to the front: it now lives on the current desktop. */
+    @Synchronized
     fun noteForeground(c: Context, pkg: String) {
         if (switching) return
         load(c)
@@ -108,6 +109,7 @@ object Desktops {
     }
 
     /** An app was closed: forget it everywhere. */
+    @Synchronized
     fun forget(c: Context, pkg: String) {
         load(c)
         for (i in list.indices) list[i] = list[i].copy(windows = list[i].windows.filter { it.pkg != pkg })
@@ -118,8 +120,13 @@ object Desktops {
      * Updates the current desktop from the real windows (Bob Power): visible
      * ones belong here, in their real order and position; closed apps go.
      */
+    @Synchronized
     fun sync(c: Context, tasks: List<TaskWindow>) {
         if (switching) return
+        syncLocked(c, tasks)
+    }
+
+    private fun syncLocked(c: Context, tasks: List<TaskWindow>) {
         load(c)
         val alive = tasks.map { it.packageName }.toSet()
         for (i in list.indices) list[i] = list[i].copy(windows = list[i].windows.filter { it.pkg in alive })
@@ -138,6 +145,7 @@ object Desktops {
     }
 
     /** New empty desktop at the end. Returns its index. */
+    @Synchronized
     fun add(c: Context): Int {
         load(c)
         list += Desktop(System.currentTimeMillis(), emptyList())
@@ -146,6 +154,7 @@ object Desktops {
     }
 
     /** Removes a desktop; its windows move to the one before it (or the first). */
+    @Synchronized
     fun remove(c: Context, index: Int) {
         load(c)
         if (list.size <= 1 || index !in list.indices) return
@@ -159,6 +168,7 @@ object Desktops {
     }
 
     /** Moves an app to another desktop. */
+    @Synchronized
     fun move(c: Context, pkg: String, to: Int) {
         load(c)
         if (to !in list.indices) return
@@ -178,16 +188,28 @@ object Desktops {
         if (target !in list.indices || (target == current && !force) || switching) return
         switching = true
         io.execute {
-            // Remember exactly where things are on the desktop being left.
-            if (Privileged.ready) {
-                val tasks = Windows.parse(Privileged.execBlocking("am stack list").orEmpty())
+            try {
+                switchBlocking(service, target)
+            } catch (t: Throwable) {
+                android.util.Log.w("BobOS", "desktop switch failed", t)
+            } finally {
                 switching = false
-                sync(service, tasks)
-                switching = true
+                onDone?.let { main.post(it) }
             }
-            current = target
-            save(service)
-            val windows = list[target].windows
+        }
+    }
+
+    private fun switchBlocking(service: AccessibilityService, target: Int) {
+        run {
+            // Remember exactly where things are on the desktop being left.
+            // A failed read is "unknown": keep what is saved instead of wiping it.
+            val tasks = if (Privileged.ready) Windows.listBlocking() else null
+            val windows = synchronized(this) {
+                if (tasks != null) syncLocked(service, tasks)
+                current = target
+                save(service)
+                list[target].windows
+            }
             main.post {
                 service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 DesktopHud.show(service, target, list.size)
@@ -199,13 +221,11 @@ object Desktops {
                 Thread.sleep(260)
                 val b = w.bounds
                 if (w.freeform && b != null && Privileged.ready) {
-                    val task = Windows.parse(Privileged.execBlocking("am stack list").orEmpty()).firstOrNull { it.packageName == w.pkg }
+                    val task = Windows.listBlocking()?.firstOrNull { it.packageName == w.pkg }
                     task?.let { Privileged.execBlocking("am task resize ${it.taskId} ${b.left} ${b.top} ${b.right} ${b.bottom}") }
                 }
             }
             Thread.sleep(400)
-            switching = false
-            onDone?.let { main.post(it) }
         }
     }
 }

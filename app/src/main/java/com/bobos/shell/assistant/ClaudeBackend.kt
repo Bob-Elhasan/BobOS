@@ -100,6 +100,17 @@ class ClaudeBackend(private val context: Context, apiKey: String, private val mo
                 onText(note)
                 return full.toString()
             }
+            if (stop == "max_tokens") {
+                val note = "\n\n(The answer was cut off at the length limit. Say \"continue\" for the rest.)"
+                full.append(note)
+                onText(note)
+                return full.toString()
+            }
+            if (stop == "pause_turn") {
+                // A server tool (web search) is still running: hand the turn back as it is.
+                params.addMessage(message)
+                return@repeat
+            }
             if (stop != "tool_use") return full.toString()
 
             params.addMessage(message)

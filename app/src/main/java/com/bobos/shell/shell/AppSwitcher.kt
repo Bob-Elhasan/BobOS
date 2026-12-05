@@ -85,9 +85,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.scale
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.lab.AppEntry
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.AppEntry
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.ui.BobGlass
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -155,14 +155,24 @@ class AppSwitcher(private val service: BobShellService) {
         var shot: Bitmap? = null
         var tasks: List<TaskWindow>? = null
         var parts = 0
-        val needed = if (Privileged.ready) 2 else 1
+        val power = Privileged.ready
+        val needed = if (power) 2 else 1
         val gen = ++generation
+        var built = false
+        val finish = {
+            if (!built && gen == generation) {
+                built = true
+                build(shot, tasks)
+            }
+        }
         val ready = {
             parts++
-            if (parts == needed && gen == generation) build(shot, tasks)
+            if (parts >= needed) finish()
         }
         Thumbnails.captureScreen(service) { shot = it; ready() }
-        if (Privileged.ready) Windows.list { tasks = it; ready() }
+        if (power) Windows.list { tasks = it; ready() }
+        // Never sit on "loading": show what we have if a helper is slow.
+        android.os.Handler(service.mainLooper).postDelayed({ finish() }, 1500)
     }
 
     /** Alt+Tab pressed again while the overview is up. */

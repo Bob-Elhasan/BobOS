@@ -6,9 +6,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.lab.AppEntry
-import com.bobos.shell.lab.Snap
-import com.bobos.shell.lab.WindowLauncher
+import com.bobos.shell.core.AppEntry
+import com.bobos.shell.core.Snap
+import com.bobos.shell.core.WindowLauncher
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Privileged
 import com.bobos.shell.shell.ShellAction
@@ -101,8 +101,7 @@ object AssistantTools {
     private fun snapOf(p: Any?): Snap? = (p as? String)?.let { s -> Snap.entries.firstOrNull { it.name.equals(s.trim(), true) } }
 
     private fun windowFor(c: Context, name: String) = run {
-        val out = Privileged.execBlocking("am stack list") ?: return@run null
-        val wins = Windows.parse(out).filter { it.visible || it.freeform }
+        val wins = Windows.listBlocking()?.filter { it.visible || it.freeform } ?: return@run null
         val pkg = findApp(c, name)?.packageName ?: name
         wins.firstOrNull { it.packageName == pkg } ?: wins.firstOrNull { it.packageName.contains(name.lowercase()) }
     }
@@ -122,7 +121,7 @@ object AssistantTools {
             "list_apps" -> AppCatalog.apps(c).joinToString(", ") { it.label }
             "list_open_windows" -> {
                 if (!Privileged.ready) return "error: Bob Power is off, so windows can't be listed."
-                val wins = Windows.parse(Privileged.execBlocking("am stack list").orEmpty())
+                val wins = Windows.listBlocking() ?: return "error: the window list could not be read. Try again."
                 if (wins.isEmpty()) "no open windows" else wins.joinToString("\n") {
                     val label = AppCatalog.apps(c).firstOrNull { a -> a.packageName == it.packageName }?.label ?: it.packageName
                     "$label (${it.packageName}) bounds=${it.bounds.toShortString()} ${if (it.freeform) "window" else "full screen"}${if (it.visible) "" else " hidden"}"

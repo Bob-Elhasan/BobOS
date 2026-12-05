@@ -18,7 +18,7 @@ adb shell wm size
 adb shell settings put system user_rotation 0
 adb shell settings put system accelerometer_rotation 0
 
-adb install -r -g BobOS.apk
+adb install -r -g BobOS-debug.apk
 
 # Sample data: first launcher apps on the emulator become pins, favorites and a workspace.
 mapfile -t APPS < <(adb shell cmd package query-activities --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
@@ -125,7 +125,11 @@ shot 17-settings-home-dock 4
 # Portrait.
 adb shell input keyevent KEYCODE_HOME
 adb shell settings put system user_rotation 1
-shot 08-home-portrait 4
+adb shell wm size 1840x2800
+shot 08-home-portrait 6
+adb shell wm size reset
+adb shell settings put system user_rotation 0
+sleep 3
 
 adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null
 adb logcat -d | grep -iE "bobos|AndroidRuntime" | tail -300 > "$OUT/bobos-log.txt" 2>/dev/null
@@ -152,7 +156,8 @@ adb shell cat /data/local/tmp/bob_power.log >> "$OUT/power.txt" 2>&1
 echo "== listening sockets" >> "$OUT/power.txt"
 adb shell "netstat -ltn 2>/dev/null || ss -ltn" | grep -E "42420|Proto|State" >> "$OUT/power.txt" 2>&1
 echo "== shell-side ping" >> "$OUT/power.txt"
-adb shell 'printf "TOKEN wrong\nPING\n" | nc -w 2 127.0.0.1 42420' >> "$OUT/power.txt" 2>&1
+# A caller without the key must get nothing useful back.
+adb shell 'printf "HELLO abc\nAUTH wrong\nPING\n" | nc -w 2 127.0.0.1 42420' >> "$OUT/power.txt" 2>&1
 adb shell ls -l /sdcard/Android/data/com.bobos.shell/files/ >> "$OUT/power.txt" 2>&1
 adb shell am broadcast -a com.bobos.shell.POWER_TEST -p $PKG >/dev/null
 sleep 8
@@ -246,3 +251,24 @@ sleep 2
 adb exec-out screencap -p > "$OUT/19-statusbar-disabled.png"
 adb shell cmd statusbar send-disable-flag none >/dev/null 2>&1
 cp "$R" "$OUT/recon.png.txt" 2>/dev/null
+
+# ---------------------------------------------------------------- pass / fail
+# The shrunk build is what goes on the tablet: it must start, open its main
+# screens and keep the Claude SDK working, with nothing crashing on the way.
+adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null
+adb logcat -c
+adb install -r -g BobOS.apk
+adb shell am start -n $PKG/.home.HomeActivity >/dev/null
+shot 30-release-home 6
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true --ez bob_selftest true >/dev/null
+shot 31-release-settings 6
+adb logcat -d -b crash > "$OUT/crash-release.txt" 2>/dev/null
+adb logcat -d -s BobSelfTest > "$OUT/selftest.txt" 2>/dev/null
+
+fail=0
+if grep -q "$PKG" "$OUT/crash.txt"; then echo "FAIL: Bob OS crashed during the screen run"; grep -B2 -A25 "$PKG" "$OUT/crash.txt" | head -80; fail=1; fi
+if grep -q "$PKG" "$OUT/crash-release.txt"; then echo "FAIL: the release build crashed"; head -80 "$OUT/crash-release.txt"; fail=1; fi
+if ! grep -q "BobSelfTest: OK" "$OUT/selftest.txt"; then echo "FAIL: Claude SDK self-test did not pass in the release build"; cat "$OUT/selftest.txt"; fail=1; fi
+if ! grep -q "$PKG" "$OUT/accessibility.txt"; then echo "FAIL: the shell service was not enabled"; fail=1; fi
+echo "result: $([ $fail = 0 ] && echo PASS || echo FAIL)" | tee "$OUT/result.txt"
+exit $fail

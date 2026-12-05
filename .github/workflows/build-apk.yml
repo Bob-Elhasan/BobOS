@@ -2,14 +2,14 @@ name: Build Bob OS APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-apk
+  group: build-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,36 +33,43 @@ jobs:
           path: ~/.android/debug.keystore
           key: bobos-debug-keystore-v1
 
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      # BobOS.apk is the shrunk build for the tablet. BobOS-debug.apk is the same
+      # code unshrunk, with the test hooks the screenshot job drives.
       - name: Build Bob OS
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/*.apk BobOS.apk
-
-      - name: Build legacy Taskbar (PC mode testing until Bob OS PC mode lands)
-        working-directory: legacy/taskbar
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleFreeDebug --no-daemon
-          cp app/build/outputs/apk/free/debug/*.apk ../../BobOS-Taskbar-legacy.apk
+          ./gradlew :app:assembleRelease :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/*.apk BobOS.apk
+          cp app/build/outputs/apk/debug/*.apk BobOS-debug.apk
+          ls -la *.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: BobOS-apk
           path: |
             BobOS.apk
-            BobOS-Taskbar-legacy.apk
+            BobOS-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lint
+          path: app/build/reports/lint-results-debug.*
 
       # Publish to a fixed "latest" release so the tablet can download it
       # from https://github.com/<owner>/<repo>/releases/latest without logging in.
       - name: Publish latest release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest BobOS.apk BobOS-Taskbar-legacy.apk \
+          gh release create latest BobOS.apk \
             --title "Bob OS (build ${{ github.run_number }})" \
-            --notes "Built from ${{ github.sha }}. BobOS.apk is the Bob OS app (Device Lab, Huawei Hub, Bob Keyboard). BobOS-Taskbar-legacy.apk is the old Taskbar-based build." \
+            --notes "Built from ${{ github.sha }}. Install BobOS.apk on the tablet; it updates over any earlier Bob OS build." \
             --latest
 
   # Visual QA: run Bob OS on an Android 12 (API 31) emulator shaped like the
@@ -104,7 +111,7 @@ jobs:
 
       # Screens also go on the release page, so they can be viewed on the tablet.
       - name: Attach screens to the latest release
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload latest screens/*.png screens/recon.txt screens/power.txt --clobber || true
