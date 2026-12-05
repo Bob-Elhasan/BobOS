@@ -120,6 +120,7 @@ fun AppTile(
     onWallpaper: Boolean,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    extra: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -172,7 +173,7 @@ fun AppTile(
                 color = if (selected) colors.onSecondaryContainer else androidx.compose.ui.graphics.Color.Unspecified,
             )
         }
-        AppMenu(app, actions, menu, onDismiss = { menu = false })
+        AppMenu(app, actions, menu, onDismiss = { menu = false }, extra = extra)
     }
 }
 
@@ -187,9 +188,14 @@ fun AppMenu(
     val context = LocalContext.current
     var editApp by remember { mutableStateOf(false) }
     if (editApp) EditAppDialog(app) { editApp = false }
+    val quick = remember(app.packageName, expanded) { if (expanded) AppShortcuts.forApp(context, app.packageName) else emptyList() }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         @Composable
         fun item(label: String, run: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); run() })
+        if (quick.isNotEmpty()) {
+            quick.forEach { s -> item(AppShortcuts.label(s)) { AppShortcuts.start(context, s) } }
+            HorizontalDivider()
+        }
         item("Open") { actions.open(app, null) }
         item("Open in a window") { actions.open(app, Snap.CENTER) }
         item("Open on the left") { actions.open(app, Snap.LEFT) }

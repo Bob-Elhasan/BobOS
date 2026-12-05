@@ -422,6 +422,46 @@ fun HomeDockPage() {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = Bob.Space.sm),
     )
+    LayoutBackupRow { version++ }
+}
+
+/** Save the home setup to a file, or load one back. */
+@Composable
+private fun LayoutBackupRow(onRestored: () -> Unit) {
+    val context = LocalContext.current
+    fun say(s: String) = android.widget.Toast.makeText(context, s, android.widget.Toast.LENGTH_LONG).show()
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            com.bobos.shell.home.LayoutBackup.export(context, uri)
+                .onSuccess { say("Home layout saved.") }
+                .onFailure { say("Couldn't save: ${it.message}") }
+        }
+    }
+    val load = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            com.bobos.shell.home.LayoutBackup.import(context, uri)
+                .onSuccess { lost ->
+                    BobShellService.instance?.syncDock()
+                    onRestored()
+                    say(if (lost > 0) "Layout loaded. $lost widget(s) need adding again." else "Layout loaded.")
+                }
+                .onFailure { say(it.message ?: "Couldn't load that file.") }
+        }
+    }
+    Spacer(Modifier.height(Bob.Space.lg))
+    Text("Backup", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Your desktop, folders, look, icon changes and bar pins in one file. Keep it in Files or cloud storage.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm), modifier = Modifier.padding(top = Bob.Space.sm)) {
+        OutlinedButton(onClick = { runCatching { save.launch("bobos-home-layout.json") } }) { Text("Save layout") }
+        OutlinedButton(onClick = { runCatching { load.launch(arrayOf("application/json", "text/plain", "*/*")) } }) { Text("Load layout") }
+    }
 }
 
 @Composable

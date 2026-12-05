@@ -132,6 +132,7 @@ private fun DesktopPage(
     val scope = rememberCoroutineScope()
     val onPage = items.filter { it.page == page }
     val gridColor = Bob.Wallpaper.textDim
+    var openFolder by remember { mutableStateOf<String?>(null) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cellW = maxWidth / look.columns
@@ -146,8 +147,12 @@ private fun DesktopPage(
         /** Drops [item] dragged by (dx, dy): to a free cell, a swap with another icon, or the next/previous page. */
         fun drop(item: DesktopItem, dx: Float, dy: Float) {
             val x = item.col * cellWpx + dx
-            var col = (x / cellWpx).roundToInt()
-            var row = ((item.row * cellHpx + dy) / cellHpx).roundToInt().coerceIn(0, look.rows - item.h)
+            val fx = x / cellWpx
+            val fy = (item.row * cellHpx + dy) / cellHpx
+            var col = fx.roundToInt()
+            var row = fy.roundToInt().coerceIn(0, look.rows - item.h)
+            // Let go near the middle of another icon: folder. Near its edge: swap.
+            val centered = abs(fx - fx.roundToInt()) < 0.3f && abs(fy - fy.roundToInt()) < 0.3f
             var target = page
             val widthPx = cellWpx * look.columns
             when {
@@ -158,11 +163,14 @@ private fun DesktopPage(
             val others = items.filter { it.key != item.key }
             var moved = item.moved(target, col, row)
             val clash = others.filter { it.overlaps(moved) }
+            val one = clash.singleOrNull()
             val result = when {
                 clash.isEmpty() -> others + moved
-                // Two icons: swap them.
-                item is DesktopItem.App && clash.size == 1 && clash[0] is DesktopItem.App && target == page ->
-                    others.map { if (it.key == clash[0].key) it.moved(item.page, item.col, item.row) else it } + moved
+                item is DesktopItem.App && one is DesktopItem.App && target == page && centered -> Folders.make(items, item, one)
+                item is DesktopItem.App && one is DesktopItem.Folder && target == page && centered -> Folders.add(items, item, one)
+                // Two icons (or an icon and a folder): swap them.
+                item.w == 1 && item.h == 1 && one != null && one.w == 1 && one.h == 1 && target == page ->
+                    others.map { if (it.key == one.key) it.moved(item.page, item.col, item.row) else it } + moved
                 target != page -> {
                     // Next page is busy there: first free spot on it instead.
                     val spot = DesktopStore.firstFree(others, look, item.w, item.h, target) ?: return
@@ -215,6 +223,26 @@ private fun DesktopPage(
                                 )
                             }
                         }
+                        is DesktopItem.Folder -> {
+                            val inside = item.apps.mapNotNull { byPkg[it] }
+                            if (inside.isNotEmpty()) {
+                                DesktopFolder(
+                                    folder = item, apps = inside, look = look, cellW = cellW, cellH = cellH,
+                                    locked = look.locked, page = page,
+                                    onOpen = { openFolder = item.id },
+                                    onDrop = { dx, dy -> drop(item, dx, dy) },
+                                    onMovePage = { to ->
+                                        val spot = DesktopStore.firstFree(items.filter { it.key != item.key }, look, 1, 1, to)
+                                        if (spot != null) {
+                                            onItems(items.map { if (it.key == item.key) item.moved(spot.first, spot.second, spot.third) else it })
+                                            scope.launch { pager.animateScrollToPage(spot.first) }
+                                        }
+                                    },
+                                    onUngroup = { onItems(Folders.ungroup(items, item, look)) },
+                                    onRemove = { onItems(items.filter { it.key != item.key }) },
+                                )
+                            }
+                        }
                         is DesktopItem.Widget -> DesktopWidget(
                             item = item, host = host, cellW = cellW, cellH = cellH, cellWpx = cellWpx, cellHpx = cellHpx,
                             look = look, editing = editing,
@@ -231,6 +259,29 @@ private fun DesktopPage(
                     }
                 }
             }
+        }
+        val folder = onPage.firstOrNull { it is DesktopItem.Folder && it.id == openFolder } as DesktopItem.Folder?
+        if (folder != null) {
+            FolderPopup(
+                folder = folder,
+                apps = folder.apps.mapNotNull { byPkg[it] },
+                actions = actions,
+                onRename = { n -> onItems(items.map { if (it.key == folder.key) folder.copy(name = n) else it }) },
+                onTakeOut = { pkg ->
+                    val after = Folders.takeOut(items, folder, pkg, look)
+                    onItems(after)
+                    if (after.none { it.key == folder.key }) openFolder = null
+                },
+                onMove = { pkg, by ->
+                    val l = folder.apps.toMutableList()
+                    val i = l.indexOf(pkg)
+                    val j = (i + by).coerceIn(0, l.lastIndex)
+                    l.removeAt(i)
+                    l.add(j, pkg)
+                    onItems(items.map { if (it.key == folder.key) folder.copy(apps = l) else it })
+                },
+                onClose = { openFolder = null },
+            )
         }
     }
 }

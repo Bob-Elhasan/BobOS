@@ -57,10 +57,12 @@ fun badgeCount(pkg: String): Int = BobNotificationService.items.value.count { it
 
 /** A dot or count on the icon's top-right corner, per the badge setting. */
 @Composable
-fun IconBadge(pkg: String, style: BadgeStyle, iconSize: Dp, modifier: Modifier = Modifier) {
-    if (style == BadgeStyle.OFF) return
-    val count = badgeCount(pkg)
-    if (count == 0) return
+fun IconBadge(pkg: String, style: BadgeStyle, iconSize: Dp, modifier: Modifier = Modifier) =
+    CountBadge(if (style == BadgeStyle.OFF) 0 else badgeCount(pkg), style, iconSize, modifier)
+
+@Composable
+fun CountBadge(count: Int, style: BadgeStyle, iconSize: Dp, modifier: Modifier = Modifier) {
+    if (style == BadgeStyle.OFF || count <= 0) return
     val colors = MaterialTheme.colorScheme
     if (style == BadgeStyle.DOT) {
         Box(modifier.size(iconSize * 0.22f).clip(CircleShape).background(colors.error).border(Bob.Size.stroke, colors.surface, CircleShape))

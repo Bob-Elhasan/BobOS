@@ -28,8 +28,9 @@ object HomePrefs {
 
     /** Apps on the desktop, in page and grid order. */
     fun favorites(context: Context): List<String> =
-        DesktopStore.load(context).filterIsInstance<DesktopItem.App>()
-            .sortedWith(compareBy({ it.page }, { it.row }, { it.col })).map { it.pkg }
+        DesktopStore.load(context).filter { it is DesktopItem.App || it is DesktopItem.Folder }
+            .sortedWith(compareBy({ it.page }, { it.row }, { it.col }))
+            .flatMap { if (it is DesktopItem.Folder) it.apps else listOf((it as DesktopItem.App).pkg) }
 
     fun isFavorite(context: Context, pkg: String) = DesktopStore.hasApp(context, pkg)
 

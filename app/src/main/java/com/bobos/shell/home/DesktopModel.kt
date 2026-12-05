@@ -35,9 +35,24 @@ sealed class DesktopItem {
         override val key get() = "widget:$id"
     }
 
+    /** A folder of apps in one cell. [id] is stable; [apps] keeps your order. */
+    data class Folder(
+        val id: String,
+        val name: String,
+        val apps: List<String>,
+        override val page: Int,
+        override val col: Int,
+        override val row: Int,
+    ) : DesktopItem() {
+        override val w get() = 1
+        override val h get() = 1
+        override val key get() = "folder:$id"
+    }
+
     fun moved(page: Int, col: Int, row: Int): DesktopItem = when (this) {
         is App -> copy(page = page, col = col, row = row)
         is Widget -> copy(page = page, col = col, row = row)
+        is Folder -> copy(page = page, col = col, row = row)
     }
 
     fun overlaps(o: DesktopItem) =
@@ -141,6 +156,13 @@ object DesktopStore {
         return SafeJson.array(p, ITEMS).mapObjects { o ->
             when (o.optString("type")) {
                 "widget" -> DesktopItem.Widget(o.getInt("id"), o.optInt("page"), o.getInt("col"), o.getInt("row"), o.getInt("w"), o.getInt("h"))
+                "folder" -> {
+                    val arr = o.optJSONArray("apps") ?: JSONArray()
+                    DesktopItem.Folder(
+                        o.getString("id"), o.optString("name", "Folder"), (0 until arr.length()).map { arr.getString(it) },
+                        o.optInt("page"), o.getInt("col"), o.getInt("row"),
+                    )
+                }
                 else -> DesktopItem.App(o.getString("pkg"), o.optInt("page"), o.getInt("col"), o.getInt("row"))
             }
         }
@@ -153,6 +175,7 @@ object DesktopStore {
             when (i) {
                 is DesktopItem.App -> o.put("type", "app").put("pkg", i.pkg)
                 is DesktopItem.Widget -> o.put("type", "widget").put("id", i.id).put("w", i.w).put("h", i.h)
+                is DesktopItem.Folder -> o.put("type", "folder").put("id", i.id).put("name", i.name).put("apps", JSONArray(i.apps))
             }
             arr.put(o)
         }
@@ -203,8 +226,8 @@ object DesktopStore {
             val h = i.h.coerceAtMost(look.rows)
             val spot = firstFree(keep, look, w, h, i.page) ?: return@forEach
             keep += when (i) {
-                is DesktopItem.App -> i.copy(page = spot.first, col = spot.second, row = spot.third)
                 is DesktopItem.Widget -> i.copy(page = spot.first, col = spot.second, row = spot.third, w = w, h = h)
+                else -> i.moved(spot.first, spot.second, spot.third)
             }
         }
         save(c, keep)
@@ -215,7 +238,7 @@ object DesktopStore {
 
     // --------------------------------------------- apps (the old "favorites" API)
 
-    fun hasApp(c: Context, pkg: String) = load(c).any { it is DesktopItem.App && it.pkg == pkg }
+    fun hasApp(c: Context, pkg: String) = load(c).any { (it is DesktopItem.App && it.pkg == pkg) || (it is DesktopItem.Folder && pkg in it.apps) }
 
     /** Adds an app icon in the first free cell; false when the desktop is full. */
     fun addApp(c: Context, pkg: String, page: Int = 0): Boolean {
@@ -226,5 +249,55 @@ object DesktopStore {
         return true
     }
 
-    fun removeApp(c: Context, pkg: String) = save(c, load(c).filterNot { it is DesktopItem.App && it.pkg == pkg })
+    fun removeApp(c: Context, pkg: String) = save(c, Folders.without(load(c).filterNot { it is DesktopItem.App && it.pkg == pkg }, pkg))
+}
+
+/** Folder rules: two icons make one, one app left turns it back into an icon, an empty one goes away. */
+object Folders {
+    fun newId() = java.util.UUID.randomUUID().toString().take(8)
+
+    /** [dragged] dropped on [target]: a new folder in target's cell holding both. */
+    fun make(items: List<DesktopItem>, dragged: DesktopItem.App, target: DesktopItem.App, name: String = "Folder"): List<DesktopItem> =
+        items.filter { it.key != dragged.key && it.key != target.key } +
+            DesktopItem.Folder(newId(), name, listOf(target.pkg, dragged.pkg), target.page, target.col, target.row)
+
+    fun add(items: List<DesktopItem>, dragged: DesktopItem.App, folder: DesktopItem.Folder): List<DesktopItem> =
+        items.filter { it.key != dragged.key }.map {
+            if (it.key == folder.key) folder.copy(apps = (folder.apps - dragged.pkg) + dragged.pkg) else it
+        }
+
+    /** Folders after [pkg] leaves them, tidied. */
+    fun without(items: List<DesktopItem>, pkg: String): List<DesktopItem> = tidy(
+        items.map { if (it is DesktopItem.Folder && pkg in it.apps) it.copy(apps = it.apps - pkg) else it },
+    )
+
+    fun tidy(items: List<DesktopItem>): List<DesktopItem> = items.mapNotNull {
+        if (it !is DesktopItem.Folder) it
+        else when (it.apps.size) {
+            0 -> null
+            1 -> DesktopItem.App(it.apps[0], it.page, it.col, it.row)
+            else -> it
+        }
+    }
+
+    /** Takes [pkg] out of [folder] and puts it in the first free cell from that page. */
+    fun takeOut(items: List<DesktopItem>, folder: DesktopItem.Folder, pkg: String, look: DesktopLook): List<DesktopItem> {
+        val after = tidy(items.map { if (it.key == folder.key) folder.copy(apps = folder.apps - pkg) else it })
+        val spot = DesktopStore.firstFree(after, look, 1, 1, folder.page) ?: return items
+        return after + DesktopItem.App(pkg, spot.first, spot.second, spot.third)
+    }
+
+    /** Every app out on the desktop, folder gone. */
+    fun ungroup(items: List<DesktopItem>, folder: DesktopItem.Folder, look: DesktopLook): List<DesktopItem> {
+        val out = items.filter { it.key != folder.key }.toMutableList()
+        folder.apps.forEachIndexed { i, pkg ->
+            if (i == 0) {
+                out += DesktopItem.App(pkg, folder.page, folder.col, folder.row)
+            } else {
+                val spot = DesktopStore.firstFree(out, look, 1, 1, folder.page) ?: return@forEachIndexed
+                out += DesktopItem.App(pkg, spot.first, spot.second, spot.third)
+            }
+        }
+        return out
+    }
 }
