@@ -18,10 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.bobos.shell.assistant.AssistantActivity
 import com.bobos.shell.assistant.AssistantStore
 import com.bobos.shell.assistant.Provider
+import com.bobos.shell.ui.Bob
 
 /** Settings > Assistant: which assistant, keys, models, screen and control. */
 @Composable
@@ -77,7 +77,7 @@ fun AssistantPage() {
     }
 
     SettingsGroup("Gemini model", footer = "Any model name from Google AI Studio, for example gemini-pro-latest or gemini-flash-latest.") {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(horizontal = Bob.Space.lg, vertical = Bob.Space.sm)) {
             OutlinedTextField(
                 value = geminiModel,
                 onValueChange = {

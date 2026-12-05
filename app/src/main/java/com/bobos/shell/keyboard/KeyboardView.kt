@@ -2,6 +2,7 @@ package com.bobos.shell.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -12,6 +13,8 @@ import android.util.SparseArray
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobTheme
 import kotlin.math.abs
 
 /** Keyboard state the view needs to draw key caps. */
@@ -26,7 +29,7 @@ data class KeyboardState(
 }
 
 /**
- * iPad-style full-size keyboard (Bob Glass keyboard spec).
+ * iPad-style full-size keyboard, drawn with the Bob OS Material surfaces.
  *
  * - Feedback on touch-down; keys commit on release.
  * - Flick down on a key to type its upper symbol (like iPad).
@@ -50,13 +53,6 @@ class KeyboardView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** True when the window behind is blurred, so the board can be translucent. */
-    var translucent: Boolean = false
-        set(value) {
-            field = value
-            invalidate()
-        }
-
     /** Key rows; the service picks iPad (default) or PC. */
     var rows: List<List<Key>> = IpadLayout.rows
         set(value) {
@@ -67,9 +63,9 @@ class KeyboardView(context: Context) : View(context) {
         }
     private val density = resources.displayMetrics.density
     private val rowHeightPx = 56f * density
-    private val gapPx = 7f * density
-    private val padPx = 7f * density
-    private val radiusPx = 10f * density
+    private val gapPx = Bob.Space.sm.value * density
+    private val padPx = Bob.Space.sm.value * density
+    private val radiusPx = Bob.Radius.SM * density
     private val flickPx = 20f * density
     private val trackStepX = 12f * density
     private val trackStepY = 26f * density
@@ -91,37 +87,58 @@ class KeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Material 3 palette from the wallpaper (Gboard-style roles).
-    private val pal = com.bobos.shell.ui.BobTheme.palette(context)
+    // Material 3 roles: the board sits on the lowest container, letter keys on the
+    // highest, function keys one step down, the action key takes the accent.
+    private lateinit var pal: BobTheme.Palette
     private val bgPaint = Paint()
-    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.surfaceContainerHighest }
-    private val functionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.secondaryContainer }
-    private val pressedLetterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.outlineVariant }
-    private val pressedFunctionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.outlineVariant }
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.primary }
-    private val enterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.primary }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x00000000 }
+    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val functionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val enterPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scrimPaint = Paint()
+    // Legends scale with the key height.
     private val letterText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = pal.onSurface
         textAlign = Paint.Align.CENTER
-        textSize = 23f * density
+        textSize = rowHeightPx * 0.4f
     }
     private val symbolText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = pal.onSurfaceVariant
         textAlign = Paint.Align.CENTER
-        textSize = 13f * density
+        textSize = Bob.Type.BODY_SMALL * density
     }
     private val functionText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = pal.onSecondaryContainer
         textAlign = Paint.Align.CENTER
-        textSize = 15f * density
+        textSize = Bob.Type.BODY_LARGE * density
         letterSpacing = 0.01f
     }
     private val iconText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = pal.onSecondaryContainer
         textAlign = Paint.Align.CENTER
-        textSize = 21f * density
+        textSize = rowHeightPx * 0.375f
         typeface = Typeface.DEFAULT
+    }
+
+    init {
+        applyPalette()
+    }
+
+    /** Reads the theme colors again; called at start and when light/dark changes. */
+    private fun applyPalette() {
+        pal = BobTheme.palette(context)
+        bgPaint.color = pal.surfaceContainerLow
+        letterPaint.color = pal.surfaceContainerHighest
+        functionPaint.color = pal.surfaceContainerHigh
+        pressedPaint.color = pal.secondaryContainer
+        enterPaint.color = pal.primary
+        scrimPaint.color = pal.scrim
+        letterText.color = pal.onSurface
+        symbolText.color = pal.onSurfaceVariant
+        functionText.color = pal.onSurfaceVariant
+        iconText.color = pal.onSurfaceVariant
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyPalette()
+        invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -149,28 +166,25 @@ class KeyboardView(context: Context) : View(context) {
     private fun isLetterStyle(key: Key) = key is Key.Glyph || (key is Key.Action && key.special == Special.SPACE)
 
     override fun onDraw(canvas: Canvas) {
-        bgPaint.color = pal.surfaceContainer
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         val s = state
         for ((rect, key) in keyRects) {
             val isPressed = (0 until pressed.size()).any { pressed.valueAt(it) === key }
             val active = key is Key.Action && isActive(key.special, s)
+            // Pressed keys and latched modifiers share the selected look.
+            val selected = isPressed || active
             val paint = when {
-                active -> activePaint
-                key is Key.Action && key.special == Special.ENTER && !isPressed -> enterPaint
-                isPressed && isLetterStyle(key) -> pressedLetterPaint
-                isPressed -> pressedFunctionPaint
+                selected -> pressedPaint
+                key is Key.Action && key.special == Special.ENTER -> enterPaint
                 isLetterStyle(key) -> letterPaint
                 else -> functionPaint
             }
-            // 1 dp bottom shadow gives keys their physical edge.
-            canvas.drawRoundRect(rect.left, rect.top + density, rect.right, rect.bottom + density, radiusPx, radiusPx, shadowPaint)
             canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
-            drawLabel(canvas, rect, key, s, active)
+            drawLabel(canvas, rect, key, s, selected)
         }
         if (trackpadActive) {
             // Dim the key caps while the space bar works as a trackpad, like iOS.
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { color = 0x66000000 })
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         }
     }
 
@@ -184,20 +198,22 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun baseline(rect: RectF, p: Paint, centerY: Float = rect.centerY()) = centerY - (p.descent() + p.ascent()) / 2
 
-    private fun drawLabel(canvas: Canvas, rect: RectF, key: Key, s: KeyboardState, active: Boolean) {
+    private fun drawLabel(canvas: Canvas, rect: RectF, key: Key, s: KeyboardState, selected: Boolean) {
         when (key) {
             is Key.Glyph -> {
                 val main = s.language.output(key.base, if (key.base.isLetter()) s.letterShift else s.shift) ?: ""
                 // iPad style: symbol on top, main character below. Letters show only the letter.
                 val flick = s.language.output(key.base, true)
                 val showSymbol = !key.base.isLetter() && flick != null && flick != main && !s.shift
+                letterText.color = if (selected) pal.onSecondaryContainer else pal.onSurface
+                symbolText.color = if (selected) pal.onSecondaryContainer else pal.onSurfaceVariant
                 if (showSymbol) {
                     canvas.drawText(capLabel(flick!!), rect.centerX(), baseline(rect, symbolText, rect.top + rect.height() * 0.3f), symbolText)
                     canvas.drawText(capLabel(main), rect.centerX(), baseline(rect, letterText, rect.top + rect.height() * 0.64f), letterText)
                 } else {
                     canvas.drawText(capLabel(main), rect.centerX(), baseline(rect, letterText), letterText)
                     if (s.language != Language.ENGLISH && key.base.isLetter()) {
-                        canvas.drawText(key.base.uppercaseChar().toString(), rect.right - 9 * density, rect.top + 14 * density, symbolText)
+                        canvas.drawText(key.base.uppercaseChar().toString(), rect.right - Bob.Space.sm.value * density, rect.top + Bob.Space.lg.value * density, symbolText)
                     }
                 }
             }
@@ -223,13 +239,16 @@ class KeyboardView(context: Context) : View(context) {
                 val p = if (icon) iconText else functionText
                 val base = p.textSize
                 // Shrink long labels ("caps lock", "return") to fit narrow keys.
-                val maxW = rect.width() - 12 * density
+                val maxW = rect.width() - Bob.Space.md.value * density
                 val w = p.measureText(label)
                 if (w > maxW && w > 0f) p.textSize = base * (maxW / w)
-                val base0 = p.color
-                p.color = if (active || key.special == Special.ENTER) pal.onPrimary else pal.onSecondaryContainer
+                p.color = when {
+                    selected -> pal.onSecondaryContainer
+                    key.special == Special.ENTER -> pal.onPrimary
+                    key.special == Special.SPACE -> pal.onSurface
+                    else -> pal.onSurfaceVariant
+                }
                 canvas.drawText(label, rect.centerX(), baseline(rect, p), p)
-                p.color = base0
                 p.textSize = base
             }
         }

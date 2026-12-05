@@ -24,16 +24,12 @@ object DesktopHud {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding((28 * d).toInt(), (18 * d).toInt(), (28 * d).toInt(), (16 * d).toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = 22 * d
-                setColor(0xE6202226.toInt())
-            }
-            elevation = 12 * d
+            background = com.bobos.shell.ui.BobSurfaceDrawable.floating(context)
         }
         box.addView(TextView(context).apply {
             text = "Desktop ${index + 1}"
-            textSize = 20f
-            setTextColor(0xFFFFFFFF.toInt())
+            textSize = com.bobos.shell.ui.Bob.Type.TITLE
+            setTextColor(com.bobos.shell.ui.BobTheme.palette(context).onSurface)
             gravity = Gravity.CENTER
         })
         box.addView(LinearLayout(context).apply {
@@ -43,7 +39,7 @@ object DesktopHud {
                 addView(View(context).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(if (i == index) 0xFFFFFFFF.toInt() else 0x59FFFFFF)
+                        setColor(com.bobos.shell.ui.BobTheme.palette(context).let { if (i == index) it.primary else it.outlineVariant })
                     }
                     layoutParams = LinearLayout.LayoutParams((8 * d).toInt(), (8 * d).toInt()).apply {
                         marginStart = (4 * d).toInt()

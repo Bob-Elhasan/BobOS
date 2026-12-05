@@ -1,8 +1,5 @@
 package com.bobos.shell.home
 
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.material3.MaterialTheme
 import android.appwidget.AppWidgetProviderInfo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,20 +21,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,20 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
-import com.bobos.shell.ui.BobGlass
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobCard
+import com.bobos.shell.ui.BobPanel
 import kotlin.math.roundToInt
 
 private val Label: Color
@@ -68,9 +66,11 @@ private val Secondary: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val OnAccent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
-
 private val Accent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+
+/** State layer over a selected widget (Material 3 uses 12% for selection). */
+private const val SELECTION_ALPHA = 0.12f
 
 /**
  * Home widget board: a 6-column grid. Hold a widget to select it, then drag
@@ -101,12 +101,13 @@ fun WidgetBoard(
                     Modifier
                         .fillMaxWidth()
                         .height(cell * 2)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(BobGlass.Radius.LG.dp))
-                        .border(1.5.dp, Color(0x40FFFFFF), RoundedCornerShape(BobGlass.Radius.LG.dp))
-                        .clickable(onClick = onAdd),
+                        .padding(Bob.Space.sm)
+                        .clip(Bob.Shape.xl)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(Bob.Size.stroke, MaterialTheme.colorScheme.outlineVariant, Bob.Shape.xl)
+                        .clickable(role = Role.Button, onClick = onAdd),
                     contentAlignment = Alignment.Center,
-                ) { Text("Add a widget: calendar, notes, weather, music…", color = Secondary, fontSize = 15.sp) }
+                ) { Text("Add a widget: calendar, notes, weather, music…", color = Secondary, style = MaterialTheme.typography.bodyLarge) }
             }
             widgets.forEach { w ->
                 val info: AppWidgetProviderInfo = manager.getAppWidgetInfo(w.id) ?: return@forEach
@@ -130,7 +131,7 @@ fun WidgetBoard(
                                 }
                             }
                             .size(widthDp, heightDp)
-                            .padding(6.dp),
+                            .padding(Bob.Space.sm),
                     ) {
                         AndroidView(
                             factory = { ctx ->
@@ -139,16 +140,16 @@ fun WidgetBoard(
                                 }
                             },
                             update = { v -> v.applySize((cell * w.w).value.toInt(), (cell * w.h).value.toInt()) },
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(BobGlass.Radius.LG.dp)),
+                            modifier = Modifier.fillMaxSize().clip(Bob.Shape.xl),
                         )
                         if (selected) {
                             // Selection: move by dragging the body.
                             Box(
                                 Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(BobGlass.Radius.LG.dp))
-                                    .background(Color(0x223D8BFF))
-                                    .border(2.dp, Accent, RoundedCornerShape(BobGlass.Radius.LG.dp))
+                                    .clip(Bob.Shape.xl)
+                                    .background(Accent.copy(alpha = SELECTION_ALPHA))
+                                    .border(Bob.Space.xxs, Accent, Bob.Shape.xl)
                                     .pointerInput(w) {
                                         detectDragGestures(
                                             onDragEnd = {
@@ -165,16 +166,22 @@ fun WidgetBoard(
                                         }
                                     },
                             )
-                            // Remove.
+                            // Remove: a 48dp target around a smaller round plate that sits on the corner.
                             Box(
-                                Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp).size(32.dp).clip(CircleShape)
-                                    .background(Color(0xFF3A3B3F)).clickable { onRemove(w) },
+                                Modifier.align(Alignment.TopStart).offset(-Bob.Space.lg, -Bob.Space.lg).size(Bob.Size.touch).clip(CircleShape)
+                                    .clickable(role = Role.Button) { onRemove(w) },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.Close, "Remove widget", tint = OnAccent, modifier = Modifier.size(18.dp)) }
+                            ) {
+                                Box(
+                                    Modifier.size(Bob.Size.iconLarge).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .border(Bob.Size.stroke, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Filled.Close, "Remove widget", tint = Label, modifier = Modifier.size(Bob.Size.iconSmall)) }
+                            }
                             // Resize from the corner.
                             Box(
-                                Modifier.align(Alignment.BottomEnd).offset(8.dp, 8.dp).size(36.dp).clip(CircleShape)
-                                    .background(Accent)
+                                Modifier.align(Alignment.BottomEnd).offset(Bob.Space.lg, Bob.Space.lg).size(Bob.Size.touch)
                                     .pointerInput(w) {
                                         detectDragGestures(
                                             onDragEnd = {
@@ -191,7 +198,11 @@ fun WidgetBoard(
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.OpenInFull, "Resize widget", tint = OnAccent, modifier = Modifier.size(18.dp)) }
+                            ) {
+                                Box(Modifier.size(Bob.Size.iconLarge).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.OpenInFull, "Resize widget", tint = OnAccent, modifier = Modifier.size(Bob.Size.iconSmall))
+                                }
+                            }
                         }
                     }
                 }
@@ -200,7 +211,7 @@ fun WidgetBoard(
     }
 }
 
-/** Glass picker listing every widget installed apps offer, with previews. */
+/** Picker listing every widget installed apps offer, with previews. */
 @Composable
 fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -208,49 +219,59 @@ fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onClose: () -> Unit) {
     val providers = remember {
         widgetManager(context).installedProviders.sortedBy { it.loadLabel(pm).lowercase() }
     }
-    val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = Bob.SCRIM_ALPHA))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.fillMaxWidth(0.82f).fillMaxHeight(0.84f).clip(shape).background(Color(0xF014161B))
-                .border(1.dp, Brush.linearGradient(listOf(Color(0x59FFFFFF), Color(0x0DFFFFFF))), shape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .padding(28.dp),
+        BobPanel(
+            Modifier.fillMaxWidth(0.82f).fillMaxHeight(0.84f)
+                // Taps inside the picker don't close it.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Add widget", color = Label, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("Done", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(8.dp))
-            }
-            Spacer(Modifier.height(18.dp))
-            if (providers.isEmpty()) Text("No apps on this tablet offer widgets.", color = Secondary, fontSize = 16.sp)
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(220.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(providers, key = { it.provider.flattenToString() }) { info ->
-                    val preview = remember(info) {
-                        runCatching { (info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0))?.toBitmap(360, 240) }.getOrNull()
-                    }
-                    val (cw, ch) = remember(info) { WidgetStore.defaultSpan(info, context.resources.displayMetrics.density) }
-                    Column(
-                        Modifier.clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Color(0x14FFFFFF))
-                            .clickable { onPick(info) }.padding(12.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Color(0x0DFFFFFF)), contentAlignment = Alignment.Center) {
-                            preview?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(8.dp)) }
+            Column(Modifier.padding(Bob.Space.xl)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Add widget", color = Label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClose) { Text("Done") }
+                }
+                Spacer(Modifier.height(Bob.Space.lg))
+                if (providers.isEmpty()) {
+                    Text("No apps on this tablet offer widgets.", color = Secondary, style = MaterialTheme.typography.bodyLarge)
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(220.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Bob.Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Bob.Space.lg),
+                ) {
+                    items(providers, key = { it.provider.flattenToString() }) { info ->
+                        val preview = remember(info) {
+                            runCatching { (info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0))?.toBitmap(360, 240) }.getOrNull()
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text(info.loadLabel(pm), color = Label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row {
+                        val (cw, ch) = remember(info) { WidgetStore.defaultSpan(info, context.resources.displayMetrics.density) }
+                        BobCard(
+                            Modifier.clip(Bob.Shape.lg).clickable(role = Role.Button) { onPick(info) },
+                            padding = Bob.Space.md,
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(1.5f).clip(Bob.Shape.md)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                preview?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(Bob.Space.sm)) }
+                            }
+                            Spacer(Modifier.height(Bob.Space.sm))
                             Text(
-                                runCatching { pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString() }.getOrDefault(""),
-                                color = Secondary, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f),
+                                info.loadLabel(pm), color = Label, style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
-                            Text("$cw×$ch", color = Secondary, fontSize = 13.sp)
+                            Row {
+                                Text(
+                                    runCatching { pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString() }.getOrDefault(""),
+                                    color = Secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                )
+                                Text("$cw×$ch", color = Secondary, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

@@ -252,6 +252,40 @@ adb exec-out screencap -p > "$OUT/19-statusbar-disabled.png"
 adb shell cmd statusbar send-disable-flag none >/dev/null 2>&1
 cp "$R" "$OUT/recon.png.txt" 2>/dev/null
 
+# The launcher over an app, then typing into it from a hardware keyboard.
+adb shell am start -n com.android.settings/.Settings >/dev/null
+sleep 3
+adb shell am broadcast -a com.bobos.shell.LAUNCHER -p $PKG >/dev/null
+shot 22-launcher-over-app 4
+adb shell input text "set"
+shot 23-launcher-typed 3
+adb shell input keyevent KEYCODE_ESCAPE
+adb shell input keyevent KEYCODE_ESCAPE
+adb shell input keyevent KEYCODE_HOME
+
+# Typing on the bare desktop opens the launcher with what was typed.
+sleep 2
+adb shell input text "c"
+shot 24-home-type-to-search 3
+adb shell input keyevent KEYCODE_HOME
+
+# Light theme: every surface has to stay readable.
+adb shell cmd uimode night no
+sleep 3
+adb shell input keyevent KEYCODE_HOME
+shot 25-light-home 5
+adb shell am start -n $PKG/.home.HomeActivity --es bob_debug allapps
+shot 26-light-launcher 4
+adb shell input keyevent KEYCODE_HOME
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev/null
+shot 27-light-controls 4
+adb shell am broadcast -a com.bobos.shell.PANEL -p $PKG --es kind controls >/dev/null
+adb shell am start -n $PKG/.MainActivity --ez skip_setup true
+shot 28-light-settings 5
+adb shell input keyevent KEYCODE_HOME
+adb shell cmd uimode night yes
+sleep 2
+
 # ---------------------------------------------------------------- pass / fail
 # The shrunk build is what goes on the tablet: it must start, open its main
 # screens and keep the Claude SDK working, with nothing crashing on the way.

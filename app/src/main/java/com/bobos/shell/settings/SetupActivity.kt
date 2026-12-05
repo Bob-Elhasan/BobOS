@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bobos.shell.home.HomeActivity
 import com.bobos.shell.shell.Privileged
+import com.bobos.shell.ui.Bob
 import com.bobos.shell.ui.BobTheme
 import com.bobos.shell.ui.matchSystemBars
 
@@ -154,16 +155,16 @@ private fun Setup(onFinish: () -> Unit) {
     var index by remember { mutableIntStateOf(-1) } // -1 = welcome
     val tick = rememberResumeTick()
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(48.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(Bob.Space.xxxl)) {
         if (index >= 0) {
             LinearProgressIndicator(progress = { (index + 1f) / all.size }, modifier = Modifier.fillMaxWidth().clip(CircleShape))
-            Text("Step ${index + 1} of ${all.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text("Step ${index + 1} of ${all.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Bob.Space.sm))
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             AnimatedContent(
                 targetState = index,
                 transitionSpec = {
-                    (slideInHorizontally(spring(stiffness = 400f)) { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
+                    (slideInHorizontally(spring(dampingRatio = Bob.Motion.spring.damping, stiffness = Bob.Motion.spring.stiffness)) { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
                 },
                 label = "step",
             ) { i ->
@@ -177,18 +178,18 @@ private fun Setup(onFinish: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            if (index >= 0) TextButton(onClick = { if (index < all.lastIndex) index++ else onFinish() }) { Text("Skip") } else Spacer(Modifier.width(1.dp))
+            if (index >= 0) TextButton(onClick = { if (index < all.lastIndex) index++ else onFinish() }) { Text("Skip") } else Spacer(Modifier.width(Bob.Size.stroke))
             if (index < 0) {
-                Button(onClick = { index = 0 }, modifier = Modifier.height(56.dp)) { Text("Get started", style = MaterialTheme.typography.titleMedium) }
+                Button(onClick = { index = 0 }, modifier = Modifier.height(Bob.Size.row)) { Text("Get started", style = MaterialTheme.typography.titleMedium) }
             } else {
                 val s = all[index]
                 val done = remember(tick, index) { s.done(context) }
                 if (done) {
-                    Button(onClick = { if (index < all.lastIndex) index++ else onFinish() }, modifier = Modifier.height(56.dp)) {
+                    Button(onClick = { if (index < all.lastIndex) index++ else onFinish() }, modifier = Modifier.height(Bob.Size.row)) {
                         Text(if (index < all.lastIndex) "Continue" else "Finish", style = MaterialTheme.typography.titleMedium)
                     }
                 } else {
-                    Button(onClick = { s.run(context) }, modifier = Modifier.height(56.dp)) { Text(s.action, style = MaterialTheme.typography.titleMedium) }
+                    Button(onClick = { s.run(context) }, modifier = Modifier.height(Bob.Size.row)) { Text(s.action, style = MaterialTheme.typography.titleMedium) }
                 }
             }
         }
@@ -200,11 +201,11 @@ private fun Hero(icon: ImageVector, title: String, body: String, done: Boolean) 
     val c = MaterialTheme.colorScheme
     Column(Modifier.widthIn(max = 640.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(120.dp).clip(CircleShape).background(if (done) c.primary else c.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(if (done) Icons.Filled.CheckCircle else icon, null, tint = if (done) c.onPrimary else c.onPrimaryContainer, modifier = Modifier.size(56.dp))
+            Icon(if (done) Icons.Filled.CheckCircle else icon, null, tint = if (done) c.onPrimary else c.onPrimaryContainer, modifier = Modifier.size(Bob.Size.appIconLarge))
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(Bob.Space.xxl))
         Text(title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = c.onSurface)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Bob.Space.lg))
         Text(if (done) "Done." else body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = c.onSurfaceVariant)
     }
 }

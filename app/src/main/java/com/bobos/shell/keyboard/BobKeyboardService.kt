@@ -1,25 +1,22 @@
 package com.bobos.shell.keyboard
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
-import com.bobos.shell.ui.BobGlass
 import androidx.compose.ui.unit.dp
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobTheme
 import kotlin.math.abs
 
 /**
@@ -44,7 +41,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         if (show) {
             val h = (kv.height / density).dp
             ev.setContent {
-                com.bobos.shell.ui.BobTheme { EmojiPanel(
+                BobTheme { EmojiPanel(
                     height = h,
                     context = this,
                     onEmoji = { currentInputConnection?.commitText(it, 1) },
@@ -65,7 +62,6 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private val consumedHardKeys = HashSet<Int>()
     private val prefs by lazy { getSharedPreferences(KeyboardPrefs.FILE, Context.MODE_PRIVATE) }
     private val density by lazy { resources.displayMetrics.density }
-    private var blurOn = false
 
     /** Lifecycle for Compose inside the keyboard window. */
     private val imeHost = com.bobos.shell.shell.ComposeOverlayHost()
@@ -107,25 +103,15 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     // ---------------------------------------------------------------- views
 
     override fun onCreateInputView(): View {
-        blurOn = runCatching {
-            if (BobGlass.crossWindowBlurEnabled(this)) {
-                window.window?.setBackgroundBlurRadius((40 * density).toInt())
-                true
-            } else {
-                false
-            }
-        }.getOrDefault(false)
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
+            setBackgroundColor(BobTheme.palette(this@BobKeyboardService).surfaceContainerLow)
         }
-        root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (46 * density).toInt()))
+        root.addView(buildShortcutBar(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (Bob.Size.touch.value * density).toInt()))
         val container = android.widget.FrameLayout(this)
         keyboardView = KeyboardView(this).also {
             it.listener = this
             it.state = state
-            it.translucent = blurOn
             it.rows = if (KeyboardPrefs.layout(this) == "pc") PcLayout.rows else IpadLayout.rows
             container.addView(it)
         }
@@ -140,7 +126,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     /** Shown instead of the full keyboard while the physical keyboard is attached. */
     override fun onCreateCandidatesView(): View = buildShortcutBar(forCandidates = true).apply {
-        setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
+        setBackgroundColor(BobTheme.palette(this@BobKeyboardService).surfaceContainerLow)
     }
 
     /** Never take over the whole screen in landscape. */
@@ -191,7 +177,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(com.bobos.shell.ui.BobTheme.palette(this@BobKeyboardService).surfaceContainer)
+            setBackgroundColor(BobTheme.palette(this@BobKeyboardService).surfaceContainerLow)
             visibility = View.GONE
         }
         val scroller = android.widget.HorizontalScrollView(this).apply {
@@ -213,7 +199,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun buildComposeBar(): View {
         val view = androidx.compose.ui.platform.ComposeView(this)
         imeHost.attach(view)
-        view.setContent { com.bobos.shell.ui.BobTheme {
+        view.setContent { BobTheme {
             ShortcutBar(
                 language = languageName.value,
                 onUndo = { sendChord(KeyEvent.KEYCODE_Z, CTRL) },
@@ -246,35 +232,40 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     /** Ask password managers to show their suggestions inside the keyboard bar. */
     override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? {
+        val pal = BobTheme.palette(this)
+        // The chip shape comes from the drawable; its color follows the theme like a letter key.
+        fun chipBackground() = android.graphics.drawable.Icon
+            .createWithResource(this, com.bobos.shell.R.drawable.inline_chip_bg)
+            .setTint(pal.surfaceContainerHighest)
         val chip = androidx.autofill.inline.v1.InlineSuggestionUi.newStyleBuilder()
             .setSingleIconChipStyle(
                 androidx.autofill.inline.common.ViewStyle.Builder()
-                    .setBackground(android.graphics.drawable.Icon.createWithResource(this, com.bobos.shell.R.drawable.inline_chip_bg))
+                    .setBackground(chipBackground())
                     .setPadding(12, 0, 12, 0)
                     .build(),
             )
             .setChipStyle(
                 androidx.autofill.inline.common.ViewStyle.Builder()
-                    .setBackground(android.graphics.drawable.Icon.createWithResource(this, com.bobos.shell.R.drawable.inline_chip_bg))
+                    .setBackground(chipBackground())
                     .setPadding(16, 0, 16, 0)
                     .build(),
             )
             .setTitleStyle(
                 androidx.autofill.inline.common.TextViewStyle.Builder()
-                    .setTextColor(android.graphics.Color.WHITE)
-                    .setTextSize(15f)
+                    .setTextColor(pal.onSurface)
+                    .setTextSize(Bob.Type.BODY)
                     .build(),
             )
             .setSubtitleStyle(
                 androidx.autofill.inline.common.TextViewStyle.Builder()
-                    .setTextColor(0x99FFFFFF.toInt())
-                    .setTextSize(13f)
+                    .setTextColor(pal.onSurfaceVariant)
+                    .setTextSize(Bob.Type.BODY_SMALL)
                     .build(),
             )
             .build()
         val styles = androidx.autofill.inline.UiVersions.newStylesBuilder().addStyle(chip).build()
-        val min = android.util.Size((80 * density).toInt(), (34 * density).toInt())
-        val max = android.util.Size((420 * density).toInt(), (38 * density).toInt())
+        val min = android.util.Size((80 * density).toInt(), (Bob.Space.xxl.value * density).toInt())
+        val max = android.util.Size((420 * density).toInt(), (CHIP_HEIGHT_DP * density).toInt())
         val spec = android.widget.inline.InlinePresentationSpec.Builder(min, max).setStyle(styles).build()
         return android.view.inputmethod.InlineSuggestionsRequest.Builder(listOf(spec))
             .setMaxSuggestionCount(6)
@@ -287,7 +278,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         strip.removeAllViews()
         val suggestions = response.inlineSuggestions
         strip.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
-        val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (38 * density).toInt())
+        val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (CHIP_HEIGHT_DP * density).toInt())
         suggestions.forEach { suggestion ->
             runCatching {
                 suggestion.inflate(this, size, mainExecutor) { view ->
@@ -295,7 +286,7 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
                         strip.addView(
                             view,
                             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                                marginEnd = (8 * density).toInt()
+                                marginEnd = (Bob.Space.sm.value * density).toInt()
                             },
                         )
                     }
@@ -556,6 +547,9 @@ class BobKeyboardService : InputMethodService(), KeyboardView.Listener {
         private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
         private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+
+        /** Autofill chips: 40dp tall inside the 48dp shortcut bar. */
+        private const val CHIP_HEIGHT_DP = 40f
     }
 }
 

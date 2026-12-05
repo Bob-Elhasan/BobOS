@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,14 +17,13 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,8 +34,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bobos.shell.ui.Bob
 import kotlinx.coroutines.launch
 
 /** Emoji categories, built from Unicode ranges and filtered to what this device's font can draw. */
@@ -106,54 +104,60 @@ fun EmojiPanel(height: Dp, context: Context, onEmoji: (String) -> Unit, onDelete
         androidx.compose.runtime.derivedStateOf { starts.indexOfLast { it <= grid.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
 
-    Column(Modifier.fillMaxWidth().height(height).background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer)) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().height(height).background(colors.surfaceContainerLow)) {
         Text(
             all.getOrNull(selected)?.name?.uppercase().orEmpty(),
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = Bob.Space.lg, top = Bob.Space.sm, bottom = Bob.Space.xs),
         )
         LazyHorizontalGrid(
             rows = GridCells.Fixed(5),
             state = grid,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Bob.Space.sm),
         ) {
             items(flat) { e ->
+                // One emoji per cell, the size of a key row; the glyph is drawn at large icon size.
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                    Modifier.size(Bob.Size.row).clip(Bob.Shape.sm).clickable {
                         onEmoji(e)
                         Emoji.remember(context, e)
                     },
                     contentAlignment = Alignment.Center,
-                ) { Text(e, fontSize = 32.sp) }
+                ) { Text(e, fontSize = Bob.Size.iconLarge.value.sp) }
             }
         }
 
         Row(
-            Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().height(Bob.Size.bar).padding(horizontal = Bob.Space.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            // ABC and delete are function keys: one step below the letter keys.
             Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer).clickable {
+                Modifier.height(Bob.Size.touch).clip(Bob.Shape.sm).background(colors.surfaceContainerHigh).clickable {
                     recents = Emoji.recents(context)
                     onAbc()
-                }.padding(horizontal = 18.dp),
+                }.padding(horizontal = Bob.Space.lg),
                 contentAlignment = Alignment.Center,
-            ) { Text("ABC", color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            ) { Text("ABC", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
                 all.forEachIndexed { i, c ->
                     Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
-                            .background(if (i == selected) androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        Modifier.size(Bob.Size.touch).clip(Bob.Shape.sm)
+                            .background(if (i == selected) colors.secondaryContainer else Color.Transparent)
                             .clickable { scope.launch { grid.scrollToItem(starts[i]) } },
                         contentAlignment = Alignment.Center,
-                    ) { Text(c.icon, fontSize = 22.sp) }
+                    ) { Text(c.icon, fontSize = Bob.Size.icon.value.sp) }
                 }
             }
             Box(
-                Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer).clickable(onClick = onDelete),
+                Modifier.size(width = Bob.Space.xxxl + Bob.Space.lg, height = Bob.Size.touch).clip(Bob.Shape.sm)
+                    .background(colors.surfaceContainerHigh).clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Backspace, "Delete", tint = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(22.dp)) }
+            ) { Icon(Icons.Filled.Backspace, "Delete", tint = colors.onSurfaceVariant, modifier = Modifier.size(Bob.Size.icon)) }
         }
     }
 }

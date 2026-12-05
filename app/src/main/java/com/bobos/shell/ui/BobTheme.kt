@@ -5,17 +5,14 @@ import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 
 /**
  * Bob OS Material 3 theme. Colors come from the wallpaper (Material You,
@@ -65,14 +62,7 @@ object BobTheme {
         outlineVariant = Color(0xFFC4C6D0),
     )
 
-    /** Material 3 shape scale. */
-    val shapes = Shapes(
-        extraSmall = RoundedCornerShape(4.dp),
-        small = RoundedCornerShape(8.dp),
-        medium = RoundedCornerShape(12.dp),
-        large = RoundedCornerShape(16.dp),
-        extraLarge = RoundedCornerShape(28.dp),
-    )
+    val shapes get() = Bob.Shape.material
 
     fun isDark(context: Context) =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -82,9 +72,10 @@ object BobTheme {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }.getOrElse { if (dark) fallbackDark else fallbackLight }
 
-    /** Plain ARGB colors for classic Views (dock, keyboard keys, overlays). */
+    /** Plain ARGB colors for classic Views (dock, bar, keyboard keys, overlays). */
     data class Palette(
         val surface: Int,
+        val surfaceContainerLow: Int,
         val surfaceContainer: Int,
         val surfaceContainerHigh: Int,
         val surfaceContainerHighest: Int,
@@ -96,16 +87,21 @@ object BobTheme {
         val onPrimaryContainer: Int,
         val secondaryContainer: Int,
         val onSecondaryContainer: Int,
+        val outline: Int,
         val outlineVariant: Int,
+        val error: Int,
+        val onError: Int,
+        val scrim: Int,
     )
 
     fun palette(context: Context): Palette {
         val s = scheme(context)
         return Palette(
-            s.surface.toArgb(), s.surfaceContainer.toArgb(), s.surfaceContainerHigh.toArgb(), s.surfaceContainerHighest.toArgb(),
-            s.onSurface.toArgb(), s.onSurfaceVariant.toArgb(), s.primary.toArgb(), s.onPrimary.toArgb(),
-            s.primaryContainer.toArgb(), s.onPrimaryContainer.toArgb(), s.secondaryContainer.toArgb(),
-            s.onSecondaryContainer.toArgb(), s.outlineVariant.toArgb(),
+            s.surface.toArgb(), s.surfaceContainerLow.toArgb(), s.surfaceContainer.toArgb(), s.surfaceContainerHigh.toArgb(),
+            s.surfaceContainerHighest.toArgb(), s.onSurface.toArgb(), s.onSurfaceVariant.toArgb(), s.primary.toArgb(),
+            s.onPrimary.toArgb(), s.primaryContainer.toArgb(), s.onPrimaryContainer.toArgb(), s.secondaryContainer.toArgb(),
+            s.onSecondaryContainer.toArgb(), s.outline.toArgb(), s.outlineVariant.toArgb(), s.error.toArgb(), s.onError.toArgb(),
+            s.scrim.copy(alpha = Bob.SCRIM_ALPHA).toArgb(),
         )
     }
 
@@ -129,6 +125,7 @@ fun BobTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = BobTheme.scheme(context, dark),
         shapes = BobTheme.shapes,
+        typography = Bob.typography,
         content = content,
     )
 }

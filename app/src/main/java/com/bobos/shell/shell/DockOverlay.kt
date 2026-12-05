@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -24,8 +23,9 @@ import androidx.dynamicanimation.animation.SpringForce
 import com.bobos.shell.InputLog
 import com.bobos.shell.core.AppEntry
 import com.bobos.shell.core.WindowLauncher
-import com.bobos.shell.ui.BobGlass
-import com.bobos.shell.ui.GlassDrawable
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobSurfaceDrawable
+import com.bobos.shell.ui.BobTheme
 
 /**
  * Bob OS dock (docs/PC-MODE.md).
@@ -68,8 +68,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         val layout = DockLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            val padH = (18 * density).toInt()
-            val padV = (12 * density).toInt()
+            val padH = dp(Bob.Space.lg.value)
+            val padV = dp(Bob.Space.md.value)
             setPadding(padH, padV, padH, padV)
             minimumWidth = (context.resources.displayMetrics.widthPixels * DockPins.widthFraction(context)).toInt()
         }
@@ -88,7 +88,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         if (runCatching { wm.addView(layout, lp) }.isFailure) return
         root = layout
         params = lp
-        applyGlass(layout)
+        applySurface(layout)
         visible = true
         addStrip()
         scheduleAutoHide()
@@ -106,6 +106,8 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     fun refresh() {
         root?.let {
+            // Also picks up a light/dark or wallpaper color change.
+            applySurface(it)
             it.removeAllViews()
             populate(it)
         }
@@ -171,40 +173,42 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
 
     // ------------------------------------------------------------- layout
 
+    private fun dp(v: Float) = (v * density).toInt()
+
     private fun restingY(): Int {
         val insets = wm.currentWindowMetrics.windowInsets.getInsets(
             WindowInsets.Type.systemGestures() or WindowInsets.Type.navigationBars(),
         )
-        return insets.bottom + (8 * density).toInt()
+        return insets.bottom + dp(Bob.Space.sm.value)
     }
 
-    /** Material 3 surface: tonal container from the wallpaper palette, 28 dp corners, soft shadow. */
-    private fun applyGlass(layout: LinearLayout) {
-        val pal = com.bobos.shell.ui.BobTheme.palette(context)
-        layout.background = GradientDrawable().apply {
-            cornerRadius = 28 * density
-            setColor(pal.surfaceContainerHigh)
-        }
-        layout.elevation = 6 * density
-        layout.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        layout.clipToOutline = false
+    /** The shared floating surface: solid tonal fill, hairline outline, largest corners. */
+    private fun applySurface(layout: LinearLayout) {
+        layout.background = BobSurfaceDrawable.floating(context, Bob.Radius.XL)
     }
 
     /** Home and app switcher buttons at the start of the dock (vector icons). */
     private fun systemButton(iconRes: Int, description: String, action: () -> Unit): View = ImageView(context).apply {
         setImageResource(iconRes)
-        setColorFilter(com.bobos.shell.ui.BobTheme.palette(context).onSurface)
+        setColorFilter(BobTheme.palette(context).onSurface)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         val pad = (DockPins.iconSizeDp(context) * 0.26f * density).toInt()
         setPadding(pad, pad, pad, pad)
-        alpha = 0.92f
         contentDescription = description
         tooltipText = description
         val size = (DockPins.iconSizeDp(context) * density).toInt()
-        layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (10 * density).toInt() }
+        layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(Bob.Space.md.value) }
         setOnClickListener {
             action()
             scheduleAutoHide()
+        }
+    }
+
+    /** Hairline between the system buttons, the pinned apps and the recent apps. */
+    private fun divider(): View = View(context).apply {
+        setBackgroundColor(BobTheme.palette(context).outlineVariant)
+        layoutParams = LinearLayout.LayoutParams(dp(Bob.Size.stroke.value), dp(Bob.Space.xxl.value)).apply {
+            marginEnd = dp(Bob.Space.md.value)
         }
     }
 
@@ -214,36 +218,28 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             (context as? android.accessibilityservice.AccessibilityService)
                 ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         })
+        layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_apps, "Apps") {
+            (context as? BobShellService)?.toggleLauncher()
+        })
         layout.addView(systemButton(com.bobos.shell.R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
         layout.addView(systemButton(com.bobos.shell.R.drawable.ic_bar_assistant, "Assistant") {
             (context as? BobShellService)?.openAssistant() ?: com.bobos.shell.assistant.AssistantActivity.open(context)
         })
-        layout.addView(View(context).apply {
-            background = GradientDrawable().apply { setColor(com.bobos.shell.ui.BobTheme.palette(context).outlineVariant) }
-            layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
-                marginStart = (2 * density).toInt()
-                marginEnd = (10 * density).toInt()
-            }
-        })
+        layout.addView(divider())
         val pinned = DockPins.load(context)
         val recents = if (DockPins.showRecents(context)) RecentApps.forDock(context, pinned.map { it.packageName }.toSet()) else emptyList()
         if (pinned.isEmpty() && recents.isEmpty()) {
             layout.addView(TextView(context).apply {
                 text = "Pin apps in Bob OS → Window Lab"
-                setTextColor(com.bobos.shell.ui.BobTheme.palette(context).onSurfaceVariant)
-                setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                setTextColor(BobTheme.palette(context).onSurfaceVariant)
+                textSize = Bob.Type.BODY
+                setPadding(dp(Bob.Space.sm.value), dp(Bob.Space.md.value), dp(Bob.Space.sm.value), dp(Bob.Space.md.value))
             })
             return
         }
         pinned.forEach { layout.addView(iconView(it)) }
         if (pinned.isNotEmpty() && recents.isNotEmpty()) {
-            layout.addView(View(context).apply {
-                background = GradientDrawable().apply { setColor(com.bobos.shell.ui.BobTheme.palette(context).outlineVariant) }
-                layoutParams = LinearLayout.LayoutParams((1 * density).toInt(), (32 * density).toInt()).apply {
-                    marginStart = (4 * density).toInt()
-                    marginEnd = (10 * density).toInt()
-                }
-            })
+            layout.addView(divider())
         }
         recents.forEach { layout.addView(iconView(it)) }
     }
@@ -255,7 +251,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = (10 * density).toInt()
+                marginEnd = dp(Bob.Space.md.value)
             }
             contentDescription = app.label
             tooltipText = app.label
@@ -271,10 +267,10 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         val dot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(com.bobos.shell.ui.BobTheme.palette(context).primary)
+                setColor(BobTheme.palette(context).primary)
             }
-            val size = (4 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, size).apply { topMargin = (3 * density).toInt() }
+            val size = dp(Bob.Space.xs.value)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { topMargin = dp(Bob.Space.xs.value) }
             visibility = if (app.packageName == foregroundPkg) View.VISIBLE else View.INVISIBLE
         }
         cell.addView(image)
@@ -283,16 +279,16 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         // Feedback on touch-down, like iOS.
         cell.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> image.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> image.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                MotionEvent.ACTION_DOWN -> image.animate().scaleX(0.9f).scaleY(0.9f).setDuration(Bob.Motion.QUICK.toLong()).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> image.animate().scaleX(1f).scaleY(1f).setDuration(Bob.Motion.QUICK.toLong()).start()
             }
             false
         }
         // Mouse and pen hover magnify the icon.
         cell.setOnHoverListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_HOVER_ENTER -> image.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).start()
-                MotionEvent.ACTION_HOVER_EXIT -> image.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                MotionEvent.ACTION_HOVER_ENTER -> image.animate().scaleX(1.12f).scaleY(1.12f).setDuration(Bob.Motion.QUICK.toLong()).start()
+                MotionEvent.ACTION_HOVER_EXIT -> image.animate().scaleX(1f).scaleY(1f).setDuration(Bob.Motion.QUICK.toLong()).start()
             }
             false
         }
@@ -307,18 +303,18 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
                 app,
                 0,
             )
-            image.alpha = 0.35f
+            image.alpha = Bob.DISABLED_ALPHA
             true
         }
         cell.setOnDragListener { _, e ->
             when (e.action) {
                 android.view.DragEvent.ACTION_DRAG_STARTED -> true
                 android.view.DragEvent.ACTION_DRAG_ENTERED -> {
-                    image.animate().scaleX(1.15f).scaleY(1.15f).setDuration(120).start()
+                    image.animate().scaleX(1.15f).scaleY(1.15f).setDuration(Bob.Motion.QUICK.toLong()).start()
                     true
                 }
                 android.view.DragEvent.ACTION_DRAG_EXITED -> {
-                    image.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    image.animate().scaleX(1f).scaleY(1f).setDuration(Bob.Motion.QUICK.toLong()).start()
                     true
                 }
                 android.view.DragEvent.ACTION_DROP -> {
@@ -328,7 +324,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
                 }
                 android.view.DragEvent.ACTION_DRAG_ENDED -> {
                     image.alpha = 1f
-                    image.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    image.animate().scaleX(1f).scaleY(1f).setDuration(Bob.Motion.QUICK.toLong()).start()
                     if (e.result) handler.post { refresh() }
                     true
                 }
@@ -384,7 +380,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         springs.remove(property)?.cancel()
         SpringAnimation(view, property, target).apply {
             springs[property] = this
-            spring = SpringForce(target).setDampingRatio(BobGlass.springDefault.damping).setStiffness(BobGlass.springDefault.stiffness)
+            spring = SpringForce(target).setDampingRatio(Bob.Motion.spring.damping).setStiffness(Bob.Motion.spring.stiffness)
             if (end != null) addEndListener { _, canceled, _, _ -> if (!canceled) end() }
             start()
         }
@@ -405,7 +401,7 @@ class DockOverlay(private val context: Context, private val onSwitcher: () -> Un
         val r = root ?: return
         if (!visible) return
         visible = false
-        val distance = r.height + restingY() + 12 * density
+        val distance = r.height + restingY() + Bob.Space.md.value * density
         spring(r, DynamicAnimation.TRANSLATION_Y, distance) { if (!visible) setTouchable(false) }
         spring(r, DynamicAnimation.ALPHA, 0f)
     }

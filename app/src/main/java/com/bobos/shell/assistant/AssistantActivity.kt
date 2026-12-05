@@ -45,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +54,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +83,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobPanel
 import com.bobos.shell.ui.BobTheme
 import com.bobos.shell.ui.matchSystemBars
 import java.util.concurrent.Executors
@@ -228,23 +230,19 @@ class AssistantActivity : ComponentActivity() {
                 .fillMaxSize()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
         ) {
-            Surface(
-                color = c.surfaceContainerLow,
-                shape = RoundedCornerShape(28.dp),
-                tonalElevation = 2.dp,
-                shadowElevation = 12.dp,
+            BobPanel(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .systemBarsPadding()
                     .imePadding()
-                    .padding(12.dp)
+                    .padding(Bob.Space.md)
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .fillMaxHeight()
                     // Taps inside the sheet don't close it.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(Bob.Space.lg)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
                             Provider.entries.forEachIndexed { i, p ->
@@ -271,7 +269,7 @@ class AssistantActivity : ComponentActivity() {
                         }) { Icon(Icons.Filled.AddComment, "New chat") }
                         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(Bob.Space.md))
 
                     if (!hasKey || editingKey) {
                         KeySetup(provider) {
@@ -283,7 +281,7 @@ class AssistantActivity : ComponentActivity() {
 
                     LazyColumn(
                         state = list,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(Bob.Space.md),
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                         if (lines.isEmpty()) {
@@ -293,13 +291,13 @@ class AssistantActivity : ComponentActivity() {
                         error?.let { e -> item { Text(e, color = c.error, style = MaterialTheme.typography.bodyMedium) } }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Bob.Space.sm))
                     if (ScreenGrab.last != null) {
                         FilterChip(
                             selected = attachScreen,
                             onClick = { attachScreen = !attachScreen },
                             label = { Text(if (attachScreen) "Screen attached" else "Attach screen") },
-                            leadingIcon = { Icon(Icons.Filled.Screenshot, null, Modifier.size(18.dp)) },
+                            leadingIcon = { Icon(Icons.Filled.Screenshot, null, Modifier.size(FilterChipDefaults.IconSize)) },
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,7 +305,7 @@ class AssistantActivity : ComponentActivity() {
                             value = input,
                             onValueChange = { input = it },
                             placeholder = { Text("Ask ${provider.label} or tell it what to do") },
-                            shape = RoundedCornerShape(24.dp),
+                            shape = Bob.Shape.xl,
                             maxLines = 6,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
@@ -327,7 +325,7 @@ class AssistantActivity : ComponentActivity() {
                                     } else false
                                 },
                         )
-                        Spacer(Modifier.size(8.dp))
+                        Spacer(Modifier.size(Bob.Space.sm))
                         if (busy) {
                             FilledIconButton(onClick = { backend?.cancel() }) { Icon(Icons.Filled.Stop, "Stop") }
                         } else {
@@ -345,24 +343,24 @@ class AssistantActivity : ComponentActivity() {
     @Composable
     private fun EmptyState(provider: Provider, onPick: (String) -> Unit) {
         val c = MaterialTheme.colorScheme
-        Column(Modifier.padding(vertical = 24.dp)) {
-            Icon(Icons.Filled.AutoAwesome, null, tint = c.primary, modifier = Modifier.size(36.dp))
-            Spacer(Modifier.height(12.dp))
+        Column(Modifier.padding(vertical = Bob.Space.xl)) {
+            Icon(Icons.Filled.AutoAwesome, null, tint = c.primary, modifier = Modifier.size(Bob.Size.iconLarge))
+            Spacer(Modifier.height(Bob.Space.md))
             Text("How can ${provider.label} help?", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(Bob.Space.sm))
             Text(
                 "It can see your screen when you attach it, and it can open apps, arrange windows and open Bob OS panels for you.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Bob.Space.lg))
             listOf(
                 "What's on my screen?",
                 "Put Brave on the left and Notes on the right",
                 "Summarize this page",
                 "Close all my windows",
             ).forEach { s ->
-                AssistChip(onClick = { onPick(s) }, label = { Text(s) }, modifier = Modifier.padding(bottom = 4.dp))
+                AssistChip(onClick = { onPick(s) }, label = { Text(s) }, modifier = Modifier.padding(bottom = Bob.Space.xs))
             }
         }
     }
@@ -372,8 +370,8 @@ class AssistantActivity : ComponentActivity() {
         val c = MaterialTheme.colorScheme
         when {
             line.tool -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Bolt, null, tint = c.tertiary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
+                Icon(Icons.Filled.Bolt, null, tint = c.tertiary, modifier = Modifier.size(Bob.Size.iconSmall))
+                Spacer(Modifier.size(Bob.Space.xs))
                 Text(line.text, style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             }
             line.fromUser -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -381,9 +379,9 @@ class AssistantActivity : ComponentActivity() {
                     horizontalAlignment = Alignment.End,
                     modifier = Modifier
                         .widthIn(max = 380.dp)
-                        .clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp))
+                        .clip(RoundedCornerShape(topStart = Bob.Radius.lg, topEnd = Bob.Radius.lg, bottomEnd = Bob.Radius.xs, bottomStart = Bob.Radius.lg))
                         .background(c.primaryContainer)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = Bob.Space.lg, vertical = Bob.Space.md),
                 ) {
                     line.image?.let { bytes ->
                         val bmp = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
@@ -392,19 +390,26 @@ class AssistantActivity : ComponentActivity() {
                                 it,
                                 "Attached screen",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(160.dp, 100.dp).clip(RoundedCornerShape(12.dp)),
+                                modifier = Modifier.size(160.dp, 100.dp).clip(Bob.Shape.md),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(Bob.Space.sm))
                         }
                     }
                     Text(line.text, color = c.onPrimaryContainer, style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            else -> Text(
-                if (line.text.isEmpty() && streaming) AnnotatedString("…") else markdown(line.text, c.surfaceContainerHighest),
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.onSurface,
-            )
+            else -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    if (line.text.isEmpty() && streaming) AnnotatedString("…") else markdown(line.text, c.surfaceContainerHighest),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.onSurface,
+                    modifier = Modifier
+                        .widthIn(max = 440.dp)
+                        .clip(RoundedCornerShape(topStart = Bob.Radius.lg, topEnd = Bob.Radius.lg, bottomEnd = Bob.Radius.lg, bottomStart = Bob.Radius.xs))
+                        .background(c.surfaceContainerHigh)
+                        .padding(horizontal = Bob.Space.lg, vertical = Bob.Space.md),
+                )
+            }
         }
     }
 
@@ -435,14 +440,14 @@ class AssistantActivity : ComponentActivity() {
         }
         Column {
             Text("Connect ${provider.label}", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Bob.Space.sm))
             Text(
                 "Paste your own API key from $where. It's encrypted on this tablet and only sent to ${provider.label}. " +
                     "Usage is billed to that account.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.onSurfaceVariant,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Bob.Space.lg))
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
@@ -451,8 +456,8 @@ class AssistantActivity : ComponentActivity() {
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(Bob.Space.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm)) {
                 Button(onClick = {
                     AssistantStore.setApiKey(context, provider, key)
                     onDone()

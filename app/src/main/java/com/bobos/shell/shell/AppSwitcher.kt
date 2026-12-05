@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.AlignHorizontalLeft
 import androidx.compose.material.icons.filled.AlignHorizontalRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +61,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,21 +77,34 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.scale
 import com.bobos.shell.home.AppCatalog
 import com.bobos.shell.core.AppEntry
 import com.bobos.shell.core.Snap
 import com.bobos.shell.core.WindowLauncher
-import com.bobos.shell.ui.BobGlass
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobPanel
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** Desktop miniatures in the top bar: width in dp (structural), and the room kept for the name under each. */
+private const val DESKTOP_TILE_DP = 168f
+private val DesktopNameHeight = Bob.Space.xl
+
+/** Room under each window for its name pill: one touch target plus a gap. */
+private val LabelHeight = Bob.Size.row
+
+/** Ring around the selected window and around a drop target. */
+private val SelectionStroke = 3.dp
+
+/** Close badges hang off a tile's top-left corner, centred just inside it. */
+private val CloseBadgeOffset = -(Bob.Space.lg + Bob.Space.xs)
 
 /** One window in the overview. */
 private data class OvWindow(
@@ -266,10 +280,6 @@ class AppSwitcher(private val service: BobShellService) {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         )
-        if (BobGlass.crossWindowBlurEnabled(service)) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            lp.blurBehindRadius = (40 * service.resources.displayMetrics.density).toInt()
-        }
         view = v
         host = h
         runCatching { wm.addView(v, lp) }.onFailure { hide() }
@@ -377,9 +387,9 @@ class AppSwitcher(private val service: BobShellService) {
     @Composable
     private fun OverviewUi() {
         val density = LocalDensity.current
+        val colors = MaterialTheme.colorScheme
         val progress = remember { Animatable(0f) }
         val focus = remember { FocusRequester() }
-        val blur = BobGlass.crossWindowBlurEnabled(service)
         val tileBounds = remember { mutableStateMapOf<Int, Rect>() }
         var dragging by remember { mutableStateOf<OvWindow?>(null) }
         var dragOffset by remember { mutableStateOf(Offset.Zero) }
@@ -387,11 +397,11 @@ class AppSwitcher(private val service: BobShellService) {
 
         LaunchedEffect(Unit) {
             runCatching { focus.requestFocus() }
-            progress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 420f))
+            progress.animateTo(1f, spring(dampingRatio = Bob.Motion.springLand.damping, stiffness = Bob.Motion.springLand.stiffness))
         }
         LaunchedEffect(closing) {
             if (closing) {
-                progress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 650f))
+                progress.animateTo(0f, spring(dampingRatio = Bob.Motion.springQuick.damping, stiffness = Bob.Motion.springQuick.stiffness))
                 finishClose()
             }
         }
@@ -400,7 +410,8 @@ class AppSwitcher(private val service: BobShellService) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (blur) 0.42f else 0.82f) * p))
+                // A solid backdrop, faded in: the real windows must not show behind their own miniatures.
+                .background(colors.surface.copy(alpha = p.coerceIn(0f, 1f)))
                 .focusRequester(focus)
                 .focusable(),
         ) {
@@ -408,14 +419,17 @@ class AppSwitcher(private val service: BobShellService) {
             val hPx = constraints.maxHeight.toFloat()
             val desktops = remember(desktopsVersion) { Desktops.all(service) }
             val current = Desktops.current
-            val tileW = with(density) { 168.dp.toPx() }
+            val tileW = with(density) { DESKTOP_TILE_DP.dp.toPx() }
             val tileH = tileW * hPx / wPx
-            val barBottom = with(density) { 18.dp.toPx() + 22.dp.toPx() + 28.dp.toPx() } + tileH
-            val bottomPad = with(density) { (if (others.isEmpty()) 32.dp else 112.dp).toPx() }
-            val side = with(density) { 56.dp.toPx() }
+            // Desktops bar: margin, panel padding, tile, gap, name, panel padding, then room before the windows.
+            val barBottom = with(density) {
+                (Bob.Space.lg + Bob.Space.md + Bob.Space.sm + DesktopNameHeight + Bob.Space.md + Bob.Space.xl).toPx()
+            } + tileH
+            val bottomPad = with(density) { (if (others.isEmpty()) Bob.Space.xxl else 112.dp).toPx() }
+            val side = with(density) { Bob.Size.row.toPx() }
             val area = RectF(side, barBottom, wPx - side, hPx - bottomPad)
-            val gap = with(density) { 28.dp.toPx() }
-            val label = with(density) { 40.dp.toPx() }
+            val gap = with(density) { Bob.Space.xl.toPx() }
+            val label = with(density) { LabelHeight.toPx() }
             val targets = remember(windows.toList(), wPx, hPx, others.isEmpty()) {
                 Expose.layout(windows.map { it.real }, area, gap, label)
             }
@@ -448,56 +462,62 @@ class AppSwitcher(private val service: BobShellService) {
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismiss() },
             ) {
                 // Desktops bar.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier
+                BobPanel(
+                    Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 22.dp)
+                        .padding(top = Bob.Space.lg)
                         .graphicsLayer {
-                            alpha = p
+                            alpha = p.coerceIn(0f, 1f)
                             translationY = (1f - p) * -60f
                         },
                 ) {
-                    desktops.forEachIndexed { i, d ->
-                        DesktopTile(
-                            index = i,
-                            desktop = d,
-                            current = i == current,
-                            highlighted = dropTarget == i,
-                            canClose = desktops.size > 1,
-                            widthDp = 168f,
-                            aspect = hPx / wPx,
-                            screen = RectF(0f, 0f, wPx, hPx),
-                            onBounds = { tileBounds[i] = it },
-                            onOpen = { switchDesktop(i) },
-                            onClose = {
-                                Desktops.remove(service, i)
-                                tileBounds.clear()
-                                desktopsVersion++
-                            },
-                        )
-                    }
-                    AddTile(
-                        widthDp = 168f,
-                        aspect = hPx / wPx,
-                        highlighted = dropTarget == -1,
-                        onBounds = { tileBounds[-1] = it },
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Bob.Space.lg),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(Bob.Space.md),
                     ) {
-                        val i = Desktops.add(service)
-                        desktopsVersion++
-                        switchDesktop(i)
+                        desktops.forEachIndexed { i, d ->
+                            DesktopTile(
+                                index = i,
+                                desktop = d,
+                                current = i == current,
+                                highlighted = dropTarget == i,
+                                canClose = desktops.size > 1,
+                                widthDp = DESKTOP_TILE_DP,
+                                aspect = hPx / wPx,
+                                screen = RectF(0f, 0f, wPx, hPx),
+                                onBounds = { tileBounds[i] = it },
+                                onOpen = { switchDesktop(i) },
+                                onClose = {
+                                    Desktops.remove(service, i)
+                                    tileBounds.clear()
+                                    desktopsVersion++
+                                },
+                            )
+                        }
+                        AddTile(
+                            widthDp = DESKTOP_TILE_DP,
+                            aspect = hPx / wPx,
+                            highlighted = dropTarget == -1,
+                            onBounds = { tileBounds[-1] = it },
+                        ) {
+                            val i = Desktops.add(service)
+                            desktopsVersion++
+                            switchDesktop(i)
+                        }
                     }
                 }
 
                 if (windows.isEmpty() && p > 0.5f) {
-                    Text(
-                        "No windows on Desktop ${current + 1}",
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
+                    BobPanel(Modifier.align(Alignment.Center)) {
+                        Text(
+                            "No windows on Desktop ${current + 1}",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = Bob.Space.xl, vertical = Bob.Space.lg),
+                        )
+                    }
                 }
 
                 // Windows.
@@ -535,30 +555,32 @@ class AppSwitcher(private val service: BobShellService) {
 
                 // Other recent apps, not open on this desktop.
                 if (others.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
+                    BobPanel(
+                        Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 24.dp)
+                            .padding(bottom = Bob.Space.xl)
                             .graphicsLayer {
-                                alpha = p
+                                alpha = p.coerceIn(0f, 1f)
                                 translationY = (1f - p) * 60f
-                            }
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                            },
                     ) {
-                        Text("Recent", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        others.forEach { app ->
-                            AppCatalog.icon(service, app.packageName)?.let { bmp ->
-                                Image(
-                                    bmp.asImageBitmap(),
-                                    app.label,
-                                    Modifier
-                                        .size(44.dp)
-                                        .clickable { dismiss { WindowLauncher.launchNormal(service, app) } },
-                                )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Bob.Space.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = Bob.Space.lg, vertical = Bob.Space.sm),
+                        ) {
+                            Text("Recent", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                            others.forEach { app ->
+                                AppCatalog.icon(service, app.packageName)?.let { bmp ->
+                                    Image(
+                                        bmp.asImageBitmap(),
+                                        app.label,
+                                        Modifier
+                                            .size(Bob.Size.appIcon)
+                                            .clip(Bob.Shape.md)
+                                            .clickable { dismiss { WindowLauncher.launchNormal(service, app) } },
+                                    )
+                                }
                             }
                         }
                     }
@@ -566,23 +588,16 @@ class AppSwitcher(private val service: BobShellService) {
 
                 // Close all on this desktop.
                 if (windows.isNotEmpty() && !cycling) {
-                    Text(
-                        "Close all",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                    FilledTonalButton(
+                        onClick = {
+                            windows.toList().forEach { closeWindow(it) }
+                            dismiss()
+                        },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 24.dp, end = 24.dp)
-                            .graphicsLayer { alpha = p }
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable {
-                                windows.toList().forEach { closeWindow(it) }
-                                dismiss()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                    )
+                            .padding(top = Bob.Space.xl, end = Bob.Space.xl)
+                            .graphicsLayer { alpha = p.coerceIn(0f, 1f) },
+                    ) { Text("Close all") }
                 }
             }
         }
@@ -607,6 +622,7 @@ class AppSwitcher(private val service: BobShellService) {
         onDragEnd: () -> Unit,
     ) {
         val density = LocalDensity.current
+        val colors = MaterialTheme.colorScheme
         val hover = remember { MutableInteractionSource() }
         val hovered by hover.collectIsHoveredAsState()
         LaunchedEffect(hovered) { if (hovered) onHover() }
@@ -620,16 +636,18 @@ class AppSwitcher(private val service: BobShellService) {
         val wd = lerp(start.width(), target.width(), progress)
         val ht = lerp(start.height(), target.height(), progress)
         val dragging = dragOffset != Offset.Zero
-        val radius = (12f * progress).dp
-        val shape = RoundedCornerShape(radius)
+        // The spring can overshoot a little; corners, shadow and alpha must stay in range.
+        val settled = progress.coerceIn(0f, 1f)
+        // Corners grow from square (the real window) to the preview shape.
+        val shape = RoundedCornerShape(Bob.Radius.lg * settled)
 
         Box(
             Modifier
                 .zIndex(if (dragging) 10f else if (selected) 2f else 1f)
                 .offset { IntOffset(l.roundToInt(), t.roundToInt()) }
-                .size(with(density) { wd.toDp() }, with(density) { (ht + 40.dp.toPx() * progress).toDp() })
+                .size(with(density) { wd.toDp() }, with(density) { (ht + LabelHeight.toPx() * settled).toDp() })
                 .graphicsLayer {
-                    alpha = (if (w.shown) 1f else progress) * (1f + swipe / 700f).coerceIn(0.15f, 1f)
+                    alpha = (if (w.shown) 1f else settled) * (1f + swipe / 700f).coerceIn(0.15f, 1f)
                     val s = if (dragging) 0.55f else 1f
                     scaleX = s
                     scaleY = s
@@ -639,12 +657,12 @@ class AppSwitcher(private val service: BobShellService) {
                 Modifier
                     .fillMaxWidth()
                     .height(with(density) { ht.toDp() })
-                    .shadow((14f * progress).dp, shape, clip = false)
+                    .shadow(Bob.Space.lg * settled, shape, clip = false)
                     .clip(shape)
-                    .background(Color(0xFF1E2128))
+                    .background(colors.surfaceContainerHigh)
                     .border(
-                        if (selected) 3.dp else 0.5.dp,
-                        if (selected) Color(BobGlass.ACCENT) else Color.White.copy(alpha = 0.12f * progress),
+                        if (selected) SelectionStroke else Bob.Size.stroke,
+                        if (selected) colors.primary else colors.outlineVariant.copy(alpha = settled),
                         shape,
                     )
                     .hoverable(hover)
@@ -677,43 +695,46 @@ class AppSwitcher(private val service: BobShellService) {
                 if (w.thumb != null) {
                     Image(w.thumb.asImageBitmap(), w.app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else {
-                    AppCatalog.icon(service, w.app.packageName)?.let { Image(it.asImageBitmap(), w.app.label, Modifier.size(64.dp)) }
+                    AppCatalog.icon(service, w.app.packageName)?.let { Image(it.asImageBitmap(), w.app.label, Modifier.size(Bob.Size.appIconLarge)) }
                 }
             }
 
             // Name under the window, with snap buttons when it's the one in focus.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            val actions = selected && !cyclingNow
+            BobPanel(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .graphicsLayer { alpha = ((progress - 0.6f) / 0.4f).coerceIn(0f, 1f) }
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xCC1E2128))
-                    .padding(start = 10.dp, end = if (selected && !cyclingNow) 4.dp else 12.dp, top = 4.dp, bottom = 4.dp),
+                    .graphicsLayer { alpha = ((progress - 0.6f) / 0.4f).coerceIn(0f, 1f) },
+                shape = CircleShape,
             ) {
-                AppCatalog.icon(service, w.app.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(20.dp)) }
-                Spacer(Modifier.width(7.dp))
-                Text(w.app.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (selected && !cyclingNow) {
-                    Spacer(Modifier.width(4.dp))
-                    MiniAction(Icons.Filled.AlignHorizontalLeft, "Snap left") { onSnap(Snap.LEFT) }
-                    MiniAction(Icons.Filled.AlignHorizontalRight, "Snap right") { onSnap(Snap.RIGHT) }
-                    MiniAction(Icons.Filled.OpenInNew, "Open in a window") { onSnap(Snap.CENTER) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(Bob.Size.touch)
+                        .padding(start = Bob.Space.md, end = if (actions) Bob.Space.xs else Bob.Space.lg),
+                ) {
+                    AppCatalog.icon(service, w.app.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(Bob.Size.iconSmall)) }
+                    Spacer(Modifier.width(Bob.Space.sm))
+                    Text(
+                        w.app.label,
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // The name gives way first, so the buttons never get squeezed out.
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (actions) {
+                        MiniAction(Icons.Filled.AlignHorizontalLeft, "Snap left") { onSnap(Snap.LEFT) }
+                        MiniAction(Icons.Filled.AlignHorizontalRight, "Snap right") { onSnap(Snap.RIGHT) }
+                        MiniAction(Icons.Filled.OpenInNew, "Open in a window") { onSnap(Snap.CENTER) }
+                    }
                 }
             }
 
             // Close button, top-left like macOS.
             if ((selected || hovered) && progress > 0.9f && !cyclingNow && !dragging) {
-                Box(
-                    Modifier
-                        .offset((-10).dp, (-10).dp)
-                        .size(28.dp)
-                        .shadow(4.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3A3D44))
-                        .clickable(onClickLabel = "Close ${w.app.label}") { onClose() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                CloseBadge("Close", "Close ${w.app.label}", onClose)
             }
         }
     }
@@ -722,11 +743,30 @@ class AppSwitcher(private val service: BobShellService) {
     private fun MiniAction(icon: ImageVector, description: String, onClick: () -> Unit) {
         Box(
             Modifier
-                .size(30.dp)
+                .size(Bob.Size.touch)
                 .clip(CircleShape)
-                .clickable(onClickLabel = description) { onClick() },
+                .clickable(onClickLabel = description, role = Role.Button) { onClick() },
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, description, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(17.dp)) }
+        ) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Bob.Size.iconSmall)) }
+    }
+
+    /** A round close badge hanging off the top-left corner of a tile; the touch target is larger than the plate. */
+    @Composable
+    private fun CloseBadge(description: String, clickLabel: String, onClick: () -> Unit) {
+        val colors = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .offset(CloseBadgeOffset, CloseBadgeOffset)
+                .size(Bob.Size.touch)
+                .clip(CircleShape)
+                .clickable(onClickLabel = clickLabel, role = Role.Button) { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(Bob.Size.iconLarge).clip(CircleShape).background(colors.inverseSurface),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Close, description, tint = colors.inverseOnSurface, modifier = Modifier.size(Bob.Size.iconSmall)) }
+        }
     }
 
     @Composable
@@ -743,10 +783,11 @@ class AppSwitcher(private val service: BobShellService) {
         onOpen: () -> Unit,
         onClose: () -> Unit,
     ) {
+        val colors = MaterialTheme.colorScheme
         val hover = remember { MutableInteractionSource() }
         val hovered by hover.collectIsHoveredAsState()
         var showClose by remember { mutableStateOf(false) }
-        val shape = RoundedCornerShape(10.dp)
+        val shape = Bob.Shape.md
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box {
                 BoxWithConstraints(
@@ -757,19 +798,18 @@ class AppSwitcher(private val service: BobShellService) {
                             val b = c.boundsInRoot()
                             onBounds(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
                         }
-                        .shadow(6.dp, shape)
                         .clip(shape)
-                        .background(Color(0xFF2A2D35))
+                        .background(colors.surfaceContainerHighest)
                         .border(
                             when {
-                                highlighted -> 3.dp
-                                current -> 2.dp
-                                else -> 0.5.dp
+                                highlighted -> SelectionStroke
+                                current -> Bob.Space.xxs
+                                else -> Bob.Size.stroke
                             },
                             when {
-                                highlighted -> Color(BobGlass.ACCENT)
-                                current -> Color.White
-                                else -> Color.White.copy(alpha = 0.2f)
+                                highlighted -> colors.primary
+                                current -> colors.onSurface
+                                else -> colors.outlineVariant
                             },
                             shape,
                         )
@@ -792,41 +832,34 @@ class AppSwitcher(private val service: BobShellService) {
                                 Modifier
                                     .offset { IntOffset((r.left * fx).toInt(), (r.top * fy).toInt()) }
                                     .size(with(density) { (r.width() * fx).toDp() }, with(density) { (r.height() * fy).toDp() })
-                                    .padding(1.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFF3B3F49)),
+                                    .padding(Bob.Size.stroke)
+                                    .clip(Bob.Shape.xs)
+                                    .background(colors.surfaceContainerLow),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                AppCatalog.icon(service, win.pkg)?.let { Image(it.asImageBitmap(), null, Modifier.size(18.dp)) }
+                                AppCatalog.icon(service, win.pkg)?.let { Image(it.asImageBitmap(), null, Modifier.size(Bob.Size.iconSmall)) }
                             }
                         }
                     }
                 }
                 if ((hovered || showClose) && canClose) {
-                    Box(
-                        Modifier
-                            .offset((-8).dp, (-8).dp)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF3A3D44))
-                            .clickable(onClickLabel = "Remove Desktop ${index + 1}") { onClose() },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Close, "Remove desktop", tint = Color.White, modifier = Modifier.size(14.dp)) }
+                    CloseBadge("Remove desktop", "Remove Desktop ${index + 1}", onClose)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Bob.Space.sm))
             Text(
                 "Desktop ${index + 1}",
-                color = if (current) Color.White else Color.White.copy(alpha = 0.75f),
-                fontSize = 13.sp,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (current) colors.onSurface else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
             )
         }
     }
 
     @Composable
     private fun AddTile(widthDp: Float, aspect: Float, highlighted: Boolean, onBounds: (Rect) -> Unit, onAdd: () -> Unit) {
-        val shape = RoundedCornerShape(10.dp)
+        val colors = MaterialTheme.colorScheme
+        val shape = Bob.Shape.md
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier
@@ -837,13 +870,23 @@ class AppSwitcher(private val service: BobShellService) {
                         onBounds(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
                     }
                     .clip(shape)
-                    .background(Color.White.copy(alpha = if (highlighted) 0.3f else 0.12f))
-                    .border(if (highlighted) 3.dp else 0.dp, Color(BobGlass.ACCENT), shape)
-                    .clickable(onClickLabel = "Add a desktop") { onAdd() },
+                    .background(if (highlighted) colors.secondaryContainer else colors.surfaceContainerHighest)
+                    .border(
+                        if (highlighted) SelectionStroke else Bob.Size.stroke,
+                        if (highlighted) colors.primary else colors.outlineVariant,
+                        shape,
+                    )
+                    .clickable(onClickLabel = "Add a desktop", role = Role.Button) { onAdd() },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, "Add a desktop", tint = Color.White, modifier = Modifier.size(28.dp)) }
-            Spacer(Modifier.height(8.dp))
-            Text("New", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+            ) {
+                Icon(
+                    Icons.Filled.Add, "Add a desktop",
+                    tint = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.size(Bob.Size.icon),
+                )
+            }
+            Spacer(Modifier.height(Bob.Space.sm))
+            Text("New", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }

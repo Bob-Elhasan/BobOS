@@ -13,15 +13,16 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import com.bobos.shell.core.Snap
 import com.bobos.shell.core.WindowLauncher
-import com.bobos.shell.ui.BobGlass
-import com.bobos.shell.ui.GlassDrawable
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobSurfaceDrawable
+import com.bobos.shell.ui.BobTheme
 import kotlin.math.abs
 
 /**
  * Windows 11-style window snapping.
  *
  * Watches app window bounds (accessibility window events). While a window is
- * dragged past the left or right edge, a glass preview shows where it will
+ * dragged past the left or right edge, an accent outline shows where it will
  * land; when the drag settles it snaps there. Dragged to the top, the Snap
  * Layouts flyout opens. Windows left partly off-screen are pulled back.
  * Moving and resizing go through Shizuku (`am task resize`).
@@ -123,7 +124,10 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
         if (zone == Zone.NONE || zone == Zone.TOP) return
         val target = WindowLauncher.boundsFor(context, if (zone == Zone.LEFT) Snap.LEFT else Snap.RIGHT)
         val v = View(context).apply {
-            background = GlassDrawable(density, 0x403D8BFF, BobGlass.Radius.LG)
+            // A drop indicator, not a surface: the accent, see-through so the window under it stays visible.
+            val palette = BobTheme.palette(context)
+            val wash = (palette.primary and 0x00FFFFFF) or ((Bob.SCRIM_ALPHA * 255).toInt() shl 24)
+            background = BobSurfaceDrawable(density, wash, palette.primary, Bob.Radius.LG)
             alpha = 0f
         }
         val lp = WindowManager.LayoutParams(
@@ -139,7 +143,7 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
         }
         runCatching {
             wm.addView(v, lp)
-            v.animate().alpha(1f).setDuration(140).start()
+            v.animate().alpha(1f).setDuration(Bob.Motion.QUICK.toLong()).start()
             preview = v
         }
     }

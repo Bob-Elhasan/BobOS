@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.bobos.shell.ui.Bob
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** iPad-style shortcut bar above the keys. */
 @Composable
@@ -41,7 +40,7 @@ fun ShortcutBar(
     onSelectAll: () -> Unit,
     onSwitchKeyboard: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(Bob.Size.touch).padding(horizontal = Bob.Space.sm), verticalAlignment = Alignment.CenterVertically) {
         BarIcon(Icons.Filled.Undo, "Undo", onUndo)
         BarIcon(Icons.Filled.Redo, "Redo", onRedo)
         BarIcon(Icons.Filled.ContentPaste, "Paste", onPaste)
@@ -49,14 +48,14 @@ fun ShortcutBar(
             Text(
                 language,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLanguage).padding(horizontal = 14.dp, vertical = 8.dp),
+                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clip(Bob.Shape.sm).clickable(onClick = onLanguage).padding(horizontal = Bob.Space.lg, vertical = Bob.Space.md),
             )
         }
         BarIcon(Icons.Filled.ContentCut, "Cut", onCut)
         BarIcon(Icons.Filled.ContentCopy, "Copy", onCopy)
         BarIcon(Icons.Filled.SelectAll, "Select all", onSelectAll)
-        Spacer(Modifier.size(8.dp))
+        Spacer(Modifier.size(Bob.Space.sm))
         BarIcon(Icons.Filled.Keyboard, "Switch keyboard", onSwitchKeyboard)
     }
 }
@@ -64,7 +63,7 @@ fun ShortcutBar(
 @Composable
 private fun BarIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = description, onClick = onClick),
+        Modifier.size(Bob.Size.touch).clip(Bob.Shape.sm).clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp)) }
+    ) { Icon(icon, description, tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(Bob.Size.icon)) }
 }

@@ -57,6 +57,7 @@ class BobShellService : AccessibilityService() {
     private var dock: DockOverlay? = null
     private var switcher: AppSwitcher? = null
     private var panels: Panels? = null
+    private var launcher: Launcher? = null
     private var edges: EdgePulls? = null
     private var gestures: BottomGestures? = null
     private var flyout: SnapFlyout? = null
@@ -83,6 +84,7 @@ class BobShellService : AccessibilityService() {
                     applyStatusBar()
                 }
                 ACTION_FLYOUT -> flyout?.show(TaskWindow(0, 0, "com.android.settings", android.graphics.Rect(), true, true))
+                ACTION_LAUNCHER -> toggleLauncher()
                 ACTION_PANEL -> togglePanel(if (intent.getStringExtra("kind") == "controls") PanelKind.CONTROLS else PanelKind.NOTIFICATIONS)
             }
         }
@@ -97,10 +99,12 @@ class BobShellService : AccessibilityService() {
         dock = DockOverlay(this, onSwitcher = { toggleSwitcher() })
         switcher = AppSwitcher(this)
         panels = Panels(this)
+        launcher = Launcher(this)
         flyout = SnapFlyout(this).also { snap = SnapController(this, it) }
         strip = TaskbarStrip(
             this,
             onHome = { performGlobalAction(GLOBAL_ACTION_HOME) },
+            onLauncher = { toggleLauncher() },
             onSwitcher = { toggleSwitcher() },
             onAssistant = { openAssistant() },
             onNotifications = { togglePanel(PanelKind.NOTIFICATIONS) },
@@ -112,6 +116,7 @@ class BobShellService : AccessibilityService() {
             onDock = { if (DockPins.isDockEnabled(this)) dock?.revealFromGesture() },
             onHome = {
                 panels?.hide()
+                launcher?.hide()
             switcher?.hide()
                 performGlobalAction(GLOBAL_ACTION_HOME)
             },
@@ -125,6 +130,7 @@ class BobShellService : AccessibilityService() {
             addAction(ACTION_RESUME)
             addAction(ACTION_SWITCHER)
             addAction(ACTION_PANEL)
+            addAction(ACTION_LAUNCHER)
             if (debuggable) {
                 addAction(ACTION_FLYOUT)
                 addAction(ACTION_POWER_TEST)
@@ -162,6 +168,7 @@ class BobShellService : AccessibilityService() {
         dock?.hide()
         switcher?.hide()
         panels?.hide()
+        launcher?.hide()
         edges?.hide()
         gestures?.hide()
         snap?.release()
@@ -200,6 +207,7 @@ class BobShellService : AccessibilityService() {
             dock?.hide()
             switcher?.hide()
             panels?.hide()
+            launcher?.hide()
             // Snap preview and layouts flyout too: paused means nothing of ours on screen.
             snap?.release()
             edges?.hide()
@@ -349,6 +357,13 @@ class BobShellService : AccessibilityService() {
         com.bobos.shell.core.WindowLauncher.launchNormal(this, prev)
     }
 
+    /** The app launcher, over whatever is on screen. On the home screen, home shows its own. */
+    fun toggleLauncher() {
+        switcher?.hide()
+        panels?.hide()
+        launcher?.toggle()
+    }
+
     fun togglePanel(kind: PanelKind) {
         if (paused) return
         switcher?.hide()
@@ -364,6 +379,7 @@ class BobShellService : AccessibilityService() {
             return
         }
         panels?.hide()
+        launcher?.hide()
         // The overview takes its own picture of the whole screen.
         sw.show()
     }
@@ -401,6 +417,7 @@ class BobShellService : AccessibilityService() {
                 val back = event.isShiftPressed
                 if (sw.isShowing) sw.step(if (back) -1 else 1) else {
                     panels?.hide()
+                    launcher?.hide()
                     sw.show(cycle = true, backwards = back)
                 }
             }
@@ -463,6 +480,7 @@ class BobShellService : AccessibilityService() {
         val open = { com.bobos.shell.assistant.AssistantActivity.open(this, prompt) }
         if (com.bobos.shell.assistant.AssistantStore.shareScreen(this) && foregroundPkg != packageName) {
             panels?.hide()
+            launcher?.hide()
             com.bobos.shell.assistant.ScreenGrab.capture(this) { open() }
         } else {
             com.bobos.shell.assistant.ScreenGrab.clear()
@@ -495,6 +513,7 @@ class BobShellService : AccessibilityService() {
             }
             ShellAction.APP_SWITCHER -> toggleSwitcher()
             ShellAction.ASSISTANT -> if (undo) com.bobos.shell.assistant.AssistantActivity.dismiss() else openAssistant()
+            ShellAction.LAUNCHER -> toggleLauncher()
             ShellAction.WINDOW_MENU -> showWindowMenu()
             ShellAction.NOTIFICATIONS, ShellAction.QUICK_SETTINGS -> if (ShellPrefs.bobPanels(this)) {
                 togglePanel(if (action == ShellAction.NOTIFICATIONS) PanelKind.NOTIFICATIONS else PanelKind.CONTROLS)
@@ -609,6 +628,7 @@ class BobShellService : AccessibilityService() {
         const val ACTION_RESUME = "com.bobos.shell.RESUME"
         const val ACTION_SWITCHER = "com.bobos.shell.SWITCHER"
         const val ACTION_PANEL = "com.bobos.shell.PANEL"
+        const val ACTION_LAUNCHER = "com.bobos.shell.LAUNCHER"
         const val ACTION_FLYOUT = "com.bobos.shell.FLYOUT"
         const val ACTION_POWER_TEST = "com.bobos.shell.POWER_TEST"
 

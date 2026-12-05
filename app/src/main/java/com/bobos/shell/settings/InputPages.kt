@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,6 +54,7 @@ import com.bobos.shell.keyboard.Language
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.Bindings
 import com.bobos.shell.shell.ShellAction
+import com.bobos.shell.ui.Bob
 
 // ------------------------------------------------------------------ Keyboard
 
@@ -80,7 +80,7 @@ fun KeyboardPage() {
     }
 
     SettingsGroup("Layout", footer = "Changes apply the next time the keyboard opens.") {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(Bob.Space.md), horizontalArrangement = Arrangement.spacedBy(Bob.Space.lg)) {
             LayoutChoice("iPad", "Globe, emoji, wide space bar", layout == "ipad", Modifier.weight(1f), pc = false) {
                 layout = "ipad"; KeyboardPrefs.setLayout(context, "ipad")
             }
@@ -99,7 +99,7 @@ fun KeyboardPage() {
                     KeyboardPrefs.setLanguages(context, next)
                 }
             }
-            if (i < Language.entries.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            if (i < Language.entries.lastIndex) HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         }
     }
 
@@ -107,7 +107,7 @@ fun KeyboardPage() {
         SwitchRow("Capital letters automatically", "At the start of sentences, when the app asks for it", autocap) {
             autocap = it; KeyboardPrefs.setFlag(context, "autocap", it)
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         SwitchRow("Double-space for a period", "Two quick spaces type “. ”", doubleSpace) {
             doubleSpace = it; KeyboardPrefs.setFlag(context, "double_space", it)
         }
@@ -138,17 +138,17 @@ private fun LayoutChoice(title: String, detail: String, selected: Boolean, modif
     val c = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) c.secondaryContainer else c.surfaceContainerHigh)
-            .border(if (selected) 2.dp else 0.dp, if (selected) c.primary else Color.Transparent, RoundedCornerShape(20.dp))
+            .clip(Bob.Shape.lg)
+            .background(if (selected) c.secondaryContainer else c.surface)
+            .then(if (selected) Modifier.border(Bob.Space.xxs, c.primary, Bob.Shape.lg) else Modifier)
             .clickable(onClick = onClick)
-            .padding(16.dp),
+            .padding(Bob.Space.lg),
     ) {
-        val key = c.surfaceContainerHighest
+        val key = c.onSurfaceVariant.copy(alpha = Bob.DISABLED_ALPHA)
         val fn = c.primary.copy(alpha = 0.55f)
         Canvas(Modifier.fillMaxWidth().height(96.dp)) {
             val rows = 5
-            val gap = 4.dp.toPx()
+            val gap = Bob.Space.xs.toPx()
             val h = (size.height - gap * (rows - 1)) / rows
             for (r in 0 until rows) {
                 val y = r * (h + gap)
@@ -159,11 +159,11 @@ private fun LayoutChoice(title: String, detail: String, selected: Boolean, modif
                     val x = k * (w + gap)
                     val ww = if (isSpace) w * 1.6f else w
                     val isFn = (r == 4 && !isSpace) || k == 0 || k == keys - 1
-                    drawRoundRect(if (isFn) fn else key, Offset(x, y), Size(ww, h), CornerRadius(4.dp.toPx()))
+                    drawRoundRect(if (isFn) fn else key, Offset(x, y), Size(ww, h), CornerRadius(Bob.Radius.xs.toPx()))
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Bob.Space.md))
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = selected, onClick = onClick)
             Column {
@@ -198,7 +198,7 @@ fun PenKeysPage() {
     Text(
         "Do the gesture or press the key, then choose what it does. Every action is undone by doing it again.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+        modifier = Modifier.padding(top = Bob.Space.sm, bottom = Bob.Space.xl),
     )
 
     SettingsGroup("Your shortcuts") {
@@ -215,7 +215,7 @@ fun PenKeysPage() {
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { editing = s },
             )
-            if (i < shortcuts.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            if (i < shortcuts.lastIndex) HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         }
     }
 
@@ -251,7 +251,7 @@ private fun LearnDialog(onLearned: (Int) -> Unit, onCancel: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onCancel,
-        icon = { CircularProgressIndicator(Modifier.size(32.dp)) },
+        icon = { CircularProgressIndicator(Modifier.size(Bob.Size.iconLarge)) },
         title = { Text("Do it now") },
         text = { Text("Double-tap or squeeze the pen, press its button, or press a key on the magnetic keyboard.") },
         confirmButton = {},
@@ -269,16 +269,16 @@ private fun EditDialog(shortcut: Bindings.Learned, onSave: (String, ShellAction)
         text = {
             Column {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(Bob.Space.md))
                 Text("What it does", style = MaterialTheme.typography.titleSmall)
                 Column(Modifier.height(360.dp).verticalScroll(rememberScrollState())) {
                     ShellAction.entries.forEach { a ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { action = a }.padding(vertical = 2.dp),
+                            Modifier.fillMaxWidth().clip(Bob.Shape.md).clickable { action = a }.padding(vertical = Bob.Space.xxs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = a == action, onClick = { action = a })
-                            Text(a.label)
+                            Text(a.label, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }

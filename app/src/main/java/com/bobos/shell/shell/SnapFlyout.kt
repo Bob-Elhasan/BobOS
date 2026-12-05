@@ -5,7 +5,6 @@ import android.graphics.PixelFormat
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,27 +18,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bobos.shell.home.AppCatalog
 import com.bobos.shell.core.Snap
 import com.bobos.shell.core.WindowLauncher
-import com.bobos.shell.ui.BobGlass
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobPanel
 
 /**
- * Windows 11 Snap Layouts: a glass flyout at the top of the screen. Each
+ * Windows 11 Snap Layouts: a floating panel at the top of the screen. Each
  * miniature screen is a layout; tap the zone where this window should go.
  */
 class SnapFlyout(private val context: Context) {
@@ -90,57 +88,62 @@ class SnapFlyout(private val context: Context) {
 
     @Composable
     private fun Flyout(task: TaskWindow) {
-        val shape = RoundedCornerShape(BobGlass.Radius.LG.dp)
         Box(
             Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { hide() },
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
+            BobPanel(
                 Modifier
-                    .padding(top = 48.dp)
-                    .clip(shape)
-                    .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
-                    
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(18.dp),
+                    .padding(top = Bob.Space.xxxl)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppCatalog.icon(context, task.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(22.dp)) }
-                    Spacer(Modifier.width(10.dp))
-                    Text("Snap layouts", color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(120.dp))
-                    Text(
-                        "Close window", color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).clickable { hide(); Windows.close(task) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    layouts.forEach { zones -> LayoutTile(zones) { place(task, it) } }
+                Column(Modifier.padding(Bob.Space.lg)) {
+                    // The header is exactly as wide as the row of tiles under it.
+                    val tilesWidth = TileWidth * layouts.size + TileGap * (layouts.size - 1)
+                    Row(Modifier.width(tilesWidth), verticalAlignment = Alignment.CenterVertically) {
+                        AppCatalog.icon(context, task.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(Bob.Size.icon)) }
+                        Spacer(Modifier.width(Bob.Space.md))
+                        Text("Snap layouts", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = { hide(); Windows.close(task) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Close window") }
+                    }
+                    Spacer(Modifier.height(Bob.Space.md))
+                    Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                        layouts.forEach { zones -> LayoutTile(zones) { place(task, it) } }
+                    }
                 }
             }
         }
     }
 
-    /** A miniature screen; each zone is tappable and lights up blue on hover. */
+    /** A miniature screen; each zone is tappable. */
     @Composable
     private fun LayoutTile(zones: List<Snap>, onPick: (Snap) -> Unit) {
         BoxWithConstraints(
-            Modifier.size(width = 120.dp, height = 79.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow).padding(3.dp),
+            Modifier.size(width = TileWidth, height = TileHeight).clip(Bob.Shape.sm).background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(Bob.Space.xxs),
         ) {
             zones.forEach { snap ->
                 val f = WindowLauncher.fraction(snap)
-                val gap = 3.dp
+                val gap = Bob.Space.xs
                 Box(
                     Modifier
                         .padding(start = maxWidth * f[0] + gap / 2, top = maxHeight * f[1] + gap / 2)
                         .size(maxWidth * (f[2] - f[0]) - gap, maxHeight * (f[3] - f[1]) - gap)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer)
+                        .clip(Bob.Shape.xs)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .clickable { onPick(snap) },
                 )
             }
         }
+    }
+
+    private companion object {
+        /** A miniature of the screen. Structural: six of these must fit side by side on a tablet. */
+        val TileWidth = 120.dp
+        val TileHeight = 80.dp
+        val TileGap = Bob.Space.lg
     }
 }

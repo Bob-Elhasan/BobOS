@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -43,8 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import com.bobos.shell.huawei.HuaweiHub
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobSectionLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,14 +74,14 @@ fun HuaweiPage(developer: Boolean) {
     }
 
     @Composable
-    fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    fun Divider() = HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
 
     problem?.let {
         Card(
-            shape = RoundedCornerShape(24.dp),
+            shape = Bob.Shape.lg,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp).clickable { problem = null },
-        ) { Text(it, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(20.dp)) }
+            modifier = Modifier.fillMaxWidth().padding(bottom = Bob.Space.xl).clickable { problem = null },
+        ) { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(Bob.Space.lg)) }
     }
 
     SettingsGroup(
@@ -130,15 +130,15 @@ private fun HuaweiExplorer() {
     var open by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { packages = withContext(Dispatchers.IO) { HuaweiHub.scan(context, all = false) } }
 
-    Text("Huawei screen explorer", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    BobSectionLabel("Huawei screen explorer")
     OutlinedTextField(
         value = query, onValueChange = { query = it },
         leadingIcon = { Icon(Icons.Filled.Search, null) },
         placeholder = { Text("Search ${packages.size} Huawei apps") },
-        singleLine = true, shape = RoundedCornerShape(28.dp),
+        singleLine = true, shape = Bob.Shape.xl,
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(Bob.Space.md))
     val q = query.trim().lowercase()
     SettingsGroup(footer = "Opens screens Huawei apps make available to other apps. Some are blocked by Huawei.") {
         packages.filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.contains(q) }.forEach { p ->
@@ -151,14 +151,13 @@ private fun HuaweiExplorer() {
                 modifier = Modifier.clickable { open = if (expanded) null else p.packageName },
             )
             AnimatedVisibility(expanded) {
-                Column(Modifier.padding(start = 24.dp)) {
+                Column(Modifier.padding(start = Bob.Space.xl)) {
                     p.exportedActivities.forEach { a ->
                         Text(
                             a.removePrefix(p.packageName),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.fillMaxWidth().clickable { HuaweiHub.openActivity(context, p.packageName, a) }.padding(vertical = 8.dp, horizontal = 16.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { HuaweiHub.openActivity(context, p.packageName, a) }.padding(vertical = Bob.Space.lg, horizontal = Bob.Space.lg),
                         )
                     }
                 }

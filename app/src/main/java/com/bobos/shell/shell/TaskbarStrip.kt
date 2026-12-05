@@ -22,6 +22,8 @@ import com.bobos.shell.home.AppCatalog
 import com.bobos.shell.core.AppEntry
 import com.bobos.shell.core.Snap
 import com.bobos.shell.core.WindowLauncher
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobSurfaceDrawable
 import com.bobos.shell.ui.BobTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,6 +38,7 @@ import java.util.Locale
 class TaskbarStrip(
     private val context: Context,
     private val onHome: () -> Unit,
+    private val onLauncher: () -> Unit,
     private val onSwitcher: () -> Unit,
     private val onAssistant: () -> Unit,
     private val onNotifications: () -> Unit,
@@ -63,22 +66,30 @@ class TaskbarStrip(
 
     private fun dp(v: Float) = (v * density).toInt()
 
+    /** Bar height, and the square touch target of everything on it. */
+    private val barPx get() = dp(Bob.Size.bar.value)
+    private val touchPx get() = dp(Bob.Size.touch.value)
+
     fun show() {
         if (root != null) return
         val pal = BobTheme.palette(context)
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10f), 0, dp(14f), 0)
-            background = GradientDrawable().apply { setColor(pal.surfaceContainer) }
-            elevation = dp(4f).toFloat()
+            setPadding(dp(Bob.Space.md.value), 0, dp(Bob.Space.lg.value), 0)
+            // Edge to edge, so square corners: solid tonal fill with a hairline outline.
+            background = BobSurfaceDrawable.floating(context, 0f)
         }
         bar.addView(iconButton(R.drawable.ic_dock_home, "Home") { onHome() })
+        bar.addView(iconButton(R.drawable.ic_dock_apps, "Apps") { onLauncher() })
         bar.addView(iconButton(R.drawable.ic_dock_switcher, "App switcher") { onSwitcher() })
         bar.addView(iconButton(R.drawable.ic_bar_assistant, "Assistant") { onAssistant() })
         bar.addView(View(context).apply {
             setBackgroundColor(pal.outlineVariant)
-            layoutParams = LinearLayout.LayoutParams(dp(1f), dp(20f)).apply { marginStart = dp(6f); marginEnd = dp(8f) }
+            layoutParams = LinearLayout.LayoutParams(dp(Bob.Size.stroke.value), dp(Bob.Space.xl.value)).apply {
+                marginStart = dp(Bob.Space.sm.value)
+                marginEnd = dp(Bob.Space.sm.value)
+            }
         })
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -97,22 +108,22 @@ class TaskbarStrip(
             gravity = Gravity.CENTER_VERTICAL
             addView(iconButton(R.drawable.ic_bar_notifications, "Notifications") { onNotifications() })
             badge = TextView(context).apply {
-                textSize = 12f
+                textSize = Bob.Type.LABEL
                 setTextColor(pal.onPrimary)
-                background = GradientDrawable().apply { cornerRadius = dp(9f).toFloat(); setColor(pal.primary) }
-                setPadding(dp(6f), 0, dp(6f), 0)
+                background = GradientDrawable().apply { cornerRadius = Bob.Radius.SM * density; setColor(pal.primary) }
+                setPadding(dp(Bob.Space.xs.value), 0, dp(Bob.Space.xs.value), 0)
                 visibility = View.GONE
             }
             addView(badge)
         }
         bar.addView(bell)
         bar.addView(iconButton(R.drawable.ic_bar_controls, "Controls") { onControls() })
-        clock = statusText(pal.onSurface, 15f).also { bar.addView(it) }
-        battery = statusText(pal.onSurfaceVariant, 14f).also { bar.addView(it) }
+        clock = statusText(pal.onSurface, Bob.Type.BODY_LARGE).also { bar.addView(it) }
+        battery = statusText(pal.onSurfaceVariant, Bob.Type.BODY).also { bar.addView(it) }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            dp(40f),
+            barPx,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -166,7 +177,7 @@ class TaskbarStrip(
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(44f), dp(40f))
+                layoutParams = LinearLayout.LayoutParams(touchPx, barPx)
                 contentDescription = app.label
                 tooltipText = app.label
                 setOnClickListener { WindowLauncher.launchNormal(context, app) }
@@ -177,11 +188,13 @@ class TaskbarStrip(
             }
             cell.addView(ImageView(context).apply {
                 AppCatalog.icon(context, app.packageName)?.let { setImageBitmap(it) }
-                layoutParams = LinearLayout.LayoutParams(dp(26f), dp(26f))
+                val icon = dp(Bob.Size.appIconSmall.value)
+                layoutParams = LinearLayout.LayoutParams(icon, icon)
             })
             cell.addView(View(context).apply {
-                background = GradientDrawable().apply { cornerRadius = dp(2f).toFloat(); setColor(pal.primary) }
-                layoutParams = LinearLayout.LayoutParams(if (app.packageName == current) dp(16f) else dp(4f), dp(3f)).apply { topMargin = dp(3f) }
+                background = GradientDrawable().apply { cornerRadius = Bob.Space.xxs.value * density; setColor(pal.primary) }
+                val mark = if (app.packageName == current) Bob.Space.lg else Bob.Space.xs
+                layoutParams = LinearLayout.LayoutParams(dp(mark.value), dp(Bob.Space.xs.value)).apply { topMargin = dp(Bob.Space.xs.value) }
                 alpha = if (app.packageName == current) 1f else 0.5f
             })
             row.addView(cell)
@@ -189,7 +202,7 @@ class TaskbarStrip(
     }
 
     private fun updateStatus() {
-        clock?.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        clock?.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", Locale.getDefault()).format(Date())
         val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -206,17 +219,18 @@ class TaskbarStrip(
         setImageResource(res)
         setColorFilter(BobTheme.palette(context).onSurface)
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        setPadding(dp(9f), dp(9f), dp(9f), dp(9f))
+        val pad = dp(Bob.Space.md.value)
+        setPadding(pad, pad, pad, pad)
         contentDescription = description
         tooltipText = description
-        layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f))
+        layoutParams = LinearLayout.LayoutParams(touchPx, touchPx)
         setOnClickListener { action() }
     }
 
     private fun statusText(color: Int, size: Float) = TextView(context).apply {
         setTextColor(color)
         textSize = size
-        setPadding(dp(10f), 0, 0, 0)
+        setPadding(dp(Bob.Space.md.value), 0, 0, 0)
         gravity = Gravity.CENTER_VERTICAL
     }
 }

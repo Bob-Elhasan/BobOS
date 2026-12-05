@@ -27,7 +27,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,7 +45,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AirplanemodeActive
@@ -66,7 +64,6 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -87,15 +83,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.bobos.shell.home.AppCatalog
-import com.bobos.shell.ui.BobGlass
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobCard
+import com.bobos.shell.ui.BobPanel
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,17 +109,21 @@ private val Label: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
 private val Secondary: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val PanelFill: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainer
 private val CellFill: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
 private val OnAccent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
-
 private val Accent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
-private val Rim: Brush
-    @Composable @ReadOnlyComposable get() = SolidColor(MaterialTheme.colorScheme.outlineVariant)
+
+/** Panel widths: structural, sized for a tablet in landscape. */
+private val NotificationsWidth = 460.dp
+private val ControlsWidth = 420.dp
+
+/** Control tiles: a large two-line toggle, a compact icon toggle, and the round plate inside the large one. */
+private val TileHeight = 72.dp
+private val SmallTileHeight = 64.dp
+private val TilePlate = 40.dp
 
 /**
  * Bob OS Notification Center (top-left) and Control Center (top-right),
@@ -155,10 +160,6 @@ class Panels(private val service: AccessibilityService) {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         )
-        if (BobGlass.crossWindowBlurEnabled(service)) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            lp.blurBehindRadius = (28 * service.resources.displayMetrics.density).toInt()
-        }
         view = v
         host = h
         wm.addView(v, lp)
@@ -193,27 +194,24 @@ class Panels(private val service: AccessibilityService) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (show) 0.32f else 0f))
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = if (show) Bob.SCRIM_ALPHA else 0f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { hide() },
         ) {
             AnimatedVisibility(
                 visible = show,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = BobGlass.springSheet.stiffness)) { -it / 3 } + fadeIn(),
-                exit = slideOutVertically(spring(stiffness = BobGlass.springSnappy.stiffness)) { -it / 3 } + fadeOut(),
+                enter = slideInVertically(spring(dampingRatio = Bob.Motion.springLand.damping, stiffness = Bob.Motion.springLand.stiffness)) { -it / 3 } + fadeIn(),
+                exit = slideOutVertically(spring(dampingRatio = Bob.Motion.springQuick.damping, stiffness = Bob.Motion.springQuick.stiffness)) { -it / 3 } + fadeOut(),
                 modifier = Modifier.align(if (kind == PanelKind.NOTIFICATIONS) Alignment.TopStart else Alignment.TopEnd),
             ) {
-                val shape = RoundedCornerShape(28.dp)
-                Box(
+                BobPanel(
                     Modifier
-                        .padding(top = 36.dp, start = 20.dp, end = 20.dp, bottom = 24.dp)
-                        .width(if (kind == PanelKind.NOTIFICATIONS) 460.dp else 420.dp)
-                        .clip(shape)
-                        .background(PanelFill)
-                        .border(1.dp, Rim, shape)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                        .padding(20.dp),
+                        .padding(top = Bob.Space.xxl + Bob.Space.xs, start = Bob.Space.xl, end = Bob.Space.xl, bottom = Bob.Space.xl)
+                        .width(if (kind == PanelKind.NOTIFICATIONS) NotificationsWidth else ControlsWidth)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                 ) {
-                    if (kind == PanelKind.NOTIFICATIONS) NotificationCenter() else ControlCenter()
+                    Box(Modifier.padding(Bob.Space.xl)) {
+                        if (kind == PanelKind.NOTIFICATIONS) NotificationCenter() else ControlCenter()
+                    }
                 }
             }
         }
@@ -228,28 +226,21 @@ class Panels(private val service: AccessibilityService) {
         Column(Modifier.fillMaxHeight(0.9f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(Date()), color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text("Notifications", color = Label, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em)
+                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(Date()), color = Secondary, style = MaterialTheme.typography.titleMedium)
+                    Text("Notifications", color = Label, style = MaterialTheme.typography.headlineMedium)
                 }
                 if (list.any { it.clearable }) {
-                    Text(
-                        "Clear all",
-                        color = Label,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(CellFill)
-                            .clickable { BobNotificationService.dismissAll() }.padding(horizontal = 14.dp, vertical = 9.dp),
-                    )
+                    FilledTonalButton(onClick = { BobNotificationService.dismissAll() }) { Text("Clear all") }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Bob.Space.lg))
             when {
                 !connected -> EmptyState("Turn on Notification access for Bob OS to see notifications here.", "Turn on") {
                     hide()
                     service.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 list.isEmpty() -> EmptyState("No notifications", null) {}
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
                     items(list, key = { it.key }) { NotificationCard(it) }
                 }
             }
@@ -258,15 +249,11 @@ class Panels(private val service: AccessibilityService) {
 
     @Composable
     private fun EmptyState(text: String, action: String?, onAction: () -> Unit) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, color = Secondary, fontSize = 16.sp)
+        Column(Modifier.fillMaxWidth().padding(vertical = Bob.Space.xxxl), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text, color = Secondary, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             if (action != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    action, color = OnAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable(onClick = onAction)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                )
+                Spacer(Modifier.height(Bob.Space.lg))
+                Button(onClick = onAction) { Text(action) }
             }
         }
     }
@@ -276,14 +263,12 @@ class Panels(private val service: AccessibilityService) {
         var dragX by remember { mutableFloatStateOf(0f) }
         var replying by remember { mutableStateOf<android.app.Notification.Action?>(null) }
         var reply by remember { mutableStateOf("") }
-        val shape = RoundedCornerShape(BobGlass.Radius.MD.dp)
-        Column(
+        BobCard(
             Modifier
                 .offset { IntOffset(dragX.roundToInt(), 0) }
                 .graphicsLayer { alpha = (1f - kotlin.math.abs(dragX) / 600f).coerceIn(0.2f, 1f) }
                 .fillMaxWidth()
-                .clip(shape)
-                .background(CellFill)
+                .clip(Bob.Shape.lg)
                 .pointerInput(n.key) {
                     if (n.clearable) {
                         detectHorizontalDragGestures(
@@ -295,50 +280,51 @@ class Panels(private val service: AccessibilityService) {
                 .clickable {
                     hide()
                     BobNotificationService.open(service, n)
-                }
-                .padding(14.dp),
+                },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppCatalog.icon(service, n.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(20.dp)) }
-                Spacer(Modifier.width(8.dp))
-                Text(n.appLabel, color = Secondary, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                Text(DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(), color = Secondary, fontSize = 12.sp)
+                AppCatalog.icon(service, n.packageName)?.let { Image(it.asImageBitmap(), null, Modifier.size(Bob.Size.iconSmall)) }
+                Spacer(Modifier.width(Bob.Space.sm))
+                Text(n.appLabel, color = Secondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(
+                    DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
+                    color = Secondary, style = MaterialTheme.typography.labelSmall,
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            if (n.title.isNotBlank()) Text(n.title, color = Label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (n.text.isNotBlank()) Text(n.text, color = Label.copy(alpha = 0.85f), fontSize = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(Bob.Space.sm))
+            if (n.title.isNotBlank()) Text(n.title, color = Label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (n.text.isNotBlank()) Text(n.text, color = Secondary, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (n.actions.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(Bob.Space.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.sm)) {
                     n.actions.take(3).forEach { a ->
-                        Text(
-                            a.title?.toString().orEmpty(), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
-                                    if (!a.remoteInputs.isNullOrEmpty()) replying = a else BobNotificationService.runAction(service, a)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                        TextButton(onClick = {
+                            if (!a.remoteInputs.isNullOrEmpty()) replying = a else BobNotificationService.runAction(service, a)
+                        }) { Text(a.title?.toString().orEmpty(), maxLines = 1) }
                     }
                 }
             }
             replying?.let { action ->
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Bob.Space.sm))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp)) {
-                        if (reply.isEmpty()) Text("Reply", color = Secondary, fontSize = 15.sp)
-                        BasicTextField(reply, { reply = it }, textStyle = TextStyle(color = Label, fontSize = 15.sp), cursorBrush = SolidColor(Accent), modifier = Modifier.fillMaxWidth())
+                    Box(
+                        Modifier.weight(1f).heightIn(min = Bob.Size.touch).clip(Bob.Shape.sm).background(CellFill).padding(horizontal = Bob.Space.md),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (reply.isEmpty()) Text("Reply", color = Secondary, style = MaterialTheme.typography.bodyLarge)
+                        BasicTextField(
+                            reply, { reply = it },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Label),
+                            cursorBrush = SolidColor(Accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Send", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent)
-                            .clickable {
-                                BobNotificationService.runAction(service, action, reply)
-                                replying = null
-                                reply = ""
-                            }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+                    Spacer(Modifier.width(Bob.Space.sm))
+                    Button(onClick = {
+                        BobNotificationService.runAction(service, action, reply)
+                        replying = null
+                        reply = ""
+                    }) { Text("Send") }
                 }
             }
         }
@@ -363,12 +349,12 @@ class Panels(private val service: AccessibilityService) {
         val dnd = remember(tick) { BobNotificationService.isDndOn() }
         val battery = remember(tick) { ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Controls", color = Label, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em, modifier = Modifier.weight(1f))
-                Text("$battery%", color = Secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text("Controls", color = Label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                Text("$battery%", color = Secondary, style = MaterialTheme.typography.titleMedium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
                 Tile(Icons.Filled.Wifi, "Wi-Fi", if (wifi) "On" else "Off", wifi, Modifier.weight(1f)) {
                     openPanel(Settings.Panel.ACTION_WIFI)
                 }
@@ -376,7 +362,7 @@ class Panels(private val service: AccessibilityService) {
                     openPanel(Settings.ACTION_BLUETOOTH_SETTINGS)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
                 SmallTile(Icons.Filled.AirplanemodeActive, "Airplane mode", airplane, Modifier.weight(1f)) { openPanel(Settings.ACTION_AIRPLANE_MODE_SETTINGS) }
                 SmallTile(Icons.Filled.DarkMode, "Do not disturb", dnd, Modifier.weight(1f)) {
                     BobNotificationService.setDnd(!dnd)
@@ -398,7 +384,7 @@ class Panels(private val service: AccessibilityService) {
             BrightnessSlider()
             VolumeSlider()
             MediaCard(tick)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Bob.Space.md)) {
                 SmallTile(Icons.Filled.Screenshot, "Screenshot", false, Modifier.weight(1f)) {
                     hide()
                     Handler(Looper.getMainLooper()).postDelayed({ service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }, 450)
@@ -421,23 +407,24 @@ class Panels(private val service: AccessibilityService) {
 
     @Composable
     private fun Tile(icon: ImageVector, title: String, state: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+        val colors = MaterialTheme.colorScheme
         Row(
             modifier
-                .height(72.dp)
-                .clip(RoundedCornerShape(36.dp))
-                .background(if (on) MaterialTheme.colorScheme.primaryContainer else CellFill)
+                .height(TileHeight)
+                .clip(Bob.Shape.xl)
+                .background(if (on) colors.primaryContainer else CellFill)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = Bob.Space.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(if (on) Accent else MaterialTheme.colorScheme.surfaceContainerHigh),
+                Modifier.size(TilePlate).clip(CircleShape).background(if (on) Accent else colors.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, tint = if (on) OnAccent else Label, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(12.dp))
+            ) { Icon(icon, null, tint = if (on) OnAccent else Label, modifier = Modifier.size(Bob.Size.icon)) }
+            Spacer(Modifier.width(Bob.Space.md))
             Column {
-                Text(title, color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(state, color = Secondary, fontSize = 13.sp, maxLines = 1)
+                Text(title, color = if (on) colors.onPrimaryContainer else Label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(state, color = if (on) colors.onPrimaryContainer else Secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
     }
@@ -446,26 +433,25 @@ class Panels(private val service: AccessibilityService) {
     private fun SmallTile(icon: ImageVector, description: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
         Box(
             modifier
-                .height(64.dp)
-                .clip(RoundedCornerShape(32.dp))
+                .height(SmallTileHeight)
+                .clip(Bob.Shape.xl)
                 .background(if (on) Accent else CellFill)
                 .clickable(onClickLabel = description, onClick = onClick),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, description, tint = if (on) OnAccent else Label, modifier = Modifier.size(24.dp)) }
+        ) { Icon(icon, description, tint = if (on) OnAccent else Label, modifier = Modifier.size(Bob.Size.icon)) }
     }
 
     @Composable
     private fun SliderRow(icon: ImageVector, value: Float, onChange: (Float) -> Unit) {
         Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp)).background(CellFill).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().height(Bob.Size.row).clip(Bob.Shape.xl).background(CellFill).padding(horizontal = Bob.Space.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = Label, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
+            Icon(icon, null, tint = Label, modifier = Modifier.size(Bob.Size.icon))
+            Spacer(Modifier.width(Bob.Space.md))
             Slider(
                 value = value,
                 onValueChange = onChange,
-                colors = SliderDefaults.colors(),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -502,26 +488,28 @@ class Panels(private val service: AccessibilityService) {
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
         val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(CellFill).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = Label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (artist.isNotBlank()) Text(artist, color = Secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BobCard(Modifier.fillMaxWidth(), padding = Bob.Space.md) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(start = Bob.Space.xs)) {
+                    Text(title, color = Label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (artist.isNotBlank()) Text(artist, color = Secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                MediaButton(Icons.Filled.SkipPrevious, "Previous") { controller.transportControls.skipToPrevious() }
+                MediaButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play") {
+                    if (playing) controller.transportControls.pause() else controller.transportControls.play()
+                }
+                MediaButton(Icons.Filled.SkipNext, "Next") { controller.transportControls.skipToNext() }
             }
-            MediaButton(Icons.Filled.SkipPrevious, "Previous") { controller.transportControls.skipToPrevious() }
-            MediaButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play") {
-                if (playing) controller.transportControls.pause() else controller.transportControls.play()
-            }
-            MediaButton(Icons.Filled.SkipNext, "Next") { controller.transportControls.skipToNext() }
         }
     }
 
     @Composable
     private fun MediaButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).clickable(onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
-            Icon(icon, description, tint = Label, modifier = Modifier.size(24.dp))
+        Box(
+            Modifier.size(Bob.Size.touch).clip(CircleShape).clickable(onClickLabel = description, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, tint = Label, modifier = Modifier.size(Bob.Size.icon))
         }
     }
 }

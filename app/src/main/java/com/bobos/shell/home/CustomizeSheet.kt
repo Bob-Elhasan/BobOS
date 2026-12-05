@@ -1,18 +1,13 @@
 package com.bobos.shell.home
 
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.material3.MaterialTheme
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,14 +19,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,31 +37,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.bobos.shell.MainActivity
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.DockHideMode
 import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.ShellPrefs
-import com.bobos.shell.ui.BobGlass
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobCard
+import com.bobos.shell.ui.BobPanel
+import com.bobos.shell.ui.BobSectionLabel
 
 private val Label: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
 private val Secondary: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val OnAccent: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onPrimary
-
 private val Accent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
-private val Fill: Color
-    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surfaceContainerHighest
 
 /**
  * Hold on empty home space to open this. Every change applies live:
@@ -75,59 +68,69 @@ fun CustomizeSheet(onClose: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    val shape = RoundedCornerShape(28.dp)
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = Bob.SCRIM_ALPHA))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedVisibility(
             visible = shown,
-            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = BobGlass.springSheet.stiffness)) { it / 2 } + fadeIn(),
+            enter = slideInVertically(
+                spring(dampingRatio = Bob.Motion.springLand.damping, stiffness = Bob.Motion.springLand.stiffness),
+            ) { it / 2 } + fadeIn(),
         ) {
-            Column(
+            BobPanel(
                 Modifier
-                    .padding(bottom = 24.dp)
+                    .padding(bottom = Bob.Space.xl)
                     .width(860.dp)
                     .heightIn(max = 820.dp)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(28.dp)
-                    .verticalScroll(rememberScrollState()),
+                    // Taps inside the sheet don't close it.
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customize", color = Label, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.015).em, modifier = Modifier.weight(1f))
-                    Text("Done", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(8.dp))
-                }
-                Spacer(Modifier.height(20.dp))
+                Column(
+                    Modifier
+                        .padding(Bob.Space.xl)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Customize", color = Label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onClose) { Text("Done") }
+                    }
+                    Spacer(Modifier.height(Bob.Space.lg))
 
-                CustomizeOptions()
+                    CustomizeOptions()
 
-                ActionRow("All Bob OS settings") {
-                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ActionRow("All Bob OS settings", Modifier.padding(horizontal = Bob.Space.sm)) {
+                        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
                 }
             }
         }
     }
 }
 
+/** A titled card of rows. Rows bring their own horizontal padding so their ripples fill the card. */
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) {
-    Text(title.uppercase(), color = Secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.04.em)
-    Spacer(Modifier.height(8.dp))
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(BobGlass.Radius.MD.dp)).background(Fill).padding(horizontal = 16.dp, vertical = 6.dp),
-    ) { content() }
-    Spacer(Modifier.height(22.dp))
+    BobSectionLabel(title)
+    BobCard(Modifier.fillMaxWidth(), padding = Bob.Space.sm) { content() }
+    Spacer(Modifier.height(Bob.Space.xl))
 }
 
 @Composable
-private fun ActionRow(label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Accent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+private fun ActionRow(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = Bob.Size.touch)
+            .clip(Bob.Shape.sm)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Bob.Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Accent, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -135,8 +138,11 @@ private fun ActionRow(label: String, onClick: () -> Unit) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Label, fontSize = 16.sp, modifier = Modifier.weight(1f))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         SingleChoiceSegmentedButtonRow {
             options.forEachIndexed { i, (value, text) ->
                 SegmentedButton(
@@ -209,7 +215,8 @@ fun CustomizeOptions() {
         Text(
             if (com.bobos.shell.shell.Privileged.ready) "When hidden, the clock, battery and notifications are in Bob OS's bottom bar."
             else "Hiding needs Bob Power (Settings, Windows).",
-            color = Secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
+            color = Secondary, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
         )
     }
 
@@ -227,10 +234,10 @@ fun CustomizeOptions() {
 
     Group("Power features") {
         val st = remember { com.bobos.shell.shell.Privileged.state(context.packageManager) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Shizuku", color = Label, fontSize = 16.sp)
-                Text(st.label, color = Secondary, fontSize = 13.sp)
+                Text("Shizuku", color = Label, style = MaterialTheme.typography.bodyLarge)
+                Text(st.label, color = Secondary, style = MaterialTheme.typography.bodySmall)
             }
             val action = when (st) {
                 com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> "Get Shizuku"
@@ -239,9 +246,8 @@ fun CustomizeOptions() {
                 com.bobos.shell.shell.Privileged.State.READY -> null
             }
             if (action != null) {
-                Text(
-                    action, color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(BobGlass.Radius.SM.dp)).background(Accent).clickable {
+                Button(
+                    onClick = {
                         when (st) {
                             com.bobos.shell.shell.Privileged.State.NOT_INSTALLED -> context.startActivity(
                                 Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))
@@ -252,8 +258,8 @@ fun CustomizeOptions() {
                                     ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             else -> com.bobos.shell.shell.Privileged.requestPermission()
                         }
-                    }.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+                    },
+                ) { Text(action) }
             }
         }
     }

@@ -25,12 +25,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeveloperBoard
@@ -72,7 +70,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -84,6 +81,10 @@ import com.bobos.shell.home.HomePrefs
 import com.bobos.shell.shell.BobShellService
 import com.bobos.shell.shell.DockPins
 import com.bobos.shell.shell.Privileged
+import com.bobos.shell.ui.Bob
+import com.bobos.shell.ui.BobCard
+import com.bobos.shell.ui.BobRow
+import com.bobos.shell.ui.BobSectionLabel
 
 /** One page in Settings. [keywords] make it findable from search. */
 class Page(
@@ -111,17 +112,17 @@ fun SettingsShell(groups: List<PageGroup>, initialPage: String? = null) {
     Row(Modifier.fillMaxSize().background(colors.surface)) {
         Column(
             Modifier.width(400.dp).fillMaxHeight().background(colors.surfaceContainerLow).statusBarsPadding()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 20.dp),
+                .verticalScroll(rememberScrollState()).padding(horizontal = Bob.Space.lg, vertical = Bob.Space.xl),
         ) {
             Header()
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Bob.Space.lg))
             TextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Search settings") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = Bob.Shape.xl,
                 colors = TextFieldDefaults.colors(
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
@@ -130,7 +131,7 @@ fun SettingsShell(groups: List<PageGroup>, initialPage: String? = null) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Bob.Space.lg))
             val q = query.trim().lowercase()
             var any = false
             groups.forEach { g ->
@@ -138,19 +139,19 @@ fun SettingsShell(groups: List<PageGroup>, initialPage: String? = null) {
                 if (pages.isEmpty()) return@forEach
                 any = true
                 if (g.title != null && q.isEmpty()) {
-                    Text(g.title, style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp))
+                    BobSectionLabel(g.title, Modifier.padding(top = Bob.Space.sm))
                 }
-                pages.forEach { p -> NavRow(p, p.title == page.title) { selectedTitle = p.title } }
+                pages.forEach { p -> BobRow(p.title, icon = p.icon, selected = p.title == page.title, onClick = { selectedTitle = p.title }) }
             }
-            if (!any) Text("No settings match “$query”.", color = colors.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            if (!any) Text("No settings match “$query”.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(Bob.Space.lg))
         }
         Column(
             Modifier.weight(1f).fillMaxHeight().statusBarsPadding()
                 .then(if (page.scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 48.dp, vertical = 28.dp),
+                .padding(horizontal = Bob.Space.xxxl, vertical = Bob.Space.xl),
         ) {
             Text(page.title, style = MaterialTheme.typography.displaySmall, color = colors.onSurface)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Bob.Space.xl))
             Column(Modifier.fillMaxWidth().then(if (page.scrolls) Modifier else Modifier.weight(1f))) { page.content() }
         }
     }
@@ -160,10 +161,10 @@ fun SettingsShell(groups: List<PageGroup>, initialPage: String? = null) {
 private fun Header() {
     val context = LocalContext.current
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Bob.Space.md, vertical = Bob.Space.sm), verticalAlignment = Alignment.CenterVertically) {
         val icon = remember { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(160, 160) }.getOrNull() }
-        icon?.let { Image(it.asImageBitmap(), null, Modifier.size(56.dp).clip(CircleShape)) }
-        Spacer(Modifier.width(16.dp))
+        icon?.let { Image(it.asImageBitmap(), null, Modifier.size(Bob.Size.appIconLarge).clip(CircleShape)) }
+        Spacer(Modifier.width(Bob.Space.lg))
         Column {
             Text("Bob OS", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,43 +172,19 @@ private fun Header() {
     }
 }
 
-/** Material navigation item: full-pill highlight when selected. */
-@Composable
-private fun NavRow(p: Page, selected: Boolean, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))
-            .background(if (selected) c.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(p.icon, null, tint = if (selected) c.onSecondaryContainer else c.onSurfaceVariant, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(
-            p.title, style = MaterialTheme.typography.labelLarge,
-            color = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        )
-    }
-}
-
 // ------------------------------------------------------------- shared pieces
 
-/** A Material card holding a group of list items. */
+/** A tonal card holding a group of list items, with an optional label above and note below. */
 @Composable
 fun SettingsGroup(title: String? = null, footer: String? = null, content: @Composable () -> Unit) {
     if (title != null) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        BobSectionLabel(title)
     }
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(vertical = 6.dp)) { content() } }
+    BobCard(Modifier.fillMaxWidth(), padding = Bob.Space.xs) { content() }
     if (footer != null) {
-        Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 16.dp))
+        Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Bob.Space.lg, top = Bob.Space.sm, end = Bob.Space.lg))
     }
-    Spacer(Modifier.height(28.dp))
+    Spacer(Modifier.height(Bob.Space.xl))
 }
 
 /** A permission or feature with live status and one button that fixes it. */
@@ -299,11 +276,11 @@ fun PermissionsPage() {
     val missing = r.count { !it }
     if (missing > 0) {
         Card(
-            shape = RoundedCornerShape(24.dp),
+            shape = Bob.Shape.lg,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(Bob.Space.lg), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("$missing ${if (missing == 1) "item needs" else "items need"} your OK", style = MaterialTheme.typography.titleMedium)
                     Text("The setup assistant walks you through them one at a time.", style = MaterialTheme.typography.bodyMedium)
@@ -313,7 +290,7 @@ fun PermissionsPage() {
                 }
             }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(Bob.Space.xl))
     }
     SettingsGroup("Essential", footer = "Bob OS only reads what it needs to show its own screens. Nothing leaves the tablet.") {
         StatusRow("Bob OS Shell", "Dock, gestures, panels, pen and key shortcuts", r[0]) { openSystem(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }
@@ -363,27 +340,26 @@ fun WindowsPage() {
 
     if (!ready) {
         Card(
-            shape = RoundedCornerShape(24.dp),
+            shape = Bob.Shape.lg,
             colors = CardDefaults.cardColors(containerColor = c.secondaryContainer),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(24.dp)) {
+            Column(Modifier.padding(Bob.Space.xl)) {
                 Text("Start Bob Power", style = MaterialTheme.typography.titleLarge, color = c.onSecondaryContainer)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Bob.Space.sm))
                 Text(
                     "Needed once after every restart. Connect your phone's ADB app (or a computer) to the tablet, paste this command, then come back and tap Check again.",
                     style = MaterialTheme.typography.bodyMedium, color = c.onSecondaryContainer,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Bob.Space.lg))
                 Text(
                     com.bobos.shell.power.BobPower.START_COMMAND,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                     color = c.onSurface,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerLowest).padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().clip(Bob.Shape.md).background(c.surfaceContainerLowest).padding(Bob.Space.lg),
                 )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                Spacer(Modifier.height(Bob.Space.lg))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Bob.Space.md)) {
                     Button(onClick = {
                         val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob Power", com.bobos.shell.power.BobPower.START_COMMAND))
@@ -397,7 +373,7 @@ fun WindowsPage() {
                 }
             }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(Bob.Space.xl))
     }
 
     SettingsGroup("What it unlocks") {
@@ -481,7 +457,7 @@ fun HomeDockPage() {
     Text(
         "Keeps your favorites, pinned apps, workspaces and widgets.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = Bob.Space.sm),
     )
 }
 
@@ -496,7 +472,7 @@ fun AboutPage(developer: Boolean, onDeveloper: (Boolean) -> Unit) {
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { context.startActivity(Intent(context, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
         )
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         SwitchRow("Developer options", "Shows the labs: device, window and input tests", developer, onDeveloper)
     }
     SettingsGroup(footer = "Bob OS is based on Taskbar by Braden Farmer (Apache 2.0).") {
