@@ -57,6 +57,14 @@ class TaskbarStrip(
 
     val isShowing get() = root != null
 
+    companion object {
+        /**
+         * How much of the bottom of the screen the bar covers right now, as a
+         * Compose state so Bob OS's own screens can keep their buttons clear of it.
+         */
+        val covered = androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.Dp(0f))
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             updateStatus()
@@ -138,6 +146,7 @@ class TaskbarStrip(
         if (runCatching { wm.addView(bar, lp) }.isFailure) return
         root = bar
         bar.visibility = if (imeUp) View.GONE else View.VISIBLE
+        covered.value = if (imeUp) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar
         populate()
         handler.post(tick)
     }
@@ -148,12 +157,14 @@ class TaskbarStrip(
     fun setImeVisible(value: Boolean) {
         imeUp = value
         root?.visibility = if (value) View.GONE else View.VISIBLE
+        covered.value = if (value || root == null) androidx.compose.ui.unit.Dp(0f) else Bob.Size.bar
     }
 
     fun hide() {
         handler.removeCallbacksAndMessages(null)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
+        covered.value = androidx.compose.ui.unit.Dp(0f)
     }
 
     /** New list of open apps and which one is in front. */

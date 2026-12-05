@@ -264,6 +264,7 @@ class AssistantActivity : ComponentActivity() {
                     .align(Alignment.CenterEnd)
                     .systemBarsPadding()
                     .imePadding()
+                    .padding(bottom = com.bobos.shell.shell.TaskbarStrip.covered.value)
                     .padding(Bob.Space.md)
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()

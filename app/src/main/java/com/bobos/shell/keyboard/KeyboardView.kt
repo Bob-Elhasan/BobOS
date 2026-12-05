@@ -592,6 +592,16 @@ class KeyPopupView(context: Context) : View(context) {
         applyPalette()
     }
 
+    /**
+     * This layer only overlays the keyboard, it must never size it. Asked how tall
+     * it wants to be, it says zero; the parent then gives it the keyboard's exact
+     * height. Without this it claims the whole screen and the keys jump to the top.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else 0
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
+    }
+
     private fun applyPalette() {
         val pal = BobTheme.palette(context)
         platePaint.color = pal.surfaceContainerHighest

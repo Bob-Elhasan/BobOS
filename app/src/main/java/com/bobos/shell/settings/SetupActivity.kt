@@ -191,7 +191,7 @@ private fun Setup(onFinish: () -> Unit) {
     // Back walks the steps instead of dropping out of setup half way.
     androidx.activity.compose.BackHandler(enabled = index >= 0) { go(index - 1) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(Bob.Space.xxxl)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = com.bobos.shell.shell.TaskbarStrip.covered.value).padding(Bob.Space.xxxl)) {
         if (index >= 0) {
             LinearProgressIndicator(progress = { (index + 1f) / all.size }, modifier = Modifier.fillMaxWidth().clip(CircleShape))
             Text("Step ${index + 1} of ${all.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Bob.Space.sm))
