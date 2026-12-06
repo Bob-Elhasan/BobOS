@@ -13,3 +13,4 @@ output*.json
 /legacy/taskbar/build
 tools/bob-power/platform-tools/
 tools/bob-power/platform-tools.zip
+.kotlin/
