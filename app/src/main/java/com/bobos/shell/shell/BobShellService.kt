@@ -310,8 +310,12 @@ class BobShellService : AccessibilityService() {
 
     /** Swipe along the bottom edge: back to the app used before this one. */
     private fun openPreviousApp() {
-        val prev = RecentApps.forDock(this, setOfNotNull(foregroundPkg), limit = 1).firstOrNull() ?: return
-        com.bobos.shell.core.WindowLauncher.launchNormal(this, prev)
+        val prev = RecentApps.forDock(this, setOfNotNull(foregroundPkg), limit = 1).firstOrNull()
+        if (prev != null && com.bobos.shell.core.WindowLauncher.launchNormal(this, prev).isSuccess) return
+        // No usage history to go on: Recents twice jumps to the last app, the
+        // trick Android's own button supports. Needs nothing beyond this service.
+        performGlobalAction(GLOBAL_ACTION_RECENTS)
+        mainHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_RECENTS) }, 220)
     }
 
     /** The app launcher, over whatever is on screen. On the home screen, home shows its own. */
