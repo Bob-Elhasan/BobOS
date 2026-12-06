@@ -175,7 +175,7 @@ adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6
 SIZE=$(adb shell wm size | tail -1 | sed 's/.*: //')
 W=${SIZE%x*}; H=${SIZE#*x}
-adb shell input swipe $((W/2)) $((H-3)) $((W/2)) $((H-140)) 180
+adb shell input swipe $((W/2)) $((H-120)) $((W/2)) $((H-320)) 180
 shot 20b-bar-peek 1
 echo "== status bar policy: $(adb shell settings get global policy_control)" >> "$OUT/statusbar.txt"
 adb shell input keyevent KEYCODE_HOME
