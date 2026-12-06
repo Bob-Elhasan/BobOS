@@ -5,9 +5,9 @@ import com.bobos.shell.core.AppEntry
 
 /** How the bottom bar behaves while an app is open (on Home it is always the full bar). */
 enum class BarInApps(val label: String) {
+    HIDDEN("Auto-hide"),
     COMPACT("Slim"),
     FULL("Full"),
-    HIDDEN("Hidden"),
 }
 
 /** The bottom bar's settings and the apps pinned to it. */
@@ -15,7 +15,7 @@ object DockPins {
     private const val FILE = "bob_dock"
     private const val KEY = "pins"
     private const val ENABLED = "enabled"
-    private const val IN_APPS = "bar_in_apps"
+    private const val IN_APPS = "bar_in_apps_v2"
     private const val WINDOWS = "open_in_window"
 
     /** Told (main thread) when pins change, so the bar redraws. */
@@ -67,7 +67,7 @@ object DockPins {
     /** Default: slim over apps, so it covers as little of them as possible. */
     fun inApps(context: Context): BarInApps {
         val name = prefs(context).getString(IN_APPS, null)
-        return BarInApps.entries.firstOrNull { it.name == name } ?: BarInApps.COMPACT
+        return BarInApps.entries.firstOrNull { it.name == name } ?: BarInApps.HIDDEN
     }
 
     fun setInApps(context: Context, mode: BarInApps) {

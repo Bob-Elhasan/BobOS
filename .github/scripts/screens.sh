@@ -170,9 +170,13 @@ adb logcat -d | grep -iE "BobOS|avc.*bob|avc.*42420" | tail -25 >> "$OUT/power.t
 adb shell am start -n $PKG/.MainActivity --ez skip_setup true --es page Windows
 shot 21-bob-power 6
 
-# Over an app the bottom bar turns slim, pinned apps first.
+# Over an app the bar auto-hides; a swipe up from the bottom edge brings it back.
 adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6
+SIZE=$(adb shell wm size | tail -1 | sed 's/.*: //')
+W=${SIZE%x*}; H=${SIZE#*x}
+adb shell input swipe $((W/2)) $((H-3)) $((W/2)) $((H-140)) 180
+shot 20b-bar-peek 1
 adb shell input keyevent KEYCODE_HOME
 
 # Overview (Mission Control style) with real windows and the Desktops bar.

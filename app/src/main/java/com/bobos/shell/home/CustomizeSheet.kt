@@ -320,7 +320,8 @@ fun CustomizeOptions() {
         }
         Text(
             "Pin apps: hold an app on Home or in Apps and tap Pin to bar. Hold an app on the bar to unpin or move it. " +
-                "Hidden: swipe up from the bottom edge to bring the bar back.",
+                "Auto-hide keeps apps truly full screen: swipe up from the bottom edge to bring the bar back for a few seconds. " +
+                "Slim and Full always show, so they cover the bottom of the app.",
             color = Secondary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
         )

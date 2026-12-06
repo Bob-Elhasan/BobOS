@@ -123,6 +123,7 @@ class TaskbarStrip(
     /** The on-screen keyboard owns the bottom of the screen while it is up. */
     fun setImeVisible(value: Boolean) {
         imeUp = value
+        syncEdge()
         root?.visibility = if (value) View.GONE else View.VISIBLE
         if (value) closeMenu()
         updateCovered()
@@ -154,6 +155,50 @@ class TaskbarStrip(
     fun hide() {
         enabled = false
         remove()
+        syncEdge()
+    }
+
+    // ------------------------------------------------------------ auto-hide edge
+
+    private var edge: View? = null
+
+    /**
+     * While the bar is auto-hidden over an app and Bob OS's own bottom gestures
+     * are off, a thin invisible strip on the bottom edge still lets a swipe up
+     * bring the bar back. Taps on it go through to the app.
+     */
+    private fun syncEdge() {
+        val want = enabled && !onHomeScreen && !peeking && !imeUp &&
+            DockPins.inApps(context) == BarInApps.HIDDEN && !ShellPrefs.bobGestures(context)
+        if (want == (edge != null)) return
+        if (!want) {
+            edge?.let { runCatching { wm.removeView(it) } }
+            edge = null
+            return
+        }
+        val v = View(context)
+        var sx = 0f
+        var sy = 0f
+        var at = 0L
+        var fired = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; at = e.eventTime; fired = false }
+                MotionEvent.ACTION_MOVE -> if (!fired && sy - e.rawY > 12 * density) { fired = true; peek() }
+                MotionEvent.ACTION_UP -> if (!fired && TapThrough.isTap(e.rawX - sx, e.rawY - sy, e.eventTime - at, density)) {
+                    (context as? android.accessibilityservice.AccessibilityService)?.let { TapThrough.pass(it, v, e.rawX, e.rawY) }
+                }
+            }
+            true
+        }
+        val lp = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(10f),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.BOTTOM }
+        if (runCatching { wm.addView(v, lp) }.isSuccess) edge = v
     }
 
     // ------------------------------------------------------------ layout
@@ -163,6 +208,7 @@ class TaskbarStrip(
     private fun wantSlim() = !onHomeScreen && DockPins.inApps(context) == BarInApps.COMPACT
 
     private fun apply() {
+        syncEdge()
         if (!wantShown()) {
             remove()
             return
