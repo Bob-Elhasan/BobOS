@@ -261,7 +261,7 @@ class BobShellService : AccessibilityService() {
     }
 
     /** Open apps for the bottom bar: real windows with Shizuku, recent apps otherwise. */
-    private fun refreshStrip() {
+    fun refreshStrip() {
         val st = strip ?: return
         if (!st.isShowing) return
         if (Privileged.ready) {
@@ -302,7 +302,9 @@ class BobShellService : AccessibilityService() {
     /** Snap layouts for the front-most window (needs Shizuku). */
     fun showWindowMenu() {
         if (!Privileged.ready) {
-            android.widget.Toast.makeText(this, "Snap layouts need Bob Power. Start it in Bob OS Settings, Windows.", android.widget.Toast.LENGTH_LONG).show()
+            // Without Bob Power the layouts reopen the front app in the chosen place.
+            val pkg = foregroundPkg?.takeIf { it != packageName } ?: return
+            flyout?.show(TaskWindow(-1, -1, pkg, android.graphics.Rect(), visible = true, freeform = false))
             return
         }
         Windows.list { tasks -> tasks?.firstOrNull { it.visible && it.freeform }?.let { flyout?.show(it) } }

@@ -42,7 +42,7 @@ class BottomGestures(
         // The system's gesture navigation takes every touch that starts in its own
         // bottom zone before any overlay sees it. Sit just above that zone instead.
         val system = SystemEdge.bottom(wm, density)
-        val height = (20 * density).toInt()
+        val height = (28 * density).toInt()
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             height,

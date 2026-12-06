@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Notifications
@@ -164,15 +165,25 @@ private fun steps(): List<Step> = listOf(
         },
     ),
     Step(
-        Icons.Filled.ViewQuilt, "Connect to your computer once (optional)",
-        "Bob Power hides the status bar, snaps and closes windows, and shows the real list of open windows. To start it, plug the tablet into a computer once and run one file. After that it restarts itself until the tablet restarts. You can do this later.",
-        "Show me how",
-        { Privileged.ready },
+        Icons.Filled.Keyboard, "Show the keyboard with your keyboard cover",
+        "Huawei hides on-screen keyboards while the keyboard cover is attached. In Physical keyboard, turn on Show virtual keyboard so Bob Keyboard can appear when you need emoji or the cover is folded back.",
+        "Open Physical keyboard", { Readiness.imeWithCover(it) },
+        { openSystem(it, "android.settings.HARD_KEYBOARD_SETTINGS") },
+    ),
+    Step(
+        Icons.Filled.History, "Allow app history",
+        "Lets the bottom bar and the app switcher show the apps you used recently, and lets the swipe along the bottom go back to the last one. Turn on Bob OS in the list.",
+        "Allow", { Readiness.usage(it) }, { openSystem(it, Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+    ),
+    Step(
+        Icons.Filled.ViewQuilt, "Turn on app windows",
+        "Lets Bob OS open apps in movable windows and snap them left or right. In Developer options, turn on Enable freeform windows, then restart the tablet. No developer options? Open About tablet and tap Build number seven times first.",
+        "Open Developer options", { Readiness.freeform(it) },
         {
-            it.startActivity(
-                Intent(it, com.bobos.shell.MainActivity::class.java)
-                    .putExtra("skip_setup", true).putExtra("page", "Windows").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            val opened = runCatching {
+                it.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (!opened) openSystem(it, Settings.ACTION_DEVICE_INFO_SETTINGS)
         },
     ),
 )

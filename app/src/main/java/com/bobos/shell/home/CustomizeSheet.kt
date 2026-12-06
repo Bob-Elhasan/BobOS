@@ -333,7 +333,7 @@ fun CustomizeOptions() {
         }
         Text(
             if (com.bobos.shell.shell.Privileged.ready) "When hidden, the clock, battery and notifications are in Bob OS's bottom bar."
-            else "Hiding needs Bob Power (Settings, Windows).",
+            else "Hidden on Bob OS's own screens. Other apps decide for themselves on Android 12; Bob Power can empty it everywhere.",
             color = Secondary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
         )
@@ -351,12 +351,28 @@ fun CustomizeOptions() {
         }
     }
 
-    Group("Bob Power") {
+    Group("Staying on") {
+        var keep by remember { mutableStateOf(ShellPrefs.keepShellOn(context)) }
+        Choice("If Huawei turns Bob OS Shell off", listOf(true to "Turn it back on", false to "Leave it off"), keep) {
+            keep = it; ShellPrefs.setKeepShellOn(context, it)
+        }
+        Text(
+            if (com.bobos.shell.keyboard.KeyboardSetup.canWriteSecure(context)) "Bob OS checks each time you go Home."
+            else "Needs the one-time permission grant from Bugjaeger or a computer. Without it, turn the shell on again in Accessibility.",
+            color = Secondary, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
+        )
+    }
+
+    Group("Bob Power (optional extra)") {
         val ready = com.bobos.shell.shell.Privileged.ready
         Row(Modifier.fillMaxWidth().heightIn(min = Bob.Size.row).padding(horizontal = Bob.Space.sm, vertical = Bob.Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(if (ready) "Running" else "Not running", color = Label, style = MaterialTheme.typography.bodyLarge)
-                Text("Hides the status bar, snaps and closes windows.", color = Secondary, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Not needed for Bob OS. Adds: moving windows that are already open, truly closing apps, and the exact list of open windows.",
+                    color = Secondary, style = MaterialTheme.typography.bodySmall,
+                )
             }
             if (!ready) {
                 Button(onClick = {

@@ -175,7 +175,10 @@ adb shell am start -n com.android.settings/.Settings >/dev/null
 shot 20-bottom-bar 6
 SIZE=$(adb shell wm size | tail -1 | sed 's/.*: //')
 W=${SIZE%x*}; H=${SIZE#*x}
-adb shell input swipe $((W/2)) $((H-120)) $((W/2)) $((H-320)) 180
+# Bob OS's strip sits just above the system edge: aim at its middle (bottom offset + 14dp).
+D=$(adb shell wm density | tail -1 | grep -o '[0-9]*$')
+Y=$((H - (20 + 14) * D / 160))
+adb shell input swipe $((W/2)) $Y $((W/2)) $((Y-220)) 180
 shot 20b-bar-peek 1
 {
   echo "== size $SIZE density $(adb shell wm density | tail -1)"

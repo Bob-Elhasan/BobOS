@@ -85,6 +85,10 @@ class SnapFlyout(private val context: Context) {
 
     private fun place(task: TaskWindow, snap: Snap) {
         hide()
+        if (task.taskId < 0) {
+            AppCatalog.find(context, task.packageName)?.let { WindowLauncher.launchSnapped(context, it, snap) }
+            return
+        }
         Windows.resize(task.taskId, WindowLauncher.boundsFor(context, snap))
     }
 
@@ -108,7 +112,7 @@ class SnapFlyout(private val context: Context) {
                         Text("Snap layouts", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.weight(1f))
                         TextButton(
-                            onClick = { hide(); Windows.close(task) },
+                            onClick = { hide(); if (task.taskId < 0) WindowOps.softClose(context, task.packageName) else Windows.close(task) },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         ) { Text("Close window") }
                     }

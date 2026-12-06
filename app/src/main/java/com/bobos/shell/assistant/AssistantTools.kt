@@ -41,10 +41,10 @@ object AssistantTools {
             listOf("app"),
         ),
         ToolSpec("list_apps", "List the names of every installed app."),
-        ToolSpec("list_open_windows", "List the open windows with their app and position on screen. Needs Bob Power."),
+        ToolSpec("list_open_windows", "List the open windows with their app and position on screen. Without Bob Power: the apps used most recently, newest first, without positions."),
         ToolSpec(
             "move_window",
-            "Move an open app's window to a position on screen (snap it). Needs Bob Power.",
+            "Move an app's window to a position on screen (snap it). Without Bob Power the app is reopened in that place.",
             mapOf(
                 "app" to mapOf("type" to "string", "description" to "App name or package of the open window"),
                 "position" to mapOf("type" to "string", "enum" to positions),
@@ -53,7 +53,7 @@ object AssistantTools {
         ),
         ToolSpec(
             "close_window",
-            "Close an open app's window. Needs Bob Power.",
+            "Close an open app's window. Without Bob Power: leaves the app and stops it in the background; its Recents card stays.",
             mapOf("app" to mapOf("type" to "string", "description" to "App name or package of the open window")),
             listOf("app"),
         ),
@@ -130,7 +130,11 @@ object AssistantTools {
             }
             "list_apps" -> AppCatalog.apps(c).joinToString(", ") { it.label }
             "list_open_windows" -> {
-                if (!Privileged.ready) return "error: Bob Power is off, so windows can't be listed."
+                if (!Privileged.ready) {
+                    val recent = com.bobos.shell.shell.RecentApps.forDock(c, emptySet(), limit = 10)
+                    return if (recent.isEmpty()) "no recent apps (Usage access is off)" else
+                        "recently used (Bob Power is off, so exact windows aren't known):\n" + recent.joinToString("\n") { "${it.label} (${it.packageName})" }
+                }
                 val wins = Windows.listBlocking() ?: return "error: the window list could not be read. Try again."
                 if (wins.isEmpty()) "no open windows" else wins.joinToString("\n") {
                     val label = AppCatalog.apps(c).firstOrNull { a -> a.packageName == it.packageName }?.label ?: it.packageName
@@ -138,15 +142,23 @@ object AssistantTools {
                 }
             }
             "move_window" -> {
-                if (!Privileged.ready) return "error: Bob Power is off, so windows can't be moved."
                 val snap = snapOf(args["position"]) ?: return "error: unknown position"
+                if (!Privileged.ready) {
+                    val app = findApp(c, args["app"] as? String ?: return "error: app is required") ?: return "error: no app by that name"
+                    return WindowLauncher.launchSnapped(c, app, snap).fold({ "reopened ${app.label} at ${snap.label.lowercase()}" }, { "error: ${it.message}" })
+                }
                 val w = windowFor(c, args["app"] as? String ?: return "error: app is required") ?: return "error: that app has no open window"
                 val r = WindowLauncher.boundsFor(c, snap)
                 Privileged.execBlocking("am task resize ${w.taskId} ${r.left} ${r.top} ${r.right} ${r.bottom}")
                 "moved to ${snap.label.lowercase()}"
             }
             "close_window" -> {
-                if (!Privileged.ready) return "error: Bob Power is off, so windows can't be closed."
+                if (!Privileged.ready) {
+                    val app = findApp(c, args["app"] as? String ?: return "error: app is required") ?: return "error: no app by that name"
+                    if (!allowed("Close ${app.label}? Unsaved work in it may be lost.")) return "The user said no. Do not try again unless they ask."
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { com.bobos.shell.shell.WindowOps.softClose(c, app.packageName) }
+                    return "closed (left the app and stopped it in the background)"
+                }
                 val w = windowFor(c, args["app"] as? String ?: return "error: app is required") ?: return "error: that app has no open window"
                 val label = AppCatalog.apps(c).firstOrNull { it.packageName == w.packageName }?.label ?: w.packageName
                 if (!allowed("Close $label? Unsaved work in it may be lost.")) return "The user said no. Do not try again unless they ask."
@@ -188,7 +200,7 @@ object AssistantTools {
         if (allowControl) {
             append("You can operate the tablet with your tools: open apps, place windows, open panels and links. ")
             append("When the user asks you to do something on the tablet, do it with the tools instead of explaining how, then confirm in one short sentence. ")
-            append("If a tool reports Bob Power is off, say that window control needs Bob Power started from Bob OS settings > Windows.")
+            append("Bob Power is optional. Without it, moving a window reopens the app in place and closing leaves the app and stops it.")
         } else {
             append("Device control is turned off in settings, so explain steps instead of doing them.")
         }

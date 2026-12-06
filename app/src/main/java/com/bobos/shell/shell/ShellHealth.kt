@@ -14,6 +14,24 @@ import android.provider.Settings
  */
 object ShellHealth {
 
+    /**
+     * Huawei sometimes switches third-party accessibility services off. With the
+     * one-time WRITE_SECURE_SETTINGS grant, put Bob OS Shell back on. Returns true
+     * when it turned it on.
+     */
+    fun revive(context: Context): Boolean {
+        if (!com.bobos.shell.keyboard.KeyboardSetup.canWriteSecure(context)) return false
+        if (shellEnabled(context) || ShellPrefs.userTurnedOff(context)) return false
+        val cr = context.contentResolver
+        val wanted = ComponentName(context, BobShellService::class.java).flattenToString()
+        return runCatching {
+            val now = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val list = now.split(':').filter { it.isNotBlank() } + wanted
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, list.joinToString(":"))
+            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        }.isSuccess
+    }
+
     /** Is "Bob OS Shell" switched on in Accessibility settings? */
     fun shellEnabled(context: Context): Boolean {
         val wanted = ComponentName(context, BobShellService::class.java).flattenToString()

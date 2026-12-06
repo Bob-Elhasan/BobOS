@@ -223,6 +223,9 @@ class HomeActivity : ComponentActivity() {
         // If the shell was killed while it had the status bar emptied, give it back.
         com.bobos.shell.shell.ShellHealth.check(this)
         com.bobos.shell.shell.FullScreenApps.applyTo(this)
+        if (com.bobos.shell.shell.ShellHealth.revive(this)) {
+            android.widget.Toast.makeText(this, "Bob OS Shell was switched off. Turned it back on.", android.widget.Toast.LENGTH_SHORT).show()
+        }
         state.items = DesktopStore.load(this)
         state.reload++
     }

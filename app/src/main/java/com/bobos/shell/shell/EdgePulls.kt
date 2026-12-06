@@ -104,4 +104,12 @@ object ShellPrefs {
 
     fun setBobGestures(context: Context, v: Boolean) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_gestures", v).apply()
+
+    /** Turn Bob OS Shell back on when Huawei switches it off (needs the one-time grant). */
+    fun keepShellOn(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("keep_shell_on", true)
+
+    fun setKeepShellOn(context: Context, v: Boolean) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("keep_shell_on", v).apply()
+
+    fun userTurnedOff(context: Context) = !keepShellOn(context)
 }

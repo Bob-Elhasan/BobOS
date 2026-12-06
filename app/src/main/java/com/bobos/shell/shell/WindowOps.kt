@@ -52,10 +52,37 @@ object WindowOps {
     private fun near(a: Rect, b: Rect) =
         abs(a.left - b.left) < 24 && abs(a.top - b.top) < 24 && abs(a.right - b.right) < 24 && abs(a.bottom - b.bottom) < 24
 
-    private fun needPower(context: Context): Boolean {
+    /**
+     * Without Bob Power, Bob OS can't move a window that is already open, but it
+     * can open the app again in the new place. Returns true when it did that.
+     */
+    private fun relaunchInstead(context: Context, foreground: String?, side: Snap): Boolean {
         if (Privileged.ready) return false
-        Toast.makeText(context, "Moving windows needs Bob Power. Turn it on in Bob OS settings, under Windows.", Toast.LENGTH_LONG).show()
+        val app = foreground?.takeIf { it != context.packageName }?.let { AppCatalog.find(context, it) }
+        if (app == null) {
+            Toast.makeText(context, "Open an app first.", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        WindowLauncher.launchSnapped(context, app, side)
         return true
+    }
+
+    /**
+     * Closing without Bob Power: leave the app if it is in front, stop what it
+     * runs in the background and take it off the bar. Android keeps its Recents
+     * card; only Bob Power can remove that.
+     */
+    fun softClose(context: Context, pkg: String) {
+        if (pkg == context.packageName) return
+        val service = BobShellService.instance
+        if (service?.foregroundPkg == pkg) service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        RecentApps.forget(context, pkg)
+        Thumbnails.forget(pkg)
+        Desktops.forget(context, pkg)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching { context.getSystemService(android.app.ActivityManager::class.java).killBackgroundProcesses(pkg) }
+            service?.refreshStrip()
+        }, 700)
     }
 
     /** The window the user is working in: the front visible one. Full-screen apps count when [fullToo]. */
@@ -71,7 +98,7 @@ object WindowOps {
      * so one key reaches every side layout.
      */
     fun snap(context: Context, foreground: String?, side: Snap) {
-        if (needPower(context)) return
+        if (relaunchInstead(context, foreground, side)) return
         Windows.list { tasks ->
             val w = front(tasks, foreground, fullToo = false)
             if (w == null) {
@@ -94,7 +121,7 @@ object WindowOps {
 
     /** Fills the screen, or goes back to where the window was. */
     fun toggleMaximize(context: Context, foreground: String?) {
-        if (needPower(context)) return
+        if (relaunchInstead(context, foreground, Snap.FULL)) return
         Windows.list { tasks ->
             val w = front(tasks, foreground, fullToo = false) ?: return@list
             val full = WindowLauncher.boundsFor(context, Snap.FULL)
@@ -109,7 +136,7 @@ object WindowOps {
     }
 
     fun center(context: Context, foreground: String?) {
-        if (needPower(context)) return
+        if (relaunchInstead(context, foreground, Snap.CENTER)) return
         Windows.list { tasks ->
             val w = front(tasks, foreground, fullToo = false) ?: return@list
             restore.remove(w.taskId)
@@ -118,7 +145,10 @@ object WindowOps {
     }
 
     fun close(context: Context, foreground: String?) {
-        if (needPower(context)) return
+        if (!Privileged.ready) {
+            foreground?.let { softClose(context, it) }
+            return
+        }
         Windows.list { tasks ->
             val w = front(tasks, foreground, fullToo = true) ?: return@list
             if (w.packageName == context.packageName) return@list

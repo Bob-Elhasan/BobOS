@@ -193,7 +193,7 @@ class TaskbarStrip(
         }
         val lp = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(10f),
+            dp(28f),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT,
@@ -409,7 +409,7 @@ class TaskbarStrip(
             } else {
                 add("Pin to bar" to { DockPins.toggle(context, app) })
             }
-            if (running && Privileged.ready) add("Close" to { WindowOps.close(context, app.packageName) })
+            if (running) add("Close" to { WindowOps.close(context, app.packageName) })
         }
         val panel = object : LinearLayout(context) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

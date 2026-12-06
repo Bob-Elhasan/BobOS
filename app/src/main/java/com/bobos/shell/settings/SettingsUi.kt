@@ -259,6 +259,13 @@ object Readiness {
     fun battery(c: Context) = c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
     fun keyboardEnabled(c: Context) = c.getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == c.packageName }
     fun keyboardSelected(c: Context) = Settings.Secure.getString(c.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith(c.packageName) == true
+
+    /** Developer options, "Enable freeform windows" (or the older force-desktop switch). */
+    fun freeform(c: Context) = Settings.Global.getInt(c.contentResolver, "enable_freeform_support", 0) == 1 ||
+        Settings.Global.getInt(c.contentResolver, "force_desktop_mode_on_external_displays", 0) == 1
+
+    /** Huawei: Physical keyboard, "Show virtual keyboard". */
+    fun imeWithCover(c: Context) = Settings.Secure.getInt(c.contentResolver, "show_ime_with_hard_keyboard", 0) == 1
 }
 
 // ---------------------------------------------------------------- pages
@@ -330,12 +337,16 @@ fun WindowsPage() {
 
     BobPowerSection()
 
-    SettingsGroup("What Bob Power unlocks") {
+    SettingsGroup(
+        "What Bob Power adds (optional)",
+        footer = "Bob OS works without it: windows open where you snap them, Close leaves the app and stops it in the background, and the bar shows apps you used recently.",
+    ) {
         listOf(
-            "Hide the status bar" to "Clock and icons move to Bob OS's bottom bar",
-            "Snap and close windows" to "Drag a window to an edge or the top, use the pen or a key, and close windows for real",
-            "Real list of open windows" to "The switcher and bottom bar show the windows that are really open",
-        ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Needs Bob Power", actionable = false) {} }
+            "Move open windows" to "Snap or resize a window that is already open, without reopening the app",
+            "Close for real" to "Remove the app's window and its card in Recents",
+            "Exact list of open windows" to "The switcher and bar show what is really open, not what you used recently",
+            "Empty the status bar everywhere" to "Clock and icons move to Bob OS's bottom bar in every app",
+        ).forEach { (t, d) -> StatusRow(t, d, ready, action = "Optional", actionable = false) {} }
     }
 
     var replaceRecents by remember { mutableStateOf(com.bobos.shell.shell.ShellPrefs.replaceRecents(context)) }
@@ -357,7 +368,7 @@ fun WindowsPage() {
 
     SettingsGroup(
         "Keyboard shortcuts",
-        footer = "Logo is the key with the four squares or the Huawei logo. If your keyboard keeps Logo for itself, Ctrl+Alt does the same job. Moving and closing windows needs Bob Power.",
+        footer = "Logo is the key with the four squares or the Huawei logo. If your keyboard keeps Logo for itself, Ctrl+Alt does the same job. Without Bob Power, moving a window reopens the app in its new place.",
     ) {
         val keys = listOf(
             "Logo, or Alt+Space" to "Search and launch apps",
