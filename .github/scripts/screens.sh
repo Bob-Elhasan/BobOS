@@ -177,6 +177,12 @@ SIZE=$(adb shell wm size | tail -1 | sed 's/.*: //')
 W=${SIZE%x*}; H=${SIZE#*x}
 adb shell input swipe $((W/2)) $((H-120)) $((W/2)) $((H-320)) 180
 shot 20b-bar-peek 1
+{
+  echo "== size $SIZE density $(adb shell wm density | tail -1)"
+  echo "== nav mode $(adb shell settings get secure navigation_mode)"
+  echo "== bob overlays"
+  adb shell dumpsys window windows | grep -E "Window #|mFrame=|mAttrs=" | grep -B1 -A1 -i "bobos" | head -60
+} >> "$OUT/statusbar.txt" 2>&1
 echo "== status bar policy: $(adb shell settings get global policy_control)" >> "$OUT/statusbar.txt"
 adb shell input keyevent KEYCODE_HOME
 
