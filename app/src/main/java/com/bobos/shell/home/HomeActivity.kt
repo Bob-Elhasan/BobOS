@@ -222,6 +222,7 @@ class HomeActivity : ComponentActivity() {
         super.onResume()
         // If the shell was killed while it had the status bar emptied, give it back.
         com.bobos.shell.shell.ShellHealth.check(this)
+        com.bobos.shell.shell.FullScreenApps.applyTo(this)
         state.items = DesktopStore.load(this)
         state.reload++
     }

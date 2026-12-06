@@ -39,8 +39,10 @@ class BottomGestures(
         if (view != null) return
         val v = View(context)
         attachTouch(v)
-        val insets = wm.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemGestures() or WindowInsets.Type.navigationBars())
-        val height = insets.bottom.coerceAtLeast((22 * density).toInt())
+        // The system's gesture navigation takes every touch that starts in its own
+        // bottom zone before any overlay sees it. Sit just above that zone instead.
+        val system = SystemEdge.bottom(wm, density)
+        val height = (20 * density).toInt()
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             height,
@@ -48,7 +50,10 @@ class BottomGestures(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.BOTTOM }
+        ).apply {
+            gravity = Gravity.BOTTOM
+            y = system
+        }
         runCatching {
             wm.addView(v, lp)
             view = v
@@ -117,5 +122,16 @@ class BottomGestures(
             }
             true
         }
+    }
+}
+
+/** Height of the strip at the bottom where the system's own navigation takes touches. */
+internal object SystemEdge {
+    fun bottom(wm: WindowManager, density: Float): Int {
+        val i = wm.currentWindowMetrics.windowInsets
+        val gestures = i.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
+        val nav = i.getInsets(WindowInsets.Type.navigationBars()).bottom
+        // Huawei reports a thin zone but grabs a little more: leave some room.
+        return maxOf(gestures, nav, (16 * density).toInt()) + (4 * density).toInt()
     }
 }

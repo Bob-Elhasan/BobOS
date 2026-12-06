@@ -22,7 +22,8 @@ object ShellHealth {
     }
 
     /** Gives the status bar back to the system. Safe to call any time, from any thread. */
-    fun restoreStatusBar() {
+    fun restoreStatusBar(context: Context? = null) {
+        context?.let { FullScreenApps.apply(it, false) }
         if (Privileged.ready) Privileged.exec("cmd statusbar send-disable-flag none")
     }
 
@@ -38,7 +39,7 @@ object ShellHealth {
             // The shell normally watches the helper; with the shell gone, look for it here.
             com.bobos.shell.power.BobPower.watch(app)
             com.bobos.shell.power.BobPower.refreshBlocking()
-            restoreStatusBar()
+            restoreStatusBar(app)
         }.start()
     }
 }

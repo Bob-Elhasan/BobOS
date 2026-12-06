@@ -197,7 +197,10 @@ class TaskbarStrip(
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.BOTTOM }
+        ).apply {
+            gravity = Gravity.BOTTOM
+            y = SystemEdge.bottom(wm, density)
+        }
         if (runCatching { wm.addView(v, lp) }.isSuccess) edge = v
     }
 

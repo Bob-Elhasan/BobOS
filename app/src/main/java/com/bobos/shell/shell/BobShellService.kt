@@ -153,7 +153,7 @@ class BobShellService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         // Switched off in Accessibility settings: hand the status bar back right away.
-        ShellHealth.restoreStatusBar()
+        ShellHealth.restoreStatusBar(this)
         return super.onUnbind(intent)
     }
 
@@ -171,7 +171,7 @@ class BobShellService : AccessibilityService() {
         snap?.release()
         strip?.hide()
         // Give the status bar back when the shell stops.
-        ShellHealth.restoreStatusBar()
+        ShellHealth.restoreStatusBar(this)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         instance = null
         running = false
@@ -284,8 +284,9 @@ class BobShellService : AccessibilityService() {
      * Verified with `cmd statusbar send-disable-flag` on Android 12.
      */
     fun applyStatusBar() {
-        if (!Privileged.ready) return
         val hide = !paused && ShellPrefs.hideStatusBar(this)
+        FullScreenApps.apply(this, hide)
+        if (!Privileged.ready) return
         Privileged.exec(
             if (hide) "cmd statusbar send-disable-flag clock system-icons notification-icons"
             else "cmd statusbar send-disable-flag none",
