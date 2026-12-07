@@ -88,7 +88,7 @@ class BobShellService : AccessibilityService() {
         running = true
         instance = this
         com.bobos.shell.power.BobPower.watch(this)
-        com.bobos.shell.power.SelfStart.onPowerChanged(this, false)
+        com.bobos.shell.power.SelfStart.afterBoot(this)
         lastUiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         switcher = AppSwitcher(this)
         panels = Panels(this)

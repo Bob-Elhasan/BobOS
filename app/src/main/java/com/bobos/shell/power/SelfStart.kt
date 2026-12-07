@@ -66,6 +66,7 @@ object SelfStart {
     private const val PREFS = "bob_power"
     private const val KEY_ALLOWED = "adb_key_allowed"
     private const val KEY_EVER_RAN = "ever_ran"
+    private const val KEY_BOOT_PORT = "boot_port"
     private const val AUTO_GAP_MS = 60_000L
 
     private val busy = AtomicBoolean(false)
@@ -175,6 +176,7 @@ object SelfStart {
         val app = context.applicationContext
         if (up) {
             prefs(app).edit().putBoolean(KEY_EVER_RAN, true).apply()
+            auto.execute { runCatching { keepPortAfterRestart(app) } }
             return
         }
         if (!keyAllowed(app) || !autoQueued.compareAndSet(false, true)) return
@@ -189,6 +191,59 @@ object SelfStart {
                 }
             }
         }, wait, TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * Survives restarts: asks the tablet's ADB to listen on 5555 again after every boot
+     * (`persist.adb.tcp.port`, which the shell user may set on many Android 12 builds).
+     * Then [afterBoot] can start Bob Power with no computer. Huawei may refuse: the
+     * answer is kept so the settings page can say which it is.
+     */
+    private fun keepPortAfterRestart(context: Context) {
+        val out = BobPower.execBlocking(
+            "setprop persist.adb.tcp.port $ADB_PORT 2>&1; getprop persist.adb.tcp.port", 4_000,
+        ) ?: return
+        val ok = out.trim().lines().lastOrNull()?.trim() == ADB_PORT.toString()
+        prefs(context).edit().putString(KEY_BOOT_PORT, if (ok) "yes" else "no").apply()
+        android.util.Log.i("BobOS", "keep ADB port after restart: $ok ($out)")
+    }
+
+    /** Null until Bob Power has run once; then whether it can start itself after a restart. */
+    fun survivesRestart(c: Context): Boolean? = when (prefs(c).getString(KEY_BOOT_PORT, null)) {
+        "yes" -> true
+        "no" -> false
+        else -> null
+    }
+
+    /**
+     * Called when the shell starts (also right after the tablet boots). ADB comes up a little
+     * after Bob OS, so this keeps trying for about two minutes, then gives up quietly.
+     */
+    fun afterBoot(context: Context) {
+        val app = context.applicationContext
+        if (!keyAllowed(app)) return
+        auto.execute {
+            if (survivesRestart(app) == true) {
+                // Huawei can switch USB debugging off after an update; the port needs it on.
+                runCatching {
+                    val cr = app.contentResolver
+                    if (Settings.Global.getInt(cr, Settings.Global.ADB_ENABLED, 0) != 1) {
+                        Settings.Global.putInt(cr, Settings.Global.ADB_ENABLED, 1)
+                    }
+                }
+            }
+            repeat(24) {
+                val done = runCatching {
+                    if (BobPower.refreshBlocking()) return@runCatching true
+                    if (!portOpen()) return@runCatching false
+                    val r = tryStart(app, interactive = false)
+                    android.util.Log.i("BobOS", "Bob Power after boot: ${r.outcome} ${r.detail ?: ""}")
+                    r.ok
+                }.getOrDefault(false)
+                if (done) return@execute
+                Thread.sleep(5_000)
+            }
+        }
     }
 
     /** Bob OS's own ADB key, kept in its private files folder. */

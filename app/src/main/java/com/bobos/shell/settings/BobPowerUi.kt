@@ -132,6 +132,20 @@ fun BobPowerSection() {
                 actionable = !working,
             ) { run { SelfStart.allowSelfRestart(it) } }
         }
+        if (keyAllowed) {
+            val survives = SelfStart.survivesRestart(context)
+            StatusRow(
+                "Starts by itself after a restart",
+                when (survives) {
+                    true -> "Yes. No computer needed, as long as USB debugging stays on"
+                    false -> "Not on this tablet: Huawei blocked it. Needs your computer after each restart"
+                    null -> "Checked the next time Bob Power runs"
+                },
+                survives == true,
+                action = if (survives == false) "No" else "",
+                actionable = false,
+            ) {}
+        }
         message?.let {
             Text(
                 it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
@@ -141,7 +155,11 @@ fun BobPowerSection() {
         HorizontalDivider(Modifier.padding(horizontal = Bob.Space.lg))
         ListItem(
             headlineContent = { Text("How to set up with your computer") },
-            supportingContent = { Text("Needed once after each restart of the tablet") },
+            supportingContent = {
+                Text(
+                    if (SelfStart.survivesRestart(context) == true) "Needed only once" else "Needed once after each restart of the tablet",
+                )
+            },
             leadingContent = { Icon(Icons.Filled.Usb, null) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.clickable { howTo = true },
