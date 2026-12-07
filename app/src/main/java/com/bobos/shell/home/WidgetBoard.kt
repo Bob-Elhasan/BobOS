@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,7 +104,16 @@ fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onClose: () -> Unit) {
                 ) {
                     items(providers, key = { it.provider.flattenToString() }) { info ->
                         val preview = remember(info) {
-                            runCatching { (info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0))?.toBitmap(360, 240) }.getOrNull()
+                            runCatching {
+                                val d = info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0)
+                                // Keep the picture's own shape: forcing 360x240 stretched every preview.
+                                d?.let {
+                                    val w = it.intrinsicWidth.takeIf { v -> v > 0 } ?: 360
+                                    val h = it.intrinsicHeight.takeIf { v -> v > 0 } ?: 240
+                                    val k = minOf(1f, 480f / maxOf(w, h))
+                                    it.toBitmap((w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1))
+                                }
+                            }.getOrNull()
                         }
                         val (cw, ch) = remember(info) { WidgetStore.defaultSpan(info, context.resources.displayMetrics.density) }
                         BobCard(
@@ -115,7 +125,9 @@ fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onClose: () -> Unit) {
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                preview?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(Bob.Space.sm)) }
+                                preview?.let {
+                                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(Bob.Space.md), contentScale = ContentScale.Fit)
+                                }
                             }
                             Spacer(Modifier.height(Bob.Space.sm))
                             Text(

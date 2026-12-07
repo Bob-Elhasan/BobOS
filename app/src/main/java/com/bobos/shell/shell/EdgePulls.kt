@@ -88,10 +88,10 @@ object ShellPrefs {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("bob_panels", v).apply()
 
     /** Hide the status bar's clock, icons and notification icons (needs Shizuku). */
-    fun hideStatusBar(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("hide_status_bar", true)
+    fun hideStatusBar(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("hide_status_bar_v2", false)
 
     fun setHideStatusBar(context: Context, v: Boolean) =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("hide_status_bar", v).apply()
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("hide_status_bar_v2", v).apply()
 
     /** Show the Bob OS overview when Huawei's recents screen opens (recents button). */
     fun replaceRecents(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("replace_recents", true)

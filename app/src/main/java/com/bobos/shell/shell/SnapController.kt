@@ -23,8 +23,7 @@ import kotlin.math.abs
  *
  * Watches app window bounds (accessibility window events). While a window is
  * dragged past the left or right edge, an accent outline shows where it will
- * land; when the drag settles it snaps there. Dragged to the top, the Snap
- * Layouts flyout opens. Windows left partly off-screen are pulled back.
+ * land; when the drag settles it snaps there. Snap Layouts open from a window's menu. Windows left partly off-screen are pulled back.
  * Moving and resizing go through Shizuku (`am task resize`).
  */
 class SnapController(private val context: Context, private val flyout: SnapFlyout) {
@@ -57,8 +56,22 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
         }
     }
 
+    private var imeShown = false
+
     fun onWindowsChanged(windows: List<AccessibilityWindowInfo>) {
-        if (SystemClock.uptimeMillis() < ignoreUntil) return
+        // The keyboard opening or closing makes Huawei move floating windows by itself.
+        // Those moves are not the user dragging, so they must never snap or open anything.
+        val ime = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (ime != imeShown) {
+            imeShown = ime
+            ignoreUntil = maxOf(ignoreUntil, SystemClock.uptimeMillis() + 1_500)
+        }
+        if (ime || SystemClock.uptimeMillis() < ignoreUntil) {
+            remember(windows)
+            handler.removeCallbacks(settle)
+            hidePreview()
+            return
+        }
         val s = screen()
         windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.forEach { w ->
             val r = Rect().also { w.getBoundsInScreen(it) }
@@ -76,6 +89,13 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
         }
     }
 
+    /** Notes where windows are without reacting, so the next real drag compares against this. */
+    private fun remember(windows: List<AccessibilityWindowInfo>) {
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.forEach { w ->
+            last[w.id] = Rect().also { w.getBoundsInScreen(it) }
+        }
+    }
+
     private fun onSettled(r: Rect) {
         val zone = previewZone
         hidePreview()
@@ -87,8 +107,9 @@ class SnapController(private val context: Context, private val flyout: SnapFlyou
             when (zone) {
                 Zone.LEFT -> apply(task, WindowLauncher.boundsFor(context, Snap.LEFT))
                 Zone.RIGHT -> apply(task, WindowLauncher.boundsFor(context, Snap.RIGHT))
-                Zone.TOP -> flyout.show(task)
-                Zone.NONE -> {
+                // Windows near the top are normal (Huawei opens them there): no surprise popups.
+                // Snap layouts open from the window's menu instead.
+                Zone.TOP, Zone.NONE -> {
                     // Left somewhere on purpose: that is where this app's window lives now.
                     WindowMemory.save(context, task.packageName, task.bounds)
                     clampInside(task)

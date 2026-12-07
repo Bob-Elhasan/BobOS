@@ -259,15 +259,16 @@ class TaskbarStrip(
         bar.addView(iconButton(R.drawable.ic_dock_apps, "Apps", h) { onLauncher() })
         bar.addView(iconButton(R.drawable.ic_dock_switcher, "App switcher", h) { onSwitcher() })
         bar.addView(iconButton(R.drawable.ic_bar_assistant, "Assistant", h) { onAssistant() })
-        bar.addView(divider(pal.outlineVariant))
+        // Apps sit in the middle of the bar, like a desktop taskbar, not jammed against the buttons.
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
         }
         appsRow = row
         bar.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
-            addView(row)
+            isFillViewport = true
+            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         })
 
@@ -277,6 +278,7 @@ class TaskbarStrip(
             gravity = Gravity.CENTER_VERTICAL
             addView(iconButton(R.drawable.ic_bar_notifications, "Notifications", h) { onNotifications() })
             badge = TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
                 textSize = Bob.Type.LABEL
                 setTextColor(pal.onPrimary)
                 background = GradientDrawable().apply { cornerRadius = Bob.Radius.SM * density; setColor(pal.primary) }
@@ -333,11 +335,12 @@ class TaskbarStrip(
         val running = open.map { it.packageName }.toSet()
         pins.forEach { row.addView(appCell(it, pinned = true, running = it.packageName in running)) }
         val others = open.filter { it.packageName !in pinned }
-        if (pins.isNotEmpty() && others.isNotEmpty()) row.addView(divider(BobTheme.palette(context).outlineVariant))
+        if (pins.isNotEmpty() && others.isNotEmpty()) row.addView(divider(BobTheme.palette(context).outlineVariant.withAlpha(0.6f)))
         others.forEach { row.addView(appCell(it, pinned = false, running = true)) }
         if (pins.isEmpty() && others.isEmpty() && builtSlim == false) {
             // First run: say how pinning works instead of an empty bar.
             row.addView(TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
                 text = "Hold an app on Home or in Apps, then tap Pin to bar"
                 textSize = Bob.Type.BODY_SMALL
                 setTextColor(BobTheme.palette(context).onSurfaceVariant)
@@ -350,10 +353,20 @@ class TaskbarStrip(
         val pal = BobTheme.palette(context)
         val slim = builtSlim == true
         val h = barHeightPx(slim)
+        val front = app.packageName == current
         val cell = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(touchPx, h)
+            layoutParams = LinearLayout.LayoutParams(touchPx + dp(Bob.Space.xs.value), h - dp(Bob.Space.sm.value)).apply {
+                marginStart = dp(Bob.Space.xxs.value)
+                marginEnd = dp(Bob.Space.xxs.value)
+            }
+            // The app in front sits on a soft tile; the others are bare icons.
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(pal.onSurface.withAlpha(0.12f)),
+                if (front) GradientDrawable().apply { cornerRadius = Bob.Radius.MD * density; setColor(pal.onSurface.withAlpha(0.10f)) } else null,
+                GradientDrawable().apply { cornerRadius = Bob.Radius.MD * density; setColor(android.graphics.Color.WHITE) },
+            )
             contentDescription = app.label
             tooltipText = app.label
             setOnClickListener { launch(app, alternate = false) }
@@ -373,13 +386,11 @@ class TaskbarStrip(
             val icon = dp((if (slim) Bob.Size.appIconBar else Bob.Size.appIconSmall).value)
             layoutParams = LinearLayout.LayoutParams(icon, icon)
         })
-        // Open apps get a mark under them; the app in front a longer one.
+        // Open apps get a small dot; the app in front a short bar in the accent colour.
         cell.addView(View(context).apply {
-            background = GradientDrawable().apply { cornerRadius = Bob.Space.xxs.value * density; setColor(pal.primary) }
-            val front = app.packageName == current
-            val mark = if (front) Bob.Space.lg else Bob.Space.xs
-            layoutParams = LinearLayout.LayoutParams(dp(mark.value), dp(Bob.Space.xxs.value)).apply { topMargin = dp(Bob.Space.xxs.value) }
-            alpha = if (front) 1f else 0.5f
+            val mark = dp(if (front) 14f else 4f)
+            background = GradientDrawable().apply { cornerRadius = mark.toFloat(); setColor(if (front) pal.primary else pal.onSurfaceVariant) }
+            layoutParams = LinearLayout.LayoutParams(mark, dp(3f)).apply { topMargin = dp(3f) }
             visibility = if (running) View.VISIBLE else View.INVISIBLE
         })
         return cell
@@ -426,6 +437,7 @@ class TaskbarStrip(
             setPadding(pad, pad, pad, pad)
         }
         panel.addView(TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
             text = app.label
             textSize = Bob.Type.BODY_SMALL
             setTextColor(pal.onSurfaceVariant)
@@ -433,6 +445,7 @@ class TaskbarStrip(
         })
         items.forEach { (label, action) ->
             panel.addView(TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
                 text = label
                 textSize = Bob.Type.BODY_LARGE
                 setTextColor(pal.onSurface)
@@ -449,7 +462,10 @@ class TaskbarStrip(
                 }
             })
         }
-        val at = Rect().also { anchor.getGlobalVisibleRect(it) }
+        // Where the icon really is on screen. (getGlobalVisibleRect is relative to the bar's own
+        // window, which put the menu at the top of the screen on the tablet.)
+        val loc = IntArray(2).also { anchor.getLocationOnScreen(it) }
+        val at = Rect(loc[0], loc[1], loc[0] + anchor.width, loc[1] + anchor.height)
         val screen = wm.currentWindowMetrics.bounds
         val lp = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -461,7 +477,7 @@ class TaskbarStrip(
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
             x = (at.left - dp(Bob.Space.sm.value)).coerceAtLeast(marginPx)
-            y = (screen.height() - at.top + dp(Bob.Space.sm.value)).coerceAtLeast(0)
+            y = (screen.height() - at.top + dp(Bob.Space.sm.value)).coerceIn(0, screen.height() / 2)
         }
         if (runCatching { wm.addView(panel, lp) }.isSuccess) menu = panel
     }
@@ -508,6 +524,7 @@ class TaskbarStrip(
     }
 
     private fun statusText(color: Int, size: Float) = TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
         setTextColor(color)
         textSize = size
         setPadding(dp(Bob.Space.md.value), 0, 0, 0)
@@ -517,3 +534,6 @@ class TaskbarStrip(
 
 /** How long the bar stays after a swipe up while it is hidden over apps. */
 private const val PEEK_MS = 4_000L
+
+/** This colour at [alpha] (0..1). */
+private fun Int.withAlpha(alpha: Float): Int = (this and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)

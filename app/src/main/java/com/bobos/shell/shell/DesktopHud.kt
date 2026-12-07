@@ -27,6 +27,7 @@ object DesktopHud {
             background = com.bobos.shell.ui.BobSurfaceDrawable.floating(context)
         }
         box.addView(TextView(context).apply {
+            typeface = com.bobos.shell.ui.Bob.typeface(context)
             text = "Desktop ${index + 1}"
             textSize = com.bobos.shell.ui.Bob.Type.TITLE
             setTextColor(com.bobos.shell.ui.BobTheme.palette(context).onSurface)

@@ -332,8 +332,7 @@ fun CustomizeOptions() {
             hideStatus = it; ShellPrefs.setHideStatusBar(context, it); BobShellService.instance?.applyStatusBar()
         }
         Text(
-            if (com.bobos.shell.shell.Privileged.ready) "When hidden, the clock, battery and notifications are in Bob OS's bottom bar."
-            else "Hidden on Bob OS's own screens. Other apps decide for themselves on Android 12; Bob Power can empty it everywhere.",
+            "Hiding it only blanks the icons: other apps still keep the space for it, so you get an empty band at the top. Show is recommended on this tablet.",
             color = Secondary, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(start = Bob.Space.sm, end = Bob.Space.sm, bottom = Bob.Space.sm),
         )

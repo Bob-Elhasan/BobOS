@@ -4,6 +4,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,23 +114,48 @@ object Bob {
         )
     }
 
+    /**
+     * Bob OS's own typeface (Inter, bundled). Without it every screen inherits the tablet's
+     * system font, which on Huawei is HarmonyOS Sans and makes Bob OS look like Huawei's UI.
+     */
+    val font = FontFamily(
+        Font(com.bobos.shell.R.font.inter_regular, FontWeight.Normal),
+        Font(com.bobos.shell.R.font.inter_medium, FontWeight.Medium),
+        Font(com.bobos.shell.R.font.inter_semibold, FontWeight.SemiBold),
+        Font(com.bobos.shell.R.font.inter_semibold, FontWeight.Bold),
+    )
+
+    /** The same typeface for the classic views drawn over other apps (bar, overlays). */
+    @Volatile
+    private var viewFonts: Pair<android.graphics.Typeface, android.graphics.Typeface>? = null
+
+    fun typeface(context: android.content.Context, medium: Boolean = false): android.graphics.Typeface {
+        val f = viewFonts ?: runCatching {
+            Pair(
+                androidx.core.content.res.ResourcesCompat.getFont(context, com.bobos.shell.R.font.inter_regular)!!,
+                androidx.core.content.res.ResourcesCompat.getFont(context, com.bobos.shell.R.font.inter_medium)!!,
+            )
+        }.getOrNull()?.also { viewFonts = it }
+        return (if (medium) f?.second else f?.first) ?: android.graphics.Typeface.DEFAULT
+    }
+
     /** One type scale, tuned for a tablet at arm's length with a keyboard. */
     val typography = Typography(
-        displayLarge = TextStyle(fontSize = 48.sp, lineHeight = 56.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp),
-        displayMedium = TextStyle(fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Normal),
-        displaySmall = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Normal),
-        headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Normal),
-        headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal),
-        headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal),
-        titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium),
-        titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-        titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
-        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
-        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
-        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-        labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
-        labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+        displayLarge = TextStyle(fontFamily = font, fontSize = 48.sp, lineHeight = 56.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp),
+        displayMedium = TextStyle(fontFamily = font, fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Normal),
+        displaySmall = TextStyle(fontFamily = font, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Normal),
+        headlineLarge = TextStyle(fontFamily = font, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Normal),
+        headlineMedium = TextStyle(fontFamily = font, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Normal),
+        headlineSmall = TextStyle(fontFamily = font, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal),
+        titleLarge = TextStyle(fontFamily = font, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium),
+        titleMedium = TextStyle(fontFamily = font, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+        titleSmall = TextStyle(fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+        bodyLarge = TextStyle(fontFamily = font, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
+        bodyMedium = TextStyle(fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
+        bodySmall = TextStyle(fontFamily = font, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp),
+        labelLarge = TextStyle(fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+        labelMedium = TextStyle(fontFamily = font, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+        labelSmall = TextStyle(fontFamily = font, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
     )
 
     /** Motion. Things the hand drives use springs; everything else uses these durations. */
