@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Autofill suggestion chips above the keyboard. Light theme. -->
-    <color name="inline_chip">#FFE2E2E9</color>
-</resources>
