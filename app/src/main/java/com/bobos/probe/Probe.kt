@@ -146,14 +146,23 @@ object Probe {
     }
 }
 
-/** Result of one timed animation run. */
-data class FrameStats(val label: String, val frames: Int, val avgFps: Float, val p95Ms: Float, val worstMs: Float, val jank: Int)
+/** Result of one timed animation run. Hitches are counted against the run's own median frame time. */
+data class FrameStats(
+    val label: String, val frames: Int, val medianMs: Float, val hz: Float,
+    val p95Ms: Float, val p99Ms: Float, val worstMs: Float, val hitches: Int, val displayHz: Float,
+)
 
-fun frameStats(label: String, deltasMs: List<Float>, vsyncMs: Float): FrameStats {
-    if (deltasMs.isEmpty()) return FrameStats(label, 0, 0f, 0f, 0f, 0)
+fun frameStats(label: String, deltasMs: List<Float>, displayHz: Float): FrameStats {
+    if (deltasMs.isEmpty()) return FrameStats(label, 0, 0f, 0f, 0f, 0f, 0f, 0, displayHz)
     val sorted = deltasMs.sorted()
-    val avg = deltasMs.average().toFloat()
-    val p95 = sorted[((sorted.size - 1) * 0.95f).toInt()]
-    val jank = deltasMs.count { it > vsyncMs * 1.5f }
-    return FrameStats(label, deltasMs.size, 1000f / avg, p95, sorted.last(), jank)
+    fun pct(q: Float) = sorted[((sorted.size - 1) * q).toInt()]
+    val median = pct(0.5f)
+    return FrameStats(
+        label, deltasMs.size, median, 1000f / median, pct(0.95f), pct(0.99f), sorted.last(),
+        deltasMs.count { it > median * 1.5f }, displayHz,
+    )
 }
+
+fun FrameStats.line(): String =
+    "$label: ${"%.0f".format(hz)} fps (median ${"%.1f".format(medianMs)} ms), p95 ${"%.1f".format(p95Ms)}, " +
+        "p99 ${"%.1f".format(p99Ms)}, worst ${"%.1f".format(worstMs)}, hitches $hitches/$frames, panel ${"%.0f".format(displayHz)}Hz"
