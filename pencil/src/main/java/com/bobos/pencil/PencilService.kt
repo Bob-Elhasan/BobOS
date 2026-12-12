@@ -1,6 +1,8 @@
 package com.bobos.pencil
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -19,7 +21,46 @@ class PencilService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         PencilLog.add("Service connected: pencil key events will show here")
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    /** Next or previous slide: a swipe across the middle of the screen, or a tap near the right/left edge. */
+    fun slide(next: Boolean) {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val p = Path()
+        val tap = Mappings.slideMode(this) == "tap"
+        if (tap) {
+            p.moveTo(if (next) w * 0.88f else w * 0.12f, h * 0.5f)
+        } else {
+            p.moveTo(if (next) w * 0.80f else w * 0.20f, h * 0.5f)
+            p.lineTo(if (next) w * 0.20f else w * 0.80f, h * 0.5f)
+        }
+        send(p, if (tap) 40L else 140L)
+    }
+
+    /** Scroll a page: a swipe up (to go down) or down (to go up) through the middle of the screen. */
+    fun scroll(down: Boolean) {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val p = Path()
+        p.moveTo(w * 0.5f, if (down) h * 0.70f else h * 0.30f)
+        p.lineTo(w * 0.5f, if (down) h * 0.30f else h * 0.70f)
+        send(p, 220L)
+    }
+
+    private fun send(path: Path, durationMs: Long) {
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+        val ok = dispatchGesture(g, null, null)
+        if (!ok) PencilLog.add("gesture was refused by the system")
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -41,5 +82,10 @@ class PencilService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    companion object {
+        /** The running service, so the app can try an action without waiting for a pencil press. */
+        @Volatile var instance: PencilService? = null
     }
 }

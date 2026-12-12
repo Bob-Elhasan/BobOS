@@ -4,5 +4,6 @@
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRequestFilterKeyEvents"
+    android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="true"
     android:notificationTimeout="200" />

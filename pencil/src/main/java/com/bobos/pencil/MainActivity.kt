@@ -128,6 +128,8 @@ private fun LabScreen(activity: MainActivity) {
     var pickingApp by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
 
+    var slideMode by remember { mutableStateOf(Mappings.slideMode(context)) }
+    var presetNote by remember { mutableStateOf("") }
     var recording by remember { mutableStateOf<String?>(null) }
     var recResult by remember { mutableStateOf("") }
 
@@ -147,6 +149,20 @@ private fun LabScreen(activity: MainActivity) {
             recording = null
             refresh++
         }, 5000)
+    }
+
+    // The pencil as a presentation clicker: top button for next, double-tap for previous.
+    fun clickerPreset() {
+        val top = PencilLog.seenKeys.keys.filter { Mappings.gesture(context, it) == "Top button" }
+        val dbl = PencilLog.seenKeys.keys.filter { Mappings.gesture(context, it) == "Double-tap" }
+        if (top.isEmpty() || dbl.isEmpty()) {
+            presetNote = "Teach 'Top button' and 'Double-tap' first (step 3), then try again."
+        } else {
+            top.forEach { Mappings.set(context, it, "slide:next") }
+            dbl.forEach { Mappings.set(context, it, "slide:prev") }
+            presetNote = "Clicker is on: top button = next slide, double-tap = previous slide."
+            refresh++
+        }
     }
 
     fun note(s: String) { notes.add(0, s); while (notes.size > 60) notes.removeAt(notes.lastIndex) }
@@ -212,11 +228,22 @@ private fun LabScreen(activity: MainActivity) {
             T("3. Teach it your gestures", 18, bold = true)
             T("Tap a gesture, then do it with the pencil within 5 seconds. Leave the pencil connected and the listener on.", 13, Dim)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (g in listOf("Double-tap", "Squeeze", "Squeeze and hold", "Roll the barrel")) {
+                for (g in listOf("Double-tap", "Squeeze", "Squeeze and hold", "Top button")) {
                     Btn(if (recording == g) "Do it now..." else "Record: $g") { if (recording == null) record(g) }
                 }
             }
             if (recResult.isNotEmpty()) T(recResult, 13, Color(0xFF6FE3A0), mono = true)
+        }
+
+        Card {
+            T("Slideshow clicker", 18, bold = true)
+            T("Android doesn't let apps press arrow keys, so next and previous slide are sent as a swipe or a tap on the screen edges. Pick the one your slides app answers to.", 13, Dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn(if (slideMode == "swipe") "Style: swipe (selected)" else "Style: swipe") { Mappings.setSlideMode(context, "swipe"); slideMode = "swipe" }
+                Btn(if (slideMode == "tap") "Style: tap edges (selected)" else "Style: tap edges") { Mappings.setSlideMode(context, "tap"); slideMode = "tap" }
+                Btn("Turn pencil into a clicker") { clickerPreset() }
+            }
+            if (presetNote.isNotEmpty()) T(presetNote, 13, Color(0xFF6FE3A0))
         }
 
         Card {
@@ -234,11 +261,16 @@ private fun LabScreen(activity: MainActivity) {
                         T("from ${PencilLog.seenKeys[code]}  ->  ${Mappings.label(context, current)}", 12, Dim)
                     }
                     Btn("Change") { choosingFor = code; pickingApp = false }
+                    Btn("Test in 3 s") {
+                        val a = Mappings.get(context, code)
+                        Handler(Looper.getMainLooper()).postDelayed({ PencilService.instance?.let { Mappings.run(it, a) } }, 3000)
+                    }
                 }
                 if (choosingFor == code) {
                     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         fun pick(a: String) { Mappings.set(context, code, a); current = a; choosingFor = null; refresh++ }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Btn("Nothing") { pick("none") }; Btn("Open an app...") { pickingApp = true } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((name, id) in Mappings.screenActions) Btn(name) { pick(id) } }
                         for (chunk in Mappings.globals.chunked(4)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((name, id) in chunk) Btn(name) { pick("g:$id") } }
                         }

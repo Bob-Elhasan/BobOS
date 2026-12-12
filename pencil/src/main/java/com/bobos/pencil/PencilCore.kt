@@ -51,8 +51,21 @@ object Mappings {
         "Power menu" to AccessibilityService.GLOBAL_ACTION_POWER_DIALOG,
     )
 
+    /** How "next/previous slide" is sent: "swipe" across the screen or "tap" on the left and right edges. */
+    fun slideMode(c: Context): String = prefs(c).getString("slideMode", "swipe") ?: "swipe"
+
+    fun setSlideMode(c: Context, mode: String) { prefs(c).edit().putString("slideMode", mode).apply() }
+
+    val screenActions: List<Pair<String, String>> = listOf(
+        "Next slide" to "slide:next",
+        "Previous slide" to "slide:prev",
+        "Scroll down" to "scroll:down",
+        "Scroll up" to "scroll:up",
+    )
+
     fun label(c: Context, action: String): String = when {
         action == "none" -> "Nothing"
+        action.startsWith("slide:") || action.startsWith("scroll:") -> screenActions.firstOrNull { it.second == action }?.first ?: action
         action.startsWith("g:") -> globals.firstOrNull { "g:${it.second}" == action }?.first ?: action
         action.startsWith("app:") -> {
             val pkg = action.removePrefix("app:")
@@ -62,7 +75,9 @@ object Mappings {
     }
 
     /** Runs an action from inside the accessibility service. Returns false if there was nothing to run. */
-    fun run(service: AccessibilityService, action: String): Boolean = when {
+    fun run(service: PencilService, action: String): Boolean = when {
+        action.startsWith("slide:") -> { service.slide(action == "slide:next"); true }
+        action.startsWith("scroll:") -> { service.scroll(action == "scroll:down"); true }
         action.startsWith("g:") -> service.performGlobalAction(action.removePrefix("g:").toInt())
         action.startsWith("app:") -> {
             val intent = service.packageManager.getLaunchIntentForPackage(action.removePrefix("app:"))
