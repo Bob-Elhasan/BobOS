@@ -1,0 +1,105 @@
+name: Build BobbyWriter APK
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "bobbywriter/**"
+      - ".github/workflows/bobbywriter-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bobbywriter-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bobbywriter
+    steps:
+      - uses: actions/checkout@v5
+
+      # Capacitor 9's CLI needs Node 24 or newer.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: bobbywriter/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Copy web app into the Android project
+        run: npx cap sync android
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # One fixed signing key for every BobbyWriter build (separate from Bob OS's),
+      # so a new APK installs as an update over the old one. Created once, then
+      # kept in the Actions cache (main's cache is the one releases use).
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bobbywriter-key/bobbywriter.jks
+          key: bobbywriter-signing-key-v1
+
+      - name: Create signing key (first build only)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bobbywriter-key"
+          if [ ! -s "$RUNNER_TEMP/bobbywriter-key/bobbywriter.jks" ]; then
+            keytool -genkeypair -keystore "$RUNNER_TEMP/bobbywriter-key/bobbywriter.jks" -alias bobbywriter \
+              -keyalg RSA -keysize 4096 -validity 36500 -storepass bobbywriter-tablet -keypass bobbywriter-tablet \
+              -dname "CN=BobbyWriter"
+          fi
+          {
+            echo "BOBBYWRITER_KEYSTORE=$RUNNER_TEMP/bobbywriter-key/bobbywriter.jks"
+            echo "BOBBYWRITER_KEYSTORE_PASSWORD=bobbywriter-tablet"
+            echo "BOBBYWRITER_KEY_ALIAS=bobbywriter"
+            echo "BOBBYWRITER_KEY_PASSWORD=bobbywriter-tablet"
+          } >> "$GITHUB_ENV"
+
+      - name: Build BobbyWriter APK
+        working-directory: bobbywriter/android
+        env:
+          BOBBYWRITER_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/*.apk ../../BobbyWriter.apk
+          ls -la ../../BobbyWriter.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BobbyWriter-apk
+          path: BobbyWriter.apk
+
+      # Its own release tag, never marked latest, so Bob OS's "latest" release
+      # (which the tablet updates from) is left alone.
+      - name: Publish BobbyWriter release
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete bobbywriter-latest --yes --cleanup-tag || true
+          gh release create bobbywriter-latest BobbyWriter.apk \
+            --title "BobbyWriter (build ${{ github.run_number }})" \
+            --notes "Built from ${{ github.sha }}. Install BobbyWriter.apk on the tablet; it updates over any earlier BobbyWriter build." \
+            --target "${{ github.sha }}" \
+            --latest=false

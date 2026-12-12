@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/bobbywriter_blue</item>
+        <item name="android:statusBarColor">@color/bobbywriter_blue</item>
+        <item name="android:navigationBarColor">@color/bobbywriter_blue</item>
+    </style>
+
+    <!-- Theme the Capacitor bridge switches to once the app has started. The
+         window background shows behind the status bar and while the WebView loads. -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/bobbywriter_blue</item>
+        <item name="android:statusBarColor">@color/bobbywriter_blue</item>
+        <item name="android:navigationBarColor">@color/bobbywriter_blue</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- Launch theme (Android 12+ system splash and older devices alike). -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bobbywriter_blue</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:background">@drawable/splash</item>
+        <item name="android:statusBarColor">@color/bobbywriter_blue</item>
+        <item name="android:navigationBarColor">@color/bobbywriter_blue</item>
+    </style>
+</resources>
