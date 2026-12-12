@@ -8,8 +8,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 
 /** Everything the lab has noticed, kept only in memory. Nothing is saved or sent anywhere. */
+data class KeyHit(val code: Int, val timeMs: Long)
+
 object PencilLog {
     val lines = mutableStateListOf<String>()
+    /** Every logged key press with when it arrived (uptime ms), so a recording window can ask what came in. */
+    val hits = mutableStateListOf<KeyHit>()
     /** Key codes seen from the service: code to the name of the device that sent it. */
     val seenKeys = mutableStateMapOf<Int, String>()
 
@@ -24,6 +28,13 @@ object Mappings {
     private fun prefs(c: Context) = c.getSharedPreferences("pencil_map", Context.MODE_PRIVATE)
 
     fun get(c: Context, keyCode: Int): String = prefs(c).getString("key.$keyCode", "none") ?: "none"
+
+    /** The gesture a key was taught to be, like "Double-tap". Empty if never taught. */
+    fun gesture(c: Context, keyCode: Int): String = prefs(c).getString("gesture.$keyCode", "") ?: ""
+
+    fun setGesture(c: Context, keyCode: Int, name: String) {
+        prefs(c).edit().putString("gesture.$keyCode", name).apply()
+    }
 
     fun set(c: Context, keyCode: Int, action: String) {
         prefs(c).edit().putString("key.$keyCode", action).apply()
@@ -70,3 +81,6 @@ fun KeyEvent.describe(): String {
     val act = if (action == KeyEvent.ACTION_DOWN) "down" else "up"
     return "KEY ${KeyEvent.keyCodeToString(keyCode)} ($act) scan=$scanCode dev='$name' id=$deviceId src=0x${Integer.toHexString(source)}"
 }
+
+/** Mappings only fire for the pencil, so no other keyboard can trigger them by accident. */
+fun KeyEvent.fromPencil(): Boolean = (device?.name ?: "").contains("pencil", ignoreCase = true)

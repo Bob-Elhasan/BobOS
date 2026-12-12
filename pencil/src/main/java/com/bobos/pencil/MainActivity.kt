@@ -6,6 +6,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -55,7 +58,8 @@ class MainActivity : ComponentActivity() {
 
     /** Keys that arrive while this app is open, for devices that send keys but not through the service. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.isLoggable() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        // When the listener is on it already logs every key; logging here too would double each line.
+        if (!serviceEnabled(this) && event.isLoggable() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             PencilLog.add("(in app) " + event.describe())
         }
         return super.dispatchKeyEvent(event)
@@ -124,6 +128,27 @@ private fun LabScreen(activity: MainActivity) {
     var pickingApp by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
 
+    var recording by remember { mutableStateOf<String?>(null) }
+    var recResult by remember { mutableStateOf("") }
+
+    // Teaching a gesture: for 5 seconds, whatever pencil keys arrive are named after it.
+    fun record(gesture: String) {
+        val start = SystemClock.uptimeMillis()
+        recording = gesture
+        Handler(Looper.getMainLooper()).postDelayed({
+            val codes = PencilLog.hits.filter { it.timeMs >= start }.map { it.code }.distinct()
+            if (codes.isEmpty()) {
+                recResult = "$gesture: nothing arrived. Is the listener on, and is the pencil connected?"
+            } else {
+                codes.forEach { Mappings.setGesture(context, it, gesture) }
+                recResult = "$gesture = key ${codes.joinToString(" + ")}" +
+                    if (codes.size > 1) " (more than one key: do it again, or tell me which)" else ""
+            }
+            recording = null
+            refresh++
+        }, 5000)
+    }
+
     fun note(s: String) { notes.add(0, s); while (notes.size > 60) notes.removeAt(notes.lastIndex) }
 
     fun listBluetooth() {
@@ -146,6 +171,8 @@ private fun LabScreen(activity: MainActivity) {
         appendLine("-- bluetooth: ${bluetooth?.joinToString(" | ") ?: "not listed"}")
         appendLine("-- things noticed in the pad")
         notes.reversed().forEach { appendLine(it) }
+        appendLine("-- taught gestures")
+        PencilLog.seenKeys.keys.sorted().forEach { appendLine("key $it = ${Mappings.gesture(context, it).ifEmpty { "not taught" }}  action=${Mappings.label(context, Mappings.get(context, it))}") }
         appendLine("-- key events")
         PencilLog.lines.reversed().forEach { appendLine(it) }
     }
@@ -182,16 +209,28 @@ private fun LabScreen(activity: MainActivity) {
         }
 
         Card {
-            T("3. Pencil keys and what they do", 18, bold = true)
+            T("3. Teach it your gestures", 18, bold = true)
+            T("Tap a gesture, then do it with the pencil within 5 seconds. Leave the pencil connected and the listener on.", 13, Dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (g in listOf("Double-tap", "Squeeze", "Squeeze and hold", "Roll the barrel")) {
+                    Btn(if (recording == g) "Do it now..." else "Record: $g") { if (recording == null) record(g) }
+                }
+            }
+            if (recResult.isNotEmpty()) T(recResult, 13, Color(0xFF6FE3A0), mono = true)
+        }
+
+        Card {
+            T("4. Pencil keys and what they do", 18, bold = true)
             val keys = PencilLog.seenKeys.keys.sorted()
             if (keys.isEmpty()) {
-                T("No key events yet. Turn the listener on (step 1), leave this app, double-tap or squeeze the pencil, then come back. If nothing appears, the pencil's gestures are handled inside Huawei's system and this route can't see them.", 13, Dim)
+                T("No key events yet. Turn the listener on (step 1), then squeeze or double-tap the pencil.", 13, Dim)
             }
             for (code in keys) {
                 var current by remember(code, refresh) { mutableStateOf(Mappings.get(context, code)) }
+                val taught = Mappings.gesture(context, code)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(420.dp)) {
-                        T(KeyEvent.keyCodeToString(code), 13, mono = true, bold = true)
+                    Column(Modifier.width(520.dp)) {
+                        T("Key $code" + if (taught.isNotEmpty()) "  =  $taught" else "  (not taught yet)", 14, bold = true)
                         T("from ${PencilLog.seenKeys[code]}  ->  ${Mappings.label(context, current)}", 12, Dim)
                     }
                     Btn("Change") { choosingFor = code; pickingApp = false }
@@ -217,7 +256,7 @@ private fun LabScreen(activity: MainActivity) {
         }
 
         Card {
-            T("4. Devices", 18, bold = true)
+            T("5. Devices", 18, bold = true)
             T("Does the pencil show up as its own input device? Look for a name with Pencil or Stylus, or stylus=true.", 13, Dim)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn("Refresh devices") { devices = PencilPad.devices() }
