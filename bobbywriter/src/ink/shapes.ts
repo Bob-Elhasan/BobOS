@@ -1,9 +1,10 @@
 import type { BrushId, Stroke } from "./brushes";
-import type { Pt } from "./geometry";
+import type { Pt, Recognized } from "./geometry";
 
-export type ShapeKind = "line" | "arrow" | "rect" | "ellipse" | "triangle" | "diamond" | "star";
+export type ShapeKind = "auto" | "line" | "arrow" | "rect" | "ellipse" | "triangle" | "diamond" | "star";
 
 export const SHAPES: { id: ShapeKind; name: string; icon: string }[] = [
+  { id: "auto", name: "Auto (draw freehand)", icon: "✨" },
   { id: "line", name: "Line", icon: "╱" },
   { id: "arrow", name: "Arrow", icon: "➔" },
   { id: "rect", name: "Rectangle", icon: "▭" },
@@ -13,7 +14,7 @@ export const SHAPES: { id: ShapeKind; name: string; icon: string }[] = [
   { id: "star", name: "Star", icon: "☆" },
 ];
 
-interface Template { brush: BrushId; color: string; color2?: string; size: number }
+export interface Template { brush: BrushId; color: string; color2?: string; size: number; fill?: string; layer?: string }
 
 /** Resample a polyline so corners survive the brush smoothing. */
 function densify(poly: Pt[], step: number): number[] {
@@ -28,11 +29,27 @@ function densify(poly: Pt[], step: number): number[] {
   return out;
 }
 
+const sid = () => Math.random().toString(36).slice(2, 10);
+const CLOSED: ShapeKind[] = ["rect", "ellipse", "triangle", "diamond", "star"];
+
+export function polyStroke(poly: Pt[], t: Template, closed: boolean): Stroke {
+  return { id: sid(), ...t, fill: closed ? t.fill : undefined, pts: densify(poly, 5), seed: 1, t: Date.now() };
+}
+
+/** Turn a freehand stroke into a clean shape, or null to keep it as drawn. */
+export function cleanUp(r: Recognized, t: Template): Stroke | null {
+  if (!r) return null;
+  if (r.kind === "line") return shapeStroke("line", r.a, r.b, t);
+  if (r.kind === "poly") return polyStroke(r.pts, t, true);
+  return shapeStroke(r.kind, { x: r.box.x0, y: r.box.y0 }, { x: r.box.x1, y: r.box.y1 }, t);
+}
+
 export function shapeStroke(kind: ShapeKind, a: Pt, b: Pt, t: Template): Stroke {
   const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2;
   let poly: Pt[];
   switch (kind) {
+    case "auto":
     case "line": poly = [a, b]; break;
     case "arrow": {
       const ang = Math.atan2(b.y - a.y, b.x - a.x), h = Math.min(Math.hypot(b.x - a.x, b.y - a.y) * 0.3, 40);
@@ -58,5 +75,5 @@ export function shapeStroke(kind: ShapeKind, a: Pt, b: Pt, t: Template): Stroke 
       break;
     }
   }
-  return { id: Math.random().toString(36).slice(2, 10), ...t, pts: densify(poly, kind === "ellipse" ? 1e9 : 5), seed: 1 };
+  return { id: sid(), ...t, fill: CLOSED.includes(kind) ? t.fill : undefined, pts: densify(poly, kind === "ellipse" ? 1e9 : 5), seed: 1, t: Date.now() };
 }

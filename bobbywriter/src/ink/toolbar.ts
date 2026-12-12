@@ -1,9 +1,11 @@
-import { BRUSHES, brushDef, drawStroke, sampleStroke } from "./brushes";
-import { PAPERS, type Bg, type Paper } from "./doc";
-import type { InkEditor, Tool } from "./editor";
+import { BRUSHES, brushDef, drawStroke, sampleStroke, type BrushId } from "./brushes";
+import { PAPERS, SHEET_SIZES, type Bg, type Paper } from "./doc";
+import { STICKERS, type InkEditor, type Tool } from "./editor";
+import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
+import { TEMPLATES, type Template } from "./templates";
 
-export interface Toolbar { sync(): void; closePop(): void }
+export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void }
 
 export const PALETTE = [
   "#14213d", "#000000", "#ffffff", "#6b7280", "#c4c7cf", "#b3263a", "#e5484d", "#f76b15", "#f5a524", "#ffd60a",
@@ -11,10 +13,11 @@ export const PALETTE = [
 ];
 
 const TOOLS: [Tool, string, string][] = [
-  ["pen", "✒️", "Pen"], ["eraser", "🧽", "Eraser"], ["lasso", "⭕", "Lasso"],
-  ["shape", "△", "Shapes"], ["hand", "✋", "Pan"], ["laser", "🔴", "Laser"],
+  ["pen", "✒️", "Pen"], ["eraser", "🧽", "Eraser"], ["lasso", "⭕", "Lasso"], ["shape", "△", "Shapes"],
+  ["text", "𝐓", "Text"], ["sticker", "⭐", "Sticker"], ["hand", "✋", "Pan"], ["laser", "🔴", "Laser"],
 ];
 const BGS: [Bg, string][] = [["blank", "Blank"], ["ruled", "Ruled"], ["grid", "Grid"], ["dots", "Dots"]];
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   const wrap = document.createElement("div");
@@ -28,60 +31,160 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <input type="range" class="size" title="Size" />
         <span class="size-val"></span>
       </div>
+      <div class="ink-group favs"></div>
       <div class="ink-group">
+        <button data-act="ruler" title="Ruler (R)">📏</button>
+        <button data-act="zoom" title="Zoom box for small writing (Z)">🔍</button>
+        <button data-pop="insert" title="Insert image, PDF, recognized text">＋</button>
+        <button data-pop="layers" title="Layers">☰</button>
+        <button data-pop="sheets" class="paged-only" title="Pages">📄</button>
         <button data-act="undo" title="Undo (Ctrl+Z, or tap with two fingers)">↶</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z, or tap with three fingers)">↷</button>
-        <button data-pop="menu" title="Page and gestures">⋯</button>
+        <button data-pop="menu" title="Page, input and export">⋯</button>
       </div>
-    </div>`;
+    </div>
+    <input type="file" class="file-img" accept="image/*" hidden>
+    <input type="file" class="file-pdf" accept="application/pdf" hidden>`;
   root.appendChild(wrap);
   const pop = wrap.querySelector<HTMLElement>(".ink-pop")!;
   const bar = wrap.querySelector<HTMLElement>(".ink-bar")!;
   const size = wrap.querySelector<HTMLInputElement>(".size")!;
+  const fileImg = wrap.querySelector<HTMLInputElement>(".file-img")!;
+  const filePdf = wrap.querySelector<HTMLInputElement>(".file-pdf")!;
   let open: string | null = null;
   let slot: 1 | 2 = 1;
+  let favHold = 0;
 
   const closePop = () => { open = null; pop.hidden = true; pop.innerHTML = ""; };
 
   function sync() {
     const p = ed.prefs;
     wrap.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === p.tool));
-    const penLbl = wrap.querySelector<HTMLElement>('[data-tool="pen"] .lbl')!;
-    penLbl.textContent = brushDef(p.brush).name;
-    const shapeIc = wrap.querySelector<HTMLElement>('[data-tool="shape"] .ic')!;
-    shapeIc.textContent = SHAPES.find((s) => s.id === p.shape)!.icon;
+    wrap.querySelector<HTMLElement>('[data-tool="pen"] .lbl')!.textContent = brushDef(p.brush).name;
+    wrap.querySelector<HTMLElement>('[data-tool="shape"] .ic')!.textContent = SHAPES.find((s) => s.id === p.shape)!.icon;
+    wrap.querySelector<HTMLElement>('[data-tool="sticker"] .ic')!.textContent = p.sticker;
     const sw = wrap.querySelector<HTMLElement>(".sw")!;
     const b = brushDef(p.brush);
     sw.style.background = b.fixedColor ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"
       : b.two ? `linear-gradient(135deg, ${p.color} 50%, ${p.color2} 50%)` : p.color;
-    const showSize = p.tool !== "hand" && p.tool !== "lasso";
+    const showSize = !["hand", "lasso", "sticker", "laser"].includes(p.tool);
     size.hidden = !showSize;
     wrap.querySelector<HTMLElement>(".size-val")!.hidden = !showSize;
-    if (p.tool === "eraser") { size.min = "8"; size.max = "90"; size.step = "1"; size.value = String(p.eraser); }
+    if (p.tool === "eraser") { size.min = "6"; size.max = "90"; size.step = "1"; size.value = String(p.eraser); }
+    else if (p.tool === "text") { size.min = "10"; size.max = "72"; size.step = "1"; size.value = String(p.textSize); }
     else { size.min = String(b.min); size.max = String(b.max); size.step = "0.5"; size.value = String(ed.size); }
-    wrap.querySelector<HTMLElement>(".size-val")!.textContent = (+size.value).toFixed(size.step === "1" ? 0 : 1).replace(/\.0$/, "");
+    wrap.querySelector<HTMLElement>(".size-val")!.textContent = String(+(+size.value).toFixed(1));
     wrap.querySelector<HTMLButtonElement>('[data-act="undo"]')!.disabled = !ed.canUndo;
     wrap.querySelector<HTMLButtonElement>('[data-act="redo"]')!.disabled = !ed.canRedo;
+    wrap.querySelector<HTMLElement>('[data-act="ruler"]')!.classList.toggle("on", ed.rulerOn);
+    wrap.querySelector<HTMLElement>('[data-act="zoom"]')!.classList.toggle("on", ed.zoomOn);
+    wrap.querySelector<HTMLElement>('[data-pop="sheets"]')!.hidden = ed.layout !== "paged";
+    wrap.querySelector<HTMLElement>(".favs")!.innerHTML =
+      p.favorites.map((f, i) => `<button class="fav" data-fav="${i}" title="${brushDef(f.brush).name} (hold to remove)"><i style="background:${f.color}; width:${Math.min(6 + f.size, 22)}px; height:${Math.min(6 + f.size, 22)}px"></i></button>`).join("") +
+      `<button data-act="addfav" title="Save the current pen as a favorite">☆</button>`;
+    bar.classList.toggle("locked", ed.locked);
   }
 
   size.addEventListener("input", () => {
-    if (ed.prefs.tool === "eraser") ed.setPref("eraser", +size.value);
+    const t = ed.prefs.tool;
+    if (t === "eraser") ed.setPref("eraser", +size.value);
+    else if (t === "text") ed.setPref("textSize", +size.value);
     else ed.setSize(+size.value);
   });
 
-  const colorButtons = (current: string, attr: string) =>
-    PALETTE.map((c) => `<button class="c${c.toLowerCase() === current.toLowerCase() ? " on" : ""}" ${attr}="${c}" style="background:${c}" title="${c}"></button>`).join("");
+  const colorButtons = (current: string) =>
+    PALETTE.map((c) => `<button class="c${c.toLowerCase() === current.toLowerCase() ? " on" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`).join("");
+  const toggleRow = (key: string, on: boolean, label: string) => `<label class="row"><input type="checkbox" data-toggle="${key}" ${on ? "checked" : ""}> ${label}</label>`;
 
   function render(kind: string) {
     const p = ed.prefs;
+    let html = "";
     if (kind === "brushes") {
-      pop.innerHTML = `<div class="pop-title">Inks and pens</div><div class="brush-list">${BRUSHES.map((b) => `
+      html = `<div class="pop-title">Inks and pens</div><div class="brush-list">${BRUSHES.map((b) => `
         <button class="brush${b.id === p.brush ? " on" : ""}" data-brush="${b.id}">
           <canvas width="260" height="56" data-prev="${b.id}"></canvas>
           <span><strong>${b.name}</strong><em>${b.hint}${b.pressure ? " · pressure" : ""}</em></span>
-        </button>`).join("")}</div>`;
+        </button>`).join("")}</div>
+        <div class="pop-title">Pressure</div>
+        <div class="seg">${(["soft", "linear", "firm"] as const).map((c) => `<button data-curve="${c}" class="${p.curve === c ? "on" : ""}">${c === "soft" ? "Soft (light hand)" : c === "firm" ? "Firm (heavy hand)" : "Linear"}</button>`).join("")}</div>`;
+    } else if (kind === "color") {
+      const b = brushDef(p.brush);
+      const cur = slot === 2 && b.two ? p.color2 : p.color;
+      html = `<div class="pop-title">Color</div>
+        ${b.two ? `<div class="slots"><button data-slot="1" class="${slot === 1 ? "on" : ""}"><i style="background:${p.color}"></i>Color 1</button><button data-slot="2" class="${slot === 2 ? "on" : ""}"><i style="background:${p.color2}"></i>Color 2</button></div>` : ""}
+        ${b.fixedColor ? '<div class="note">Rainbow ink picks its own colors.</div>' : ""}
+        <div class="palette">${colorButtons(cur)}</div>
+        <label class="row">Custom <input type="color" data-custom value="${cur}" /></label>`;
+    } else if (kind === "shapes") {
+      html = `<div class="pop-title">Shapes (drawn with the current ink)</div>
+        <div class="shape-grid">${SHAPES.map((s) => `<button class="${s.id === p.shape ? "on" : ""}" data-shape="${s.id}"><span>${s.icon}</span>${s.name}</button>`).join("")}</div>
+        ${toggleRow("shapeFill", p.shapeFill, "Fill closed shapes")}
+        ${toggleRow("snap", p.snap, "Snap shapes to the grid")}
+        <div class="note">Auto: draw freehand and it becomes a clean line, rectangle, ellipse or polygon. With the pen, hold at the end of a stroke to do the same.</div>`;
+    } else if (kind === "eraser") {
+      html = `<div class="pop-title">Eraser</div>
+        <div class="seg"><button data-emode="stroke" class="${p.eraserMode === "stroke" ? "on" : ""}">Whole stroke</button><button data-emode="pixel" class="${p.eraserMode === "pixel" ? "on" : ""}">Pixel (cuts strokes)</button></div>
+        <div class="note">A pen's eraser end or barrel button erases too. Locked and hidden layers are never erased.</div>`;
+    } else if (kind === "stickers") {
+      html = `<div class="pop-title">Stickers</div><div class="stickers">${STICKERS.map((s) => `<button data-sticker="${s}" class="${s === p.sticker ? "on" : ""}">${s}</button>`).join("")}</div>
+        <div class="note">Tap the page to place. Select with the lasso to move or resize.</div>`;
+    } else if (kind === "insert") {
+      html = `<div class="pop-title">Insert</div>
+        <div class="seg"><button data-act="img">🖼 Image</button><button data-act="pdf">📄 PDF pages</button><button data-act="ocr">🔤 Recognize text</button></div>
+        <div class="note">Recognize text reads the selection, or the whole page, in English and Arabic.</div>`;
+    } else if (kind === "layers") {
+      const layers = ed.layers.slice().reverse();
+      html = `<div class="pop-title">Layers (top first)</div><div class="layers">${layers.map((l) => `
+        <div class="layer${l.id === ed.activeLayer ? " on" : ""}">
+          <button data-layer-act="active" data-id="${l.id}" class="lname">${esc(l.name)}</button>
+          <button data-layer-act="vis" data-id="${l.id}" title="Show or hide">${l.visible ? "👁" : "🚫"}</button>
+          <button data-layer-act="lock" data-id="${l.id}" title="Lock">${l.locked ? "🔒" : "🔓"}</button>
+          <button data-layer-act="up" data-id="${l.id}" title="Up">▲</button>
+          <button data-layer-act="down" data-id="${l.id}" title="Down">▼</button>
+          <button data-layer-act="rename" data-id="${l.id}" title="Rename">✎</button>
+          ${ed.hasSelection ? `<button data-layer-act="moveto" data-id="${l.id}" title="Move selection here">⇢</button>` : ""}
+          <button data-layer-act="del" data-id="${l.id}" class="danger" title="Delete layer and its content">🗑</button>
+        </div>`).join("")}</div>
+        <div class="seg"><button data-act="addlayer">+ New layer</button></div>
+        <div class="note">New ink goes on the highlighted layer. ${ed.hasSelection ? "⇢ moves the current selection to that layer." : ""}</div>`;
+    } else if (kind === "sheets") {
+      const cur = ed.currentSheet();
+      html = `<div class="pop-title">Pages</div><div class="sheets">${ed.sheets.map((s, i) => `
+        <div class="sheet-row${i === cur ? " on" : ""}">
+          <button data-sheet-act="go" data-i="${i}" class="sthumb"><canvas data-sheet="${i}"></canvas><span>${i + 1}</span></button>
+          <div class="sheet-btns">
+            <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === s.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
+            <div class="seg"><button data-sheet-act="up" data-i="${i}">▲</button><button data-sheet-act="down" data-i="${i}">▼</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">+</button><button data-sheet-act="del" data-i="${i}" class="danger">🗑</button></div>
+          </div>
+        </div>`).join("")}</div>
+        <label class="row">New page size <select data-newsize>${SHEET_SIZES.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select></label>`;
+    } else if (kind === "menu") {
+      html = `
+        <div class="pop-title">Layout</div>
+        <div class="seg"><button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}">Infinite canvas</button><button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}">Pages (A4, PDF)</button></div>
+        ${ed.layout === "infinite" ? `<div class="pop-title">Background</div><div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
+        <div class="seg">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}"><i style="background:${PAPERS[id].bg}"></i>${PAPERS[id].name}</button>`).join("")}</div>
+        <div class="pop-title">Input</div>
+        ${toggleRow("fingerDraws", p.fingerDraws, "Finger draws (off: finger pans, pen draws)")}
+        ${toggleRow("holdSelect", p.holdSelect, "Circle and hold to select")}
+        ${toggleRow("holdLine", p.holdLine, "Hold at the end to straighten lines and shapes")}
+        <label class="row">Smoothing <input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab></label>
+        <div class="pop-title">View</div>
+        <div class="seg"><button data-act="zout">−</button><button data-act="zin">+</button><button data-act="z100">Reset</button><button data-act="fit">Fit</button></div>
+        <div class="pop-title">Page</div>
+        <div class="seg">
+          <button data-act="lock">${ed.locked ? "🔓 Unlock page" : "🔒 Lock page"}</button>
+          <button data-act="paste" ${ed.clipboardSize ? "" : "disabled"}>Paste</button>
+          <button data-act="png">Export PNG</button><button data-act="pdfout">Export PDF</button>
+          <button data-act="clear" class="danger">Clear page</button></div>
+        <div class="note">Gestures: two-finger tap undoes, three-finger tap redoes, pinch zooms, one finger pans. Circle ink and hold to select. Two fingers on the ruler rotate it. Keys: P pen, E eraser, L lasso, S shape, T text, H pan, R ruler, Z zoom box, Space+drag pans, Ctrl+A selects all.</div>`;
+    }
+    pop.innerHTML = html;
+    pop.hidden = false;
+    pop.style.bottom = `${bar.offsetHeight + 18}px`;
+    if (kind === "brushes") {
       pop.querySelectorAll<HTMLCanvasElement>("canvas[data-prev]").forEach((c) => {
-        const id = c.dataset.prev as typeof p.brush;
+        const id = c.dataset.prev as BrushId;
         const d = brushDef(id);
         const ctx = c.getContext("2d")!;
         ctx.scale(2, 2);
@@ -89,37 +192,18 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         const col = d.fixedColor ? "#000" : p.color;
         drawStroke(ctx, sampleStroke(id, dark && col === "#14213d" ? "#ffffff" : col, p.color2, Math.min(d.size, 11), 130, 28), { scale: 2, dark });
       });
-    } else if (kind === "color") {
-      const b = brushDef(p.brush);
-      const cur = slot === 2 && b.two ? p.color2 : p.color;
-      pop.innerHTML = `<div class="pop-title">Color</div>
-        ${b.two ? `<div class="slots"><button data-slot="1" class="${slot === 1 ? "on" : ""}"><i style="background:${p.color}"></i>Color 1</button><button data-slot="2" class="${slot === 2 ? "on" : ""}"><i style="background:${p.color2}"></i>Color 2</button></div>` : ""}
-        ${b.fixedColor ? '<div class="note">Rainbow ink picks its own colors.</div>' : ""}
-        <div class="palette">${colorButtons(cur, "data-color")}</div>
-        <label class="row">Custom <input type="color" data-custom value="${cur}" /></label>`;
-    } else if (kind === "shapes") {
-      pop.innerHTML = `<div class="pop-title">Shapes (drawn with the current ink)</div><div class="shape-grid">${SHAPES.map((s) => `<button class="${s.id === p.shape ? "on" : ""}" data-shape="${s.id}"><span>${s.icon}</span>${s.name}</button>`).join("")}</div>`;
-    } else if (kind === "eraser") {
-      pop.innerHTML = `<div class="pop-title">Eraser</div><div class="note">Removes whole strokes the eraser touches. Use the size slider to change its reach. A pen's eraser end or barrel button erases too.</div>`;
-    } else if (kind === "menu") {
-      pop.innerHTML = `
-        <div class="pop-title">Page</div>
-        <div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>
-        <div class="seg">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}"><i style="background:${PAPERS[id].bg}"></i>${PAPERS[id].name}</button>`).join("")}</div>
-        <div class="pop-title">Input</div>
-        <label class="row"><input type="checkbox" data-toggle="fingerDraws" ${p.fingerDraws ? "checked" : ""}> Finger draws (off: finger pans, pen draws)</label>
-        <label class="row"><input type="checkbox" data-toggle="holdSelect" ${p.holdSelect ? "checked" : ""}> Circle and hold to select</label>
-        <label class="row"><input type="checkbox" data-toggle="holdLine" ${p.holdLine ? "checked" : ""}> Hold at the end to straighten a line</label>
-        <label class="row">Smoothing <input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab></label>
-        <div class="pop-title">View</div>
-        <div class="seg"><button data-act="zout">−</button><button data-act="zin">+</button><button data-act="z100">100%</button><button data-act="fit">Fit</button></div>
-        <div class="pop-title">Page actions</div>
-        <div class="seg"><button data-act="paste" ${ed.clipboardSize ? "" : "disabled"}>Paste</button><button data-act="png">Export PNG</button><button data-act="clear" class="danger">Clear page</button></div>
-        <div class="note">Gestures: two-finger tap undoes, three-finger tap redoes, pinch zooms, one finger pans. Draw a circle around ink and hold still to select it. Keys: P pen, E eraser, L lasso, S shape, H pan, Space+drag pans.</div>`;
     }
-    pop.hidden = false;
-    // Keep the popover above the bar.
-    pop.style.bottom = `${bar.offsetHeight + 18}px`;
+    if (kind === "sheets") {
+      pop.querySelectorAll<HTMLCanvasElement>("canvas[data-sheet]").forEach((c) => {
+        const i = +c.dataset.sheet!;
+        const s = ed.sheets[i];
+        const h = 84, w = Math.round((h * s.w) / s.h);
+        const t = ed.sheetThumb(i, w * 2, h * 2);
+        c.width = t.width; c.height = t.height;
+        c.style.width = w + "px"; c.style.height = h + "px";
+        c.getContext("2d")!.drawImage(t, 0, 0);
+      });
+    }
   }
 
   function toggle(kind: string) {
@@ -127,9 +211,24 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     open = kind;
     render(kind);
   }
+  const rerender = () => open && render(open);
 
-  wrap.addEventListener("pointerdown", (e) => e.stopPropagation());
-  wrap.addEventListener("click", (e) => {
+  wrap.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    const f = (e.target as HTMLElement).closest<HTMLElement>("[data-fav]");
+    if (f) {
+      favHold = window.setTimeout(() => {
+        favHold = -1;
+        if (confirm("Remove this favorite pen?")) ed.removeFavorite(+f.dataset.fav!);
+      }, 600);
+    }
+  });
+  wrap.addEventListener("pointerup", () => { if (favHold > 0) clearTimeout(favHold); });
+  wrap.addEventListener("contextmenu", (e) => {
+    const f = (e.target as HTMLElement).closest<HTMLElement>("[data-fav]");
+    if (f) { e.preventDefault(); ed.removeFavorite(+f.dataset.fav!); }
+  });
+  wrap.addEventListener("click", async (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("button, input");
     if (!el) return;
     const d = el.dataset;
@@ -139,30 +238,75 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       ed.setTool(t);
       if (t === "pen") was ? toggle("brushes") : closePop();
       else if (t === "shape") toggle("shapes");
+      else if (t === "sticker") toggle("stickers");
       else if (t === "eraser") was ? toggle("eraser") : closePop();
       else closePop();
-    } else if (d.pop === "color") toggle("color");
-    else if (d.pop === "menu") toggle("menu");
-    else if (d.brush) { ed.setPref("brush", d.brush as never); ed.setPref("tool", "pen"); closePop(); }
+    } else if (d.pop) toggle(d.pop);
+    else if (d.fav) {
+      if (favHold === -1) { favHold = 0; return; }
+      ed.useFavorite(+d.fav);
+    }
+    else if (d.brush) { ed.setPref("brush", d.brush as BrushId); ed.setPref("tool", "pen"); closePop(); }
+    else if (d.curve) { ed.setPref("curve", d.curve as "soft"); rerender(); }
     else if (d.slot) { slot = d.slot === "2" ? 2 : 1; render("color"); }
     else if (d.color) {
       if (slot === 2 && brushDef(ed.prefs.brush).two) ed.setPref("color2", d.color); else ed.setPref("color", d.color);
       render("color");
-    } else if (d.shape) { ed.setPref("shape", d.shape as never); ed.setPref("tool", "shape"); closePop(); }
-    else if (d.bg) { ed.setBg(d.bg as Bg); render("menu"); }
-    else if (d.paper) { ed.setPaper(d.paper as Paper); render("menu"); }
-    else if (d.act) {
+    } else if (d.shape) { ed.setPref("shape", d.shape as never); ed.setPref("tool", "shape"); rerender(); }
+    else if (d.emode) { ed.setPref("eraserMode", d.emode as "stroke"); rerender(); }
+    else if (d.sticker) { ed.setPref("sticker", d.sticker); ed.setPref("tool", "sticker"); closePop(); }
+    else if (d.bg) { ed.setBg(d.bg as Bg); rerender(); }
+    else if (d.paper) { ed.setPaper(d.paper as Paper); rerender(); }
+    else if (d.layout) { ed.setLayout(d.layout as "paged"); rerender(); }
+    else if (d.layerAct) {
+      const id = d.id!;
+      const l = ed.layers.find((x) => x.id === id)!;
+      const a = d.layerAct;
+      if (a === "active") ed.setActiveLayer(id);
+      else if (a === "vis") ed.updateLayer(id, { visible: !l.visible });
+      else if (a === "lock") ed.updateLayer(id, { locked: !l.locked });
+      else if (a === "up") ed.moveLayer(id, 1);
+      else if (a === "down") ed.moveLayer(id, -1);
+      else if (a === "moveto") ed.moveSelectionToLayer(id);
+      else if (a === "rename") { const n = prompt("Layer name", l.name)?.trim(); if (n) ed.updateLayer(id, { name: n }); }
+      else if (a === "del" && confirm(`Delete "${l.name}" and everything on it?`)) ed.deleteLayer(id);
+      rerender();
+    } else if (d.sheetAct) {
+      const i = +d.i!;
+      const a = d.sheetAct;
+      if (a === "go") { ed.jumpToSheet(i); closePop(); return; }
+      if (a === "up") ed.moveSheet(i, -1);
+      else if (a === "down") ed.moveSheet(i, 1);
+      else if (a === "add") {
+        const sz = pop.querySelector<HTMLSelectElement>("[data-newsize]")?.value;
+        ed.addSheet(i, (ed.sheets[i]?.template ?? "ruled") as Template, sz);
+      } else if (a === "del" && confirm(`Delete page ${i + 1} and everything on it?`)) ed.deleteSheet(i);
+      rerender();
+    } else if (d.act) {
       const a = d.act;
       if (a === "undo") ed.undo();
       else if (a === "redo") ed.redo();
+      else if (a === "ruler") ed.toggleRuler();
+      else if (a === "zoom") ed.toggleZoom();
+      else if (a === "addfav") ed.addFavorite();
+      else if (a === "addlayer") { ed.addLayer(); rerender(); }
       else if (a === "zin") ed.zoomBy(1.25);
       else if (a === "zout") ed.zoomBy(0.8);
       else if (a === "z100") ed.resetView();
       else if (a === "fit") ed.fit();
+      else if (a === "lock") { ed.setLocked(!ed.locked); rerender(); }
       else if (a === "paste") { ed.paste(); closePop(); }
-      else if (a === "png") ed.exportPng();
+      else if (a === "png") void ed.exportPng();
+      else if (a === "pdfout") void ed.exportPdf();
+      else if (a === "img") { closePop(); fileImg.click(); }
+      else if (a === "pdf") { closePop(); filePdf.click(); }
+      else if (a === "ocr") { closePop(); root.dispatchEvent(new CustomEvent("ink-ocr", { bubbles: true })); }
       else if (a === "clear") { if (confirm("Clear everything on this page? You can undo it.")) { ed.clearPage(); closePop(); } }
     } else if (d.toggle) ed.setPref(d.toggle as "fingerDraws", (el as HTMLInputElement).checked as never);
+  });
+  wrap.addEventListener("change", (e) => {
+    const el = e.target as HTMLSelectElement;
+    if (el.dataset.sheetTpl) { ed.setSheetTemplate(+el.dataset.sheetTpl, el.value as Template); rerender(); }
   });
   wrap.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
@@ -170,6 +314,29 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       if (slot === 2 && brushDef(ed.prefs.brush).two) ed.setPref("color2", el.value); else ed.setPref("color", el.value);
     } else if (el.dataset.stab !== undefined) ed.setPref("stabilizer", +el.value);
   });
+  fileImg.addEventListener("change", async () => {
+    const f = fileImg.files?.[0];
+    fileImg.value = "";
+    if (f) await ed.insertImage(f);
+  });
+  filePdf.addEventListener("change", async () => {
+    const f = filePdf.files?.[0];
+    filePdf.value = "";
+    if (!f) return;
+    ed.toast("Importing PDF…");
+    try {
+      const sheets = await importPdf(f, (n, t) => ed.toast(`Importing page ${n} of ${t}`));
+      if (ed.layout !== "paged") { ed.setLayout("paged"); }
+      const blankOnly = ed.sheets.length === 1 && !ed.document.strokes.length && !ed.document.objects.length && !ed.sheets[0].pdf;
+      if (blankOnly) ed.document.sheets = [];
+      ed.addSheets(sheets);
+      ed.resetView();
+      ed.toast(`Imported ${sheets.length} pages`);
+    } catch (err) {
+      ed.toast("Could not read that PDF");
+      console.error(err);
+    }
+  });
 
-  return { sync, closePop };
+  return { sync, closePop, openLayersFor: () => { open = "layers"; render("layers"); } };
 }

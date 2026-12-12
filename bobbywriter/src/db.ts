@@ -4,15 +4,15 @@ import type { Folder, Note, Notebook } from "./types";
 // later sync step can propagate them instead of resurrecting old data.
 
 const DB_NAME = "bobbywriter";
-type Store = "notes" | "folders" | "notebooks";
+type Store = "notes" | "folders" | "notebooks" | "blobs";
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
-      for (const s of ["notes", "folders", "notebooks"] as Store[]) {
+      for (const s of ["notes", "folders", "notebooks", "blobs"] as Store[]) {
         if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" });
       }
     };
@@ -45,5 +45,17 @@ export const saveNote = (n: Note) => tx("notes", "readwrite", (s) => s.put(n));
 export const saveFolder = (f: Folder) => tx("folders", "readwrite", (s) => s.put(f));
 export const saveNotebook = (b: Notebook) => tx("notebooks", "readwrite", (s) => s.put(b));
 export const purgeNote = (id: string) => tx("notes", "readwrite", (s) => s.delete(id));
+
+export interface StoredBlob { id: string; type: string; data: Blob; createdAt: number }
+/** Blobs are immutable: a new id for every new file. */
+export const putBlob = (id: string, type: string, data: Blob) => tx("blobs", "readwrite", (s) => s.put({ id, type, data, createdAt: Date.now() }));
+export const getBlob = (id: string) => tx<StoredBlob | undefined>("blobs", "readonly", (s) => s.get(id));
+export const listBlobIds = async () => (await tx<IDBValidKey[]>("blobs", "readonly", (s) => s.getAllKeys())).map(String);
+export const deleteBlob = (id: string) => tx("blobs", "readwrite", (s) => s.delete(id));
+export async function storeFile(data: Blob): Promise<string> {
+  const id = uid();
+  await putBlob(id, data.type || "application/octet-stream", data);
+  return id;
+}
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));

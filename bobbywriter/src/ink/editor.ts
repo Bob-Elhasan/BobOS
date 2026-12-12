@@ -1,13 +1,23 @@
-import { BRUSHES, brushDef, drawStroke, type BrushId, type Stroke } from "./brushes";
-import { GRID, PAPERS, renderToCanvas, strokeBox, type InkDoc } from "./doc";
+import { brushDef, drawStroke, withAlpha, type BrushId, type Stroke } from "./brushes";
 import {
-  boxesOverlap, circleHitsStroke, isClosedLoop, shareInside, straightness, unionBox, bboxOf,
-  type Box, type Pt,
+  GRID, PAPERS, SHEET_GAP, SHEET_SIZES, blobIds, contentBox, drawObject, layerOf, newSheet, objBox, renderScene,
+  renderToCanvas, sheetRects, strokeBox, textFont, wrapText,
+  type InkDoc, type Layer, type PageObject, type Sheet,
+} from "./doc";
+import {
+  bboxOf, boxesOverlap, circleHitsStroke, eraseSplit, isClosedLoop, pointInPoly, recognizeShape, shareInside,
+  straightness, unionBox, type Box, type Pt,
 } from "./geometry";
+import { onImagesReady, preloadImages } from "./images";
+import { buildPdf, canvasToJpeg } from "./pdf";
+import { saveBlob } from "./save";
+import { cleanUp, shapeStroke, type ShapeKind } from "./shapes";
+import type { Template } from "./templates";
 import { buildToolbar, type Toolbar } from "./toolbar";
-import { SHAPES, shapeStroke, type ShapeKind } from "./shapes";
+import { storeFile } from "../db";
 
-export type Tool = "pen" | "eraser" | "lasso" | "shape" | "hand" | "laser";
+export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "hand" | "laser";
+export interface Favorite { brush: BrushId; color: string; color2: string; size: number }
 
 export interface Prefs {
   tool: Tool;
@@ -16,17 +26,25 @@ export interface Prefs {
   color2: string;
   sizes: Partial<Record<BrushId, number>>;
   eraser: number;
+  eraserMode: "stroke" | "pixel";
   shape: ShapeKind;
+  shapeFill: boolean;
+  snap: boolean;
   fingerDraws: boolean;
   stabilizer: number;
   holdSelect: boolean;
   holdLine: boolean;
+  curve: "soft" | "linear" | "firm";
+  favorites: Favorite[];
+  sticker: string;
+  textSize: number;
 }
 
 const PREF_KEY = "bobbywriter-ink";
 const DEFAULTS: Prefs = {
-  tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22,
-  shape: "line", fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true,
+  tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22, eraserMode: "stroke",
+  shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true,
+  curve: "linear", favorites: [], sticker: "⭐", textSize: 22,
 };
 export const loadPrefs = (): Prefs => {
   try {
@@ -36,22 +54,41 @@ export const loadPrefs = (): Prefs => {
   }
 };
 
+interface Snapshot { strokes: Stroke[]; objects: PageObject[]; layers: Layer[]; sheets: Sheet[] }
 interface Sel { ids: Set<string>; box: Box; dx: number; dy: number; sc: number }
+interface Ruler { cx: number; cy: number; a: number }
+interface ZoomBox { x: number; y: number; w: number; h: number; lineX: number }
 
+type DrawAction = {
+  kind: "draw"; id: number; stroke: Stroke; screen: Pt[]; anchor: Pt; timer: number; held: boolean; snap: boolean;
+  sx: number; sy: number; ruler: number | null; auto: boolean;
+};
 type Action =
-  | { kind: "draw"; id: number; stroke: Stroke; screen: Pt[]; anchor: Pt; timer: number; held: boolean; snap: boolean; sx: number; sy: number }
-  | { kind: "erase"; id: number; removed: Set<string> }
+  | DrawAction
+  | { kind: "erase"; id: number; removed: Set<string>; work: Stroke[] | null }
   | { kind: "lasso"; id: number; poly: Pt[] }
   | { kind: "shape"; id: number; a: Pt; b: Pt }
   | { kind: "laser"; id: number }
   | { kind: "pan"; id: number; lx: number; ly: number }
   | { kind: "pinch"; cx: number; cy: number; d: number; view: InkDoc["view"] }
   | { kind: "selmove"; id: number; lx: number; ly: number }
-  | { kind: "selscale"; id: number; ox: number; oy: number; d0: number; sc0: number };
+  | { kind: "selscale"; id: number; ox: number; oy: number; d0: number; sc0: number }
+  | { kind: "rulermove"; id: number; lx: number; ly: number }
+  | { kind: "rulerspin"; id: number }
+  | { kind: "rulerrot"; a0: number; ang0: number; c0: Pt; r0: Pt }
+  | { kind: "zbmove"; id: number; lx: number; ly: number };
 
-let clipboard: Stroke[] = [];
+export const STICKERS = [
+  "⭐", "❤️", "✅", "❌", "⚠️", "💡", "📌", "🔥", "👍", "👎", "😀", "😂", "😍", "🤔", "😎", "🥳", "🎉", "✨", "📅", "⏰",
+  "📎", "✏️", "📚", "🧠", "🎯", "💰", "🚀", "🏆", "☕", "🌙", "☀️", "🌧️", "🍕", "🎵", "📷", "💬", "❓", "❗", "➡️",
+  "⬅️", "⬆️", "⬇️", "1️⃣", "2️⃣", "3️⃣", "🇪🇬", "🇸🇦", "💪", "🏋️", "🧘", "💼", "📈", "🗓️", "🛒", "🏠",
+];
+
+let clipboard: { strokes: Stroke[]; objects: PageObject[] } = { strokes: [], objects: [] };
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const RULER_W = 72;
+const STRIP_H = 190;
 
 export class InkEditor {
   readonly prefs: Prefs;
@@ -64,12 +101,15 @@ export class InkEditor {
   private octx: CanvasRenderingContext2D;
   private bar: Toolbar;
   private selbar: HTMLElement;
+  private strip: HTMLElement;
+  private stripCanvas: HTMLCanvasElement;
   private ro: ResizeObserver;
   private R = { x: 0, y: 0, s: 1 };
-  private hist: Stroke[][];
+  private hist: Snapshot[];
   private hi = 0;
   private ptrs = new Map<number, { type: string; x: number; y: number; sx: number; sy: number }>();
   private action: Action | null = null;
+  private zAction: { id: number; stroke: Stroke } | null = null;
   private sel: Sel | null = null;
   private hover: { x: number; y: number } | null = null;
   private hidden = new Set<string>();
@@ -77,6 +117,7 @@ export class InkEditor {
   private lastPen = 0;
   private penDown = false;
   private space = false;
+  private tempEraser = false;
   private tap: { t: number; maxN: number; moved: number; s0: number } | null = null;
   private baseQueued = false;
   private overQueued = false;
@@ -85,21 +126,32 @@ export class InkEditor {
   private dirty = false;
   private toastTimer = 0;
   private offKeys: () => void;
+  private offImages: () => void;
+  private ruler: Ruler | null = null;
+  private zb: ZoomBox | null = null;
+  private editing: { obj: PageObject; isNew: boolean; ta: HTMLTextAreaElement } | null = null;
+  private replay: { from: number; t: number | null } | null = null;
+  private lockToastAt = 0;
 
   constructor(host: HTMLElement, doc: InkDoc, private onChange: (d: InkDoc) => void) {
     this.doc = doc;
     this.prefs = loadPrefs();
-    this.hist = [doc.strokes];
+    this.hist = [this.snap()];
     host.innerHTML = "";
     this.el = document.createElement("div");
     this.el.className = "ink";
     this.el.innerHTML = `<div class="ink-stage"><canvas class="ink-base"></canvas><canvas class="ink-over"></canvas></div>
+      <div class="ink-zoom" hidden><canvas></canvas><div class="zb-btns">
+        <button data-zb="left" title="Move left">⟵</button><button data-zb="right" title="Move right">⟶</button>
+        <button data-zb="newline" title="Next line">↵</button><button data-zb="close" title="Close zoom box">✕</button></div></div>
       <div class="ink-selbar" hidden></div><div class="ink-toast" hidden></div>`;
     host.appendChild(this.el);
     this.stage = this.el.querySelector(".ink-stage")!;
     this.base = this.el.querySelector(".ink-base")!;
     this.over = this.el.querySelector(".ink-over")!;
     this.selbar = this.el.querySelector(".ink-selbar")!;
+    this.strip = this.el.querySelector(".ink-zoom")!;
+    this.stripCanvas = this.strip.querySelector("canvas")!;
     this.bctx = this.base.getContext("2d")!;
     this.octx = this.over.getContext("2d")!;
     this.bar = buildToolbar(this.el, this);
@@ -113,12 +165,14 @@ export class InkEditor {
     o.addEventListener("pointerleave", () => { if (!this.action) { this.hover = null; this.queueOver(); } });
     o.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
     o.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.bindStrip();
 
     const key = (e: KeyboardEvent) => this.key(e);
     const keyUp = (e: KeyboardEvent) => { if (e.code === "Space") this.space = false; };
     addEventListener("keydown", key);
     addEventListener("keyup", keyUp);
     this.offKeys = () => { removeEventListener("keydown", key); removeEventListener("keyup", keyUp); };
+    this.offImages = onImagesReady(() => { this.queueBase(); this.renderStrip(); });
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.stage);
@@ -128,20 +182,30 @@ export class InkEditor {
   }
 
   destroy() {
+    this.finishText();
     this.offKeys();
+    this.offImages();
     this.ro.disconnect();
     clearTimeout(this.saveTimer);
     if (this.dirty) this.onChange(this.doc);
   }
 
-  /* ---------- public API used by the toolbar ---------- */
+  /* ================= public API (toolbar, app) ================= */
+  get document() { return this.doc; }
   get view() { return this.doc.view; }
   get bg() { return this.doc.bg; }
   get paper() { return this.doc.paper; }
+  get layout() { return this.doc.layout; }
+  get locked() { return this.doc.locked; }
+  get layers() { return this.doc.layers; }
+  get activeLayer() { return this.doc.activeLayer; }
+  get sheets() { return this.doc.sheets; }
   get canUndo() { return this.hi > 0; }
   get canRedo() { return this.hi < this.hist.length - 1; }
   get hasSelection() { return !!this.sel; }
-  get clipboardSize() { return clipboard.length; }
+  get clipboardSize() { return clipboard.strokes.length + clipboard.objects.length; }
+  get rulerOn() { return !!this.ruler; }
+  get zoomOn() { return !!this.zb; }
   get size() { return this.prefs.sizes[this.prefs.brush] ?? brushDef(this.prefs.brush).size; }
 
   setPref<K extends keyof Prefs>(k: K, v: Prefs[K]) {
@@ -150,71 +214,103 @@ export class InkEditor {
     this.bar.sync();
     this.queueOver();
   }
-  setSize(v: number) {
-    this.setPref("sizes", { ...this.prefs.sizes, [this.prefs.brush]: v });
-  }
+  setSize(v: number) { this.setPref("sizes", { ...this.prefs.sizes, [this.prefs.brush]: v }); }
   setTool(t: Tool) {
     if (t !== "lasso") this.deselect();
+    this.finishText();
     this.setPref("tool", t);
   }
   setBg(bg: InkDoc["bg"]) { this.doc.bg = bg; this.applyBackground(); this.touched(); }
-  setPaper(p: InkDoc["paper"]) { this.doc.paper = p; this.applyBackground(); this.queueBase(); this.touched(); }
+  setPaper(p: InkDoc["paper"]) { this.doc.paper = p; this.applyBackground(); this.queueBase(); this.renderStrip(); this.touched(); }
+  setLocked(v: boolean) { this.doc.locked = v; this.deselect(); this.touched(); this.bar.sync(); this.toast(v ? "Page locked" : "Page unlocked"); }
+
+  addFavorite() {
+    const p = this.prefs;
+    const fav: Favorite = { brush: p.brush, color: p.color, color2: p.color2, size: this.size };
+    if (p.favorites.some((f) => JSON.stringify(f) === JSON.stringify(fav))) return this.toast("Already a favorite");
+    this.setPref("favorites", [...p.favorites, fav].slice(-8));
+  }
+  useFavorite(i: number) {
+    const f = this.prefs.favorites[i];
+    if (!f) return;
+    this.prefs.brush = f.brush; this.prefs.color = f.color; this.prefs.color2 = f.color2;
+    this.prefs.sizes = { ...this.prefs.sizes, [f.brush]: f.size };
+    this.setTool("pen");
+  }
+  removeFavorite(i: number) { this.setPref("favorites", this.prefs.favorites.filter((_, k) => k !== i)); }
 
   undo() {
     if (!this.canUndo) return;
-    this.deselect();
-    this.doc.strokes = this.hist[--this.hi];
-    this.queueBase(); this.touched(); this.bar.sync();
+    this.finishText(); this.deselect();
+    this.restore(this.hist[--this.hi]);
   }
   redo() {
     if (!this.canRedo) return;
-    this.deselect();
-    this.doc.strokes = this.hist[++this.hi];
-    this.queueBase(); this.touched(); this.bar.sync();
+    this.finishText(); this.deselect();
+    this.restore(this.hist[++this.hi]);
   }
-  clearPage() {
-    this.deselect();
-    this.commit([]);
-  }
+  clearPage() { this.deselect(); this.commit({ strokes: [], objects: [] }); }
+
   fit() {
-    const all = this.doc.strokes;
-    if (!all.length) return this.resetView();
-    let box = strokeBox(all[0]);
-    for (const s of all) box = unionBox(box, strokeBox(s));
-    const w = this.stage.clientWidth, h = this.stage.clientHeight;
-    const s = clamp(Math.min((w - 80) / (box.x1 - box.x0 || 1), (h - 160) / (box.y1 - box.y0 || 1)), 0.1, 3);
-    this.setView({ s, x: (w - (box.x1 - box.x0) * s) / 2 - box.x0 * s, y: (h - (box.y1 - box.y0) * s) / 2 - box.y0 * s });
+    const v = this.stage.clientWidth, h = this.stage.clientHeight;
+    let box: Box | null;
+    if (this.doc.layout === "paged") {
+      const r = sheetRects(this.doc)[this.currentSheet()];
+      box = r ? { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h } : null;
+    } else box = contentBox(this.doc);
+    if (!box) return this.resetView();
+    const s = clamp(Math.min((v - 60) / (box.x1 - box.x0 || 1), (h - 150) / (box.y1 - box.y0 || 1)), 0.08, 3);
+    this.setView({ s, x: (v - (box.x1 - box.x0) * s) / 2 - box.x0 * s, y: 30 - box.y0 * s });
   }
-  resetView() { this.setView({ x: 40, y: 40, s: 1 }); }
-  zoomBy(f: number) {
-    const w = this.stage.clientWidth / 2, h = this.stage.clientHeight / 2;
-    this.zoomAt(w, h, f);
+  resetView() {
+    if (this.doc.layout === "paged") {
+      const w = this.stage.clientWidth;
+      const first = this.doc.sheets[0];
+      const s = clamp((w - 60) / (first?.w ?? 800), 0.2, 1.5);
+      return this.setView({ s, x: w / 2, y: 30 });
+    }
+    this.setView({ x: 40, y: 40, s: 1 });
   }
-  exportPng() {
-    const box = this.doc.strokes.length ? this.doc.strokes.map(strokeBox).reduce(unionBox) : null;
+  zoomBy(f: number) { this.zoomAt(this.stage.clientWidth / 2, this.stage.clientHeight / 2, f); }
+
+  async exportPng() {
+    const box = this.selectionBox() ?? contentBox(this.doc);
     if (!box) return this.toast("Nothing to export yet");
+    await preloadImages(blobIds(this.doc));
     const m = 40, sc = 2;
     const w = Math.min(Math.ceil((box.x1 - box.x0 + m * 2) * sc), 8000), h = Math.min(Math.ceil((box.y1 - box.y0 + m * 2) * sc), 8000);
-    const c = renderToCanvas({ ...this.doc, strokes: this.doc.strokes }, w, h, m * sc, sc);
-    c.toBlob((b) => {
-      if (!b) return;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(b);
-      a.download = "bobbywriter-page.png";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    });
+    const c = renderToCanvas(this.doc, w, h, m * sc, sc, this.doc.layout === "paged" ? undefined : undefined);
+    c.toBlob((b) => b && saveBlob("bobbywriter-page.png", b));
   }
+  async exportPdf() {
+    await preloadImages(blobIds(this.doc));
+    const pages: Parameters<typeof buildPdf>[0] = [];
+    const regions: Box[] = this.doc.layout === "paged"
+      ? sheetRects(this.doc).map((r) => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }))
+      : [contentBox(this.doc)].filter((b): b is Box => !!b).map((b) => ({ x0: b.x0 - 30, y0: b.y0 - 30, x1: b.x1 + 30, y1: b.y1 + 30 }));
+    if (!regions.length) return this.toast("Nothing to export yet");
+    this.toast("Making PDF…");
+    for (const r of regions) {
+      const w = r.x1 - r.x0, h = r.y1 - r.y0;
+      const sc = Math.min(2, 2400 / Math.max(w, h));
+      const c = renderToCanvas(this.doc, Math.round(w * sc), Math.round(h * sc), 0, sc, r);
+      pages.push({ jpeg: await canvasToJpeg(c), px: c.width, py: c.height, w: (w * 72) / 96, h: (h * 72) / 96 });
+    }
+    await saveBlob("bobbywriter-page.pdf", buildPdf(pages));
+  }
+
   paste() {
-    if (!clipboard.length) return this.toast("Clipboard is empty");
-    const box = clipboard.map(strokeBox).reduce(unionBox);
-    const cx = (this.stage.clientWidth / 2 - this.doc.view.x) / this.doc.view.s;
-    const cy = (this.stage.clientHeight / 2 - this.doc.view.y) / this.doc.view.s;
-    const dx = cx - (box.x0 + box.x1) / 2, dy = cy - (box.y0 + box.y1) / 2;
-    const copies = clipboard.map((s) => this.shift(s, dx, dy, true));
+    if (!this.clipboardSize) return this.toast("Clipboard is empty");
+    const boxes = [...clipboard.strokes.map(strokeBox), ...clipboard.objects.map(objBox)];
+    const box = boxes.reduce(unionBox);
+    const c = this.world(this.stage.clientWidth / 2, this.stage.clientHeight / 2);
+    const dx = c.x - (box.x0 + box.x1) / 2, dy = c.y - (box.y0 + box.y1) / 2;
+    const layer = this.doc.activeLayer;
+    const strokes = clipboard.strokes.map((s) => ({ ...this.xform(s, 0, 0, dx, dy, 1, true), layer }));
+    const objects = clipboard.objects.map((o) => ({ ...this.xformObj(o, 0, 0, dx, dy, 1, true), layer }));
     this.deselect();
-    this.commit([...this.doc.strokes, ...copies]);
-    this.selectIds(new Set(copies.map((s) => s.id)));
+    this.commit({ strokes: [...this.doc.strokes, ...strokes], objects: [...this.doc.objects, ...objects] });
+    this.selectIds(new Set([...strokes, ...objects].map((s) => s.id)));
     this.setPref("tool", "lasso");
   }
   toast(msg: string) {
@@ -225,7 +321,202 @@ export class InkEditor {
     this.toastTimer = window.setTimeout(() => (t.hidden = true), 1800);
   }
 
-  /* ---------- view ---------- */
+  /* ----- objects ----- */
+  async insertImage(file: Blob) {
+    const id = await storeFile(file);
+    const bmp = await createImageBitmap(file);
+    const maxW = Math.min(520, (this.stage.clientWidth * 0.6) / this.doc.view.s);
+    const sc = Math.min(1, maxW / bmp.width);
+    const w = bmp.width * sc, h = bmp.height * sc;
+    const c = this.world(this.stage.clientWidth / 2, this.stage.clientHeight / 2);
+    const o: PageObject = { id: uid(), kind: "image", x: c.x - w / 2, y: c.y - h / 2, w, h, blob: id, layer: this.doc.activeLayer, t: Date.now() };
+    this.deselect();
+    this.commit({ objects: [...this.doc.objects, o] });
+    this.selectIds(new Set([o.id]));
+    this.setPref("tool", "lasso");
+  }
+  insertText(text: string) {
+    const box = this.selectionBox();
+    const at = box ? { x: box.x0, y: box.y1 + 16 } : this.world(this.stage.clientWidth * 0.2, this.stage.clientHeight * 0.3);
+    const f = this.prefs.textSize;
+    const o: PageObject = { id: uid(), kind: "text", x: at.x, y: at.y, w: 420, h: f * 1.35, font: f, color: this.prefs.color, text, layer: this.doc.activeLayer, t: Date.now() };
+    o.h = this.measureText(o);
+    this.deselect();
+    this.commit({ objects: [...this.doc.objects, o] });
+  }
+
+  /* ----- layers ----- */
+  addLayer() {
+    const l: Layer = { id: uid(), name: `Layer ${this.doc.layers.length + 1}`, visible: true, locked: false };
+    this.doc.activeLayer = l.id;
+    this.commit({ layers: [...this.doc.layers, l] });
+  }
+  updateLayer(id: string, patch: Partial<Layer>) {
+    this.commit({ layers: this.doc.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
+    if (patch.locked || patch.visible === false) this.deselect();
+  }
+  moveLayer(id: string, dir: -1 | 1) {
+    const ls = this.doc.layers.slice();
+    const i = ls.findIndex((l) => l.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= ls.length) return;
+    [ls[i], ls[j]] = [ls[j], ls[i]];
+    this.commit({ layers: ls });
+  }
+  deleteLayer(id: string) {
+    if (this.doc.layers.length < 2) return this.toast("A page needs one layer");
+    const layers = this.doc.layers.filter((l) => l.id !== id);
+    if (this.doc.activeLayer === id) this.doc.activeLayer = layers[layers.length - 1].id;
+    this.deselect();
+    this.commit({
+      layers,
+      strokes: this.doc.strokes.filter((s) => layerOf(this.doc, s) !== id),
+      objects: this.doc.objects.filter((o) => layerOf(this.doc, o) !== id),
+    });
+  }
+  setActiveLayer(id: string) { this.doc.activeLayer = id; this.touched(); this.bar.sync(); }
+  moveSelectionToLayer(id: string) {
+    if (!this.sel) return;
+    this.applySel();
+    const ids = this.sel.ids;
+    this.commit({
+      strokes: this.doc.strokes.map((s) => (ids.has(s.id) ? { ...s, layer: id } : s)),
+      objects: this.doc.objects.map((o) => (ids.has(o.id) ? { ...o, layer: id } : o)),
+    });
+  }
+
+  /* ----- sheets (paged mode) ----- */
+  currentSheet(): number {
+    const v = this.doc.view;
+    const cy = (this.stage.clientHeight / 2 - v.y) / v.s;
+    const rs = sheetRects(this.doc);
+    let best = 0;
+    rs.forEach((r, i) => { if (cy >= r.y - SHEET_GAP / 2) best = i; });
+    return best;
+  }
+  jumpToSheet(i: number) {
+    const r = sheetRects(this.doc)[i];
+    if (!r) return;
+    const v = this.doc.view;
+    this.setView({ ...v, y: 30 - r.y * v.s });
+  }
+  setLayout(layout: InkDoc["layout"]) {
+    if (layout === this.doc.layout) return;
+    this.doc.layout = layout;
+    const sheets = layout === "paged" && !this.doc.sheets.length ? [newSheet()] : this.doc.sheets;
+    this.commit({ sheets });
+    this.applyBackground();
+    this.resetView();
+  }
+  addSheet(after: number, template: Template, sizeId?: string) {
+    const ref = this.doc.sheets[after] ?? this.doc.sheets[this.doc.sheets.length - 1];
+    const size = SHEET_SIZES.find((s) => s.id === sizeId);
+    const sheet = newSheet(size?.w ?? ref?.w ?? 794, size?.h ?? ref?.h ?? 1123, template);
+    const rects = sheetRects(this.doc);
+    const cut = rects[after] ? rects[after].y + rects[after].h + SHEET_GAP / 2 : Infinity;
+    const dy = sheet.h + SHEET_GAP;
+    const sheets = this.doc.sheets.slice();
+    sheets.splice(after + 1, 0, sheet);
+    this.commit({ sheets, ...this.shiftBelow(cut, dy) });
+    this.jumpToSheet(after + 1);
+  }
+  addSheets(list: Sheet[]) {
+    this.commit({ sheets: [...this.doc.sheets, ...list] });
+  }
+  setSheetTemplate(i: number, template: Template) {
+    this.commit({ sheets: this.doc.sheets.map((s, k) => (k === i ? { ...s, template } : s)) });
+  }
+  deleteSheet(i: number) {
+    if (this.doc.sheets.length < 2) return this.toast("A notebook page needs one sheet");
+    const r = sheetRects(this.doc)[i];
+    const inside = (b: Box) => (b.y0 + b.y1) / 2 >= r.y - SHEET_GAP / 2 && (b.y0 + b.y1) / 2 < r.y + r.h + SHEET_GAP / 2;
+    const strokes = this.doc.strokes.filter((s) => !inside(strokeBox(s)));
+    const objects = this.doc.objects.filter((o) => !inside(objBox(o)));
+    const shifted = this.shiftBelow(r.y + r.h + SHEET_GAP / 2, -(r.h + SHEET_GAP), { strokes, objects });
+    this.deselect();
+    this.commit({ sheets: this.doc.sheets.filter((_, k) => k !== i), ...shifted });
+  }
+  moveSheet(i: number, dir: -1 | 1) {
+    const j = i + dir;
+    if (j < 0 || j >= this.doc.sheets.length) return;
+    const before = sheetRects(this.doc);
+    const sheets = this.doc.sheets.slice();
+    [sheets[i], sheets[j]] = [sheets[j], sheets[i]];
+    const after = sheetRects({ ...this.doc, sheets });
+    const idxAfter = (k: number) => (k === i ? j : k === j ? i : k);
+    const which = (b: Box) => {
+      const cy = (b.y0 + b.y1) / 2;
+      return before.findIndex((r) => cy >= r.y - SHEET_GAP / 2 && cy < r.y + r.h + SHEET_GAP / 2);
+    };
+    const moveBy = (k: number) => (k < 0 ? null : { dx: after[idxAfter(k)].x - before[k].x, dy: after[idxAfter(k)].y - before[k].y });
+    const strokes = this.doc.strokes.map((s) => { const m = moveBy(which(strokeBox(s))); return m && (m.dx || m.dy) ? this.xform(s, 0, 0, m.dx, m.dy, 1) : s; });
+    const objects = this.doc.objects.map((o) => { const m = moveBy(which(objBox(o))); return m && (m.dx || m.dy) ? this.xformObj(o, 0, 0, m.dx, m.dy, 1) : o; });
+    this.deselect();
+    this.commit({ sheets, strokes, objects });
+  }
+  sheetThumb(i: number, w: number, h: number): HTMLCanvasElement {
+    const r = sheetRects(this.doc)[i];
+    return renderToCanvas(this.doc, w, h, 0, 1, { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h });
+  }
+  private shiftBelow(y: number, dy: number, src?: { strokes: Stroke[]; objects: PageObject[] }) {
+    const s = src ?? { strokes: this.doc.strokes, objects: this.doc.objects };
+    return {
+      strokes: s.strokes.map((st) => ((strokeBox(st).y0 + strokeBox(st).y1) / 2 >= y ? this.xform(st, 0, 0, 0, dy, 1) : st)),
+      objects: s.objects.map((o) => (o.y + o.h / 2 >= y ? this.xformObj(o, 0, 0, 0, dy, 1) : o)),
+    };
+  }
+
+  /* ----- ruler and zoom box ----- */
+  toggleRuler() {
+    this.ruler = this.ruler ? null : { cx: this.stage.clientWidth / 2, cy: this.stage.clientHeight * 0.45, a: 0 };
+    this.queueOver();
+    this.bar.sync();
+  }
+  toggleZoom() {
+    if (this.zb) {
+      this.zb = null;
+      this.strip.hidden = true;
+      this.el.classList.remove("zooming");
+    } else {
+      const sw = this.stage.clientWidth - 20;
+      const v = this.doc.view;
+      const w = sw / 3 / 1; // 3x magnification of the page
+      const tl = this.world(this.stage.clientWidth * 0.08, this.stage.clientHeight * 0.25);
+      const scale = sw / (w / v.s) / v.s;
+      void scale;
+      const ww = w / v.s;
+      this.zb = { x: tl.x, y: tl.y, w: ww, h: (STRIP_H * ww) / sw, lineX: tl.x };
+      this.strip.hidden = false;
+      this.el.classList.add("zooming");
+      this.sizeStrip();
+    }
+    this.queueOver();
+    this.bar.sync();
+  }
+
+  /* ----- audio replay and OCR ----- */
+  setReplay(from: number | null, t: number | null) {
+    this.replay = from == null ? null : { from, t };
+    this.queueBase();
+  }
+  /** What to recognize: the selection if there is one, else the current sheet or all content. */
+  ocrSource(): { canvas: HTMLCanvasElement; strokes: Stroke[] } | null {
+    let box = this.selectionBox();
+    if (!box && this.doc.layout === "paged") {
+      const r = sheetRects(this.doc)[this.currentSheet()];
+      box = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
+    }
+    box ??= contentBox(this.doc);
+    if (!box) return null;
+    const pad = 16;
+    const region = { x0: box.x0 - pad, y0: box.y0 - pad, x1: box.x1 + pad, y1: box.y1 + pad };
+    const w = region.x1 - region.x0, h = region.y1 - region.y0;
+    const sc = clamp(1600 / Math.max(w, h), 1, 3);
+    const canvas = renderToCanvas({ ...this.doc, paper: "white", layout: this.doc.layout }, Math.round(w * sc), Math.round(h * sc), 0, sc, region);
+    const strokes = this.doc.strokes.filter((s) => (this.sel ? this.sel.ids.has(s.id) : boxesOverlap(strokeBox(s), region)));
+    return { canvas, strokes };
+  }
+
+  /* ================= view ================= */
   private setView(v: InkDoc["view"]) {
     this.doc.view = v;
     this.deferRender();
@@ -245,6 +536,7 @@ export class InkEditor {
     this.base.style.transform = `translate(${v.x - R.x * k}px, ${v.y - R.y * k}px) scale(${k})`;
     this.applyBackground();
     this.queueOver();
+    this.placeTextEditor();
     clearTimeout(this.settle);
     this.settle = window.setTimeout(() => this.queueBase(), 120);
   }
@@ -253,6 +545,13 @@ export class InkEditor {
     const p = PAPERS[paper];
     const g = GRID * v.s;
     const st = this.stage.style;
+    this.el.classList.toggle("dark", p.dark);
+    this.el.classList.toggle("paged", this.doc.layout === "paged");
+    if (this.doc.layout === "paged") {
+      st.backgroundColor = p.dark ? "#0b0d12" : "#c9d4e6";
+      st.backgroundImage = "none";
+      return;
+    }
     st.backgroundColor = p.bg;
     if (bg === "blank" || g < 9) {
       st.backgroundImage = "none";
@@ -269,7 +568,6 @@ export class InkEditor {
       st.backgroundSize = `${g}px ${g}px`;
       st.backgroundPosition = `${(v.x % g) - g / 2}px ${(v.y % g) - g / 2}px`;
     }
-    this.el.classList.toggle("dark", p.dark);
   }
   private resize() {
     const dpr = devicePixelRatio || 1;
@@ -280,20 +578,28 @@ export class InkEditor {
       c.style.width = w + "px";
       c.style.height = h + "px";
     }
+    if (this.doc.layout === "paged" && this.doc.view.x === 40 && this.doc.view.y === 40 && this.doc.view.s === 1) this.resetView();
+    this.sizeStrip();
     this.renderBase();
     this.renderOver();
   }
 
-  /* ---------- rendering ---------- */
+  /* ================= rendering ================= */
   private queueBase() {
     if (this.baseQueued) return;
     this.baseQueued = true;
-    requestAnimationFrame(() => { this.baseQueued = false; this.renderBase(); });
+    requestAnimationFrame(() => { this.baseQueued = false; this.renderBase(); this.renderStrip(); });
   }
   private queueOver() {
     if (this.overQueued) return;
     this.overQueued = true;
     requestAnimationFrame(() => { this.overQueued = false; this.renderOver(); });
+  }
+  private hideSet(): Set<string> {
+    const h = new Set(this.hidden);
+    this.sel?.ids.forEach((id) => h.add(id));
+    if (this.editing) h.add(this.editing.obj.id);
+    return h;
   }
   private renderBase() {
     const dpr = devicePixelRatio || 1;
@@ -303,19 +609,14 @@ export class InkEditor {
     ctx.clearRect(0, 0, this.base.width, this.base.height);
     ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y);
     const vp: Box = { x0: -v.x / v.s, y0: -v.y / v.s, x1: (this.stage.clientWidth - v.x) / v.s, y1: (this.stage.clientHeight - v.y) / v.s };
-    const dark = PAPERS[this.doc.paper].dark;
-    for (const s of this.doc.strokes) {
-      if (this.hidden.has(s.id) || this.sel?.ids.has(s.id)) continue;
-      if (!boxesOverlap(strokeBox(s), vp)) continue;
-      drawStroke(ctx, s, { scale: v.s, dark });
-    }
+    renderScene(ctx, this.doc, { scale: v.s, vp, hide: this.hideSet(), replayFrom: this.replay?.from, replayT: this.replay ? this.replay.t : null });
     this.R = { ...v };
     this.base.style.transform = "";
   }
   private liveStroke(): Stroke | null {
     const a = this.action;
     if (a?.kind === "draw") return a.stroke;
-    if (a?.kind === "shape") return shapeStroke(this.prefs.shape, a.a, a.b, this.template());
+    if (a?.kind === "shape") return shapeStroke(this.prefs.shape === "auto" ? "line" : this.prefs.shape, a.a, a.b, this.template());
     return null;
   }
   private renderOver() {
@@ -334,13 +635,20 @@ export class InkEditor {
       ctx.translate(sel.box.x0 + sel.dx, sel.box.y0 + sel.dy);
       ctx.scale(sel.sc, sel.sc);
       ctx.translate(-sel.box.x0, -sel.box.y0);
+      for (const o of this.doc.objects) if (sel.ids.has(o.id)) drawObject(ctx, o, dark);
       for (const s of this.doc.strokes) if (sel.ids.has(s.id)) drawStroke(ctx, s, { scale: v.s * sel.sc, dark });
       ctx.restore();
     }
-    // Screen-space overlays
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const accent = dark ? "#8fb6ff" : "#3a70b8";
     const a = this.action;
+    if (this.zb) {
+      const z = this.zb;
+      ctx.strokeStyle = accent; ctx.lineWidth = 2.5;
+      ctx.strokeRect(z.x * v.s + v.x, z.y * v.s + v.y, z.w * v.s, z.h * v.s);
+      ctx.fillStyle = withAlpha("#3a70b8", 0.08);
+      ctx.fillRect(z.x * v.s + v.x, z.y * v.s + v.y, z.w * v.s, z.h * v.s);
+    }
     if (a?.kind === "lasso") {
       ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.setLineDash([7, 5]);
       ctx.beginPath();
@@ -360,6 +668,7 @@ export class InkEditor {
       ctx.beginPath(); ctx.arc(b.x1, b.y1, 9, 0, 7); ctx.fillStyle = accent; ctx.fill();
       this.placeSelbar(b);
     }
+    if (this.ruler) this.drawRuler(ctx, dark);
     if (this.trail.length) {
       const now = performance.now();
       this.trail = this.trail.filter((p) => now - p.t < 900);
@@ -384,16 +693,209 @@ export class InkEditor {
       ctx.fillStyle = this.prefs.color; ctx.beginPath(); ctx.arc(h.x, h.y, 1.6, 0, 7); ctx.fill();
     } else if (t === "eraser") {
       ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(h.x, h.y, this.prefs.eraser / 2, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    } else if (t === "text") {
+      ctx.beginPath(); ctx.moveTo(h.x, h.y - 11); ctx.lineTo(h.x, h.y + 11); ctx.moveTo(h.x - 5, h.y - 11); ctx.lineTo(h.x + 5, h.y - 11); ctx.moveTo(h.x - 5, h.y + 11); ctx.lineTo(h.x + 5, h.y + 11); ctx.stroke();
+    } else if (t === "sticker") {
+      ctx.save(); ctx.globalAlpha = 0.6; ctx.font = textFont(34 * this.doc.view.s); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(this.prefs.sticker, h.x, h.y); ctx.restore();
     } else if (t !== "hand") {
       ctx.beginPath(); ctx.moveTo(h.x - 8, h.y); ctx.lineTo(h.x + 8, h.y); ctx.moveTo(h.x, h.y - 8); ctx.lineTo(h.x, h.y + 8); ctx.stroke();
     }
   }
 
-  /* ---------- input ---------- */
-  private effectiveTool(): Tool {
-    return this.tempEraser ? "eraser" : this.prefs.tool;
+  /* ----- ruler ----- */
+  private rulerLen() { return Math.min(640, this.stage.clientWidth * 0.8); }
+  /** Point in ruler-local coordinates (u along, v across). */
+  private rulerLocal(x: number, y: number) {
+    const r = this.ruler!;
+    const dx = x - r.cx, dy = y - r.cy, c = Math.cos(r.a), s = Math.sin(r.a);
+    return { u: dx * c + dy * s, v: -dx * s + dy * c };
   }
-  private tempEraser = false;
+  private rulerScreen(u: number, v: number) {
+    const r = this.ruler!, c = Math.cos(r.a), s = Math.sin(r.a);
+    return { x: r.cx + u * c - v * s, y: r.cy + u * s + v * c };
+  }
+  private onRuler(x: number, y: number) {
+    if (!this.ruler) return false;
+    const { u, v } = this.rulerLocal(x, y);
+    return Math.abs(u) <= this.rulerLen() / 2 && Math.abs(v) <= RULER_W / 2;
+  }
+  private drawRuler(ctx: CanvasRenderingContext2D, dark: boolean) {
+    const r = this.ruler!, L = this.rulerLen();
+    ctx.save();
+    ctx.translate(r.cx, r.cy);
+    ctx.rotate(r.a);
+    ctx.fillStyle = dark ? "rgba(40,50,70,0.82)" : "rgba(255,255,255,0.78)";
+    ctx.strokeStyle = "#1e3a66";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-L / 2, -RULER_W / 2, L, RULER_W, 8);
+    ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = dark ? "#cfd8ea" : "#1e3a66";
+    for (let u = -L / 2 + 10, i = 0; u < L / 2 - 4; u += 10, i++) {
+      const len = i % 5 === 0 ? 14 : 7;
+      ctx.beginPath(); ctx.moveTo(u, -RULER_W / 2); ctx.lineTo(u, -RULER_W / 2 + len); ctx.moveTo(u, RULER_W / 2); ctx.lineTo(u, RULER_W / 2 - len); ctx.stroke();
+    }
+    let deg = Math.round(((r.a * 180) / Math.PI) % 360);
+    if (deg < 0) deg += 360;
+    ctx.fillStyle = dark ? "#fff" : "#1e3a66";
+    ctx.font = "700 14px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(`${deg}°`, 0, 0);
+    ctx.beginPath(); ctx.arc(L / 2 - 22, 0, 11, 0, 7); ctx.fillStyle = "#3a70b8"; ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "700 13px system-ui"; ctx.fillText("⟳", L / 2 - 22, 1);
+    ctx.restore();
+  }
+
+  /* ----- zoom box strip ----- */
+  private sizeStrip() {
+    if (!this.zb) return;
+    const dpr = devicePixelRatio || 1;
+    const w = Math.max(this.stage.clientWidth - 20, 100);
+    this.stripCanvas.width = Math.round(w * dpr);
+    this.stripCanvas.height = Math.round(STRIP_H * dpr);
+    this.stripCanvas.style.width = w + "px";
+    this.stripCanvas.style.height = STRIP_H + "px";
+    this.zb.h = (STRIP_H * this.zb.w) / w;
+    this.renderStrip();
+  }
+  private stripScale() { return (this.stripCanvas.clientWidth || 1) / (this.zb?.w || 1); }
+  private renderStrip(live?: Stroke) {
+    const z = this.zb;
+    if (!z) return;
+    const dpr = devicePixelRatio || 1;
+    const sc = this.stripScale();
+    const ctx = this.stripCanvas.getContext("2d")!;
+    const p = PAPERS[this.doc.paper];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = this.doc.layout === "paged" ? "#c9d4e6" : p.bg;
+    ctx.fillRect(0, 0, this.stripCanvas.width, this.stripCanvas.height);
+    ctx.setTransform(dpr * sc, 0, 0, dpr * sc, -z.x * sc * dpr, -z.y * sc * dpr);
+    if (this.doc.layout !== "paged" && this.doc.bg !== "blank") {
+      ctx.strokeStyle = p.line; ctx.lineWidth = 1 / sc;
+      for (let y = Math.ceil(z.y / GRID) * GRID; y < z.y + z.h; y += GRID) { ctx.beginPath(); ctx.moveTo(z.x, y); ctx.lineTo(z.x + z.w, y); ctx.stroke(); }
+    }
+    renderScene(ctx, this.doc, { scale: sc, vp: { x0: z.x, y0: z.y, x1: z.x + z.w, y1: z.y + z.h }, hide: this.hideSet() });
+    if (live) drawStroke(ctx, live, { scale: sc, dark: p.dark });
+  }
+  private bindStrip() {
+    const c = this.stripCanvas;
+    const pos = (e: PointerEvent) => {
+      const r = c.getBoundingClientRect(), z = this.zb!, sc = this.stripScale();
+      return { x: z.x + (e.clientX - r.left) / sc, y: z.y + (e.clientY - r.top) / sc, sx: e.clientX - r.left };
+    };
+    c.addEventListener("pointerdown", (e) => {
+      if (!this.zb || (e.pointerType === "touch" && !this.prefs.fingerDraws)) return;
+      if (this.doc.locked) return this.toast("Page is locked");
+      try { c.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      const p = pos(e);
+      this.zAction = { id: e.pointerId, stroke: this.newStroke(p, this.press(e)) };
+      this.renderStrip(this.zAction.stroke);
+    });
+    c.addEventListener("pointermove", (e) => {
+      const za = this.zAction;
+      if (!za || za.id !== e.pointerId) return;
+      const evs = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
+      for (const ce of evs) this.addPoint(za.stroke, pos(ce), this.press(ce), this.stripScale());
+      this.renderStrip(za.stroke);
+    });
+    const end = (e: PointerEvent) => {
+      const za = this.zAction;
+      if (!za || za.id !== e.pointerId) return;
+      this.zAction = null;
+      this.commit({ strokes: [...this.doc.strokes, za.stroke] });
+      if (pos(e).sx > c.clientWidth * 0.82) this.zbStep("right");
+    };
+    c.addEventListener("pointerup", end);
+    c.addEventListener("pointercancel", end);
+    this.strip.querySelector(".zb-btns")!.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-zb]");
+      if (b) this.zbStep(b.dataset.zb as "left" | "right" | "newline" | "close");
+    });
+  }
+  private zbStep(dir: "left" | "right" | "newline" | "close") {
+    const z = this.zb;
+    if (!z) return;
+    if (dir === "close") return this.toggleZoom();
+    let right = Infinity;
+    if (this.doc.layout === "paged") {
+      const r = sheetRects(this.doc)[this.currentSheet()];
+      right = r.x + r.w;
+    }
+    if (dir === "left") z.x -= z.w * 0.5;
+    else if (dir === "right") {
+      z.x += z.w * 0.55;
+      if (z.x + z.w * 0.4 > right) dir = "newline";
+    }
+    if (dir === "newline") { z.x = z.lineX; z.y += z.h; }
+    // Keep the box on screen.
+    const v = this.doc.view;
+    const sy = z.y * v.s + v.y;
+    if (sy + z.h * v.s > this.stage.clientHeight - 260) this.setView({ ...v, y: v.y - z.h * v.s });
+    this.renderStrip();
+    this.queueOver();
+  }
+
+  /* ----- text editing ----- */
+  private measureText(o: PageObject): number {
+    const c = document.createElement("canvas").getContext("2d")!;
+    const f = o.font ?? 20;
+    c.font = textFont(f);
+    return Math.max(1, wrapText(c, o.text ?? "", o.w).length) * f * 1.35;
+  }
+  private editText(o: PageObject, isNew: boolean) {
+    this.finishText();
+    const ta = document.createElement("textarea");
+    ta.className = "ink-text";
+    ta.dir = "auto";
+    ta.value = o.text ?? "";
+    ta.spellcheck = true;
+    this.stage.appendChild(ta);
+    this.editing = { obj: { ...o }, isNew, ta };
+    ta.addEventListener("input", () => {
+      if (!this.editing) return;
+      this.editing.obj.text = ta.value;
+      this.placeTextEditor();
+    });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); ta.blur(); } });
+    ta.addEventListener("blur", () => this.finishText());
+    ta.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.placeTextEditor();
+    this.queueBase();
+    setTimeout(() => ta.focus(), 0);
+  }
+  private placeTextEditor() {
+    const ed = this.editing;
+    if (!ed) return;
+    const v = this.doc.view, o = ed.obj, ta = ed.ta;
+    const f = (o.font ?? 20) * v.s;
+    Object.assign(ta.style, {
+      left: `${o.x * v.s + v.x - 4}px`, top: `${o.y * v.s + v.y - 4}px`, width: `${o.w * v.s + 8}px`,
+      fontSize: `${f}px`, lineHeight: "1.35", color: o.color ?? "#14213d",
+    });
+    ta.style.height = "auto";
+    ta.style.height = `${Math.max(ta.scrollHeight, f * 1.35 + 8)}px`;
+  }
+  private finishText() {
+    const ed = this.editing;
+    if (!ed) return;
+    this.editing = null;
+    ed.ta.remove();
+    const o = ed.obj;
+    const exists = this.doc.objects.some((x) => x.id === o.id);
+    if (!(o.text ?? "").trim()) {
+      if (exists) this.commit({ objects: this.doc.objects.filter((x) => x.id !== o.id) });
+      else this.queueBase();
+      return;
+    }
+    o.h = this.measureText(o);
+    const objects = exists ? this.doc.objects.map((x) => (x.id === o.id ? o : x)) : [...this.doc.objects, o];
+    this.commit({ objects });
+  }
+
+  /* ================= input ================= */
+  private effectiveTool(): Tool { return this.tempEraser ? "eraser" : this.prefs.tool; }
   private pos(e: PointerEvent) {
     const r = this.over.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -404,11 +906,41 @@ export class InkEditor {
   }
   private template() {
     const p = this.prefs;
-    return { brush: p.brush, color: p.color, color2: p.color2, size: this.size };
+    return { brush: p.brush, color: p.color, color2: p.color2, size: this.size, layer: this.doc.activeLayer, fill: p.shapeFill ? withAlpha(p.color.startsWith("#") ? p.color : "#3a70b8", 0.22) : undefined };
   }
   private press(e: PointerEvent) {
-    if (e.pointerType === "pen") return Math.max(e.pressure || 0, 0.02);
-    return 0.5;
+    if (e.pointerType !== "pen") return 0.5;
+    const p = Math.max(e.pressure || 0, 0.02);
+    return this.prefs.curve === "soft" ? Math.pow(p, 0.6) : this.prefs.curve === "firm" ? Math.pow(p, 1.6) : p;
+  }
+  private newStroke(w: Pt, p: number): Stroke {
+    const pr = this.prefs;
+    return {
+      id: uid(), brush: pr.brush, color: pr.color, color2: pr.color2, size: this.size, pts: [w.x, w.y, p],
+      seed: (Math.random() * 2 ** 31) | 0, layer: this.doc.activeLayer, t: Date.now(),
+    };
+  }
+  /** Append a smoothed point; returns false when it was too close to add. */
+  private addPoint(s: Stroke, w: Pt, p: number, scale: number): boolean {
+    const pts = s.pts, n = pts.length / 3;
+    const k = this.prefs.stabilizer;
+    const lx = pts[(n - 1) * 3], ly = pts[(n - 1) * 3 + 1], lp = pts[(n - 1) * 3 + 2];
+    const nx = lx + (w.x - lx) * (1 - k), ny = ly + (w.y - ly) * (1 - k);
+    if (Math.hypot(nx - lx, ny - ly) * scale < 0.7) return false;
+    pts.push(nx, ny, lp * 0.55 + p * 0.45);
+    return true;
+  }
+  private editable(item: { layer?: string }) {
+    const l = this.doc.layers.find((x) => x.id === layerOf(this.doc, item));
+    return !!l && l.visible && !l.locked;
+  }
+  private objectAt(w: Pt, kind?: PageObject["kind"]): PageObject | null {
+    for (let i = this.doc.objects.length - 1; i >= 0; i--) {
+      const o = this.doc.objects[i];
+      if (kind && o.kind !== kind) continue;
+      if (this.editable(o) && w.x >= o.x && w.x <= o.x + o.w && w.y >= o.y && w.y <= o.y + o.h) return o;
+    }
+    return null;
   }
 
   private down(e: PointerEvent) {
@@ -427,9 +959,15 @@ export class InkEditor {
       if (n >= 2) {
         this.cancelAction();
         const [a, b] = this.touches();
+        if (this.ruler && this.onRuler(a.x, a.y) && this.onRuler(b.x, b.y)) {
+          this.action = { kind: "rulerrot", a0: this.ruler.a, ang0: Math.atan2(b.y - a.y, b.x - a.x), c0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, r0: { x: this.ruler.cx, y: this.ruler.cy } };
+          return;
+        }
         this.action = { kind: "pinch", cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, view: { ...this.doc.view } };
         return;
       }
+      if (this.ruler && this.onRuler(x, y)) { this.action = { kind: "rulermove", id: e.pointerId, lx: x, ly: y }; return; }
+      if (this.zb && this.inZoomBox(x, y)) { this.action = { kind: "zbmove", id: e.pointerId, lx: x, ly: y }; return; }
       if (this.prefs.fingerDraws && this.prefs.tool !== "hand") this.begin(e, x, y, false);
       else this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
       return;
@@ -441,13 +979,32 @@ export class InkEditor {
       return;
     }
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    this.tempEraser = e.pointerType === "pen" && (e.buttons & 32) !== 0 || (e.pointerType === "pen" && (e.buttons & 2) !== 0);
+    if (e.pointerType === "mouse" && this.ruler) {
+      const { u, v } = this.rulerLocal(x, y);
+      if (Math.hypot(u - (this.rulerLen() / 2 - 22), v) < 14) { this.action = { kind: "rulerspin", id: e.pointerId }; return; }
+      if (this.onRuler(x, y) && Math.abs(Math.abs(v) - RULER_W / 2) > 14) { this.action = { kind: "rulermove", id: e.pointerId, lx: x, ly: y }; return; }
+    }
+    if (e.pointerType === "mouse" && this.zb && this.inZoomBox(x, y) && this.prefs.tool === "hand") {
+      this.action = { kind: "zbmove", id: e.pointerId, lx: x, ly: y };
+      return;
+    }
+    this.tempEraser = e.pointerType === "pen" && ((e.buttons & 32) !== 0 || (e.buttons & 2) !== 0);
     this.begin(e, x, y, true);
+  }
+  private inZoomBox(x: number, y: number) {
+    const z = this.zb!, v = this.doc.view;
+    return x >= z.x * v.s + v.x && x <= (z.x + z.w) * v.s + v.x && y >= z.y * v.s + v.y && y <= (z.y + z.h) * v.s + v.y;
   }
 
   private begin(e: PointerEvent, sx: number, sy: number, allowSel: boolean) {
     const tool = this.effectiveTool();
     const w = this.world(sx, sy);
+    this.finishText();
+    if (this.doc.locked && tool !== "hand" && tool !== "laser") {
+      if (performance.now() - this.lockToastAt > 2500) { this.toast("Page is locked. Unlock it from the ⋯ menu."); this.lockToastAt = performance.now(); }
+      this.action = { kind: "pan", id: e.pointerId, lx: sx, ly: sy };
+      return;
+    }
     if (this.sel && tool !== "eraser") {
       const b = this.selScreenBox();
       if (Math.hypot(sx - b.x1, sy - b.y1) < 22) {
@@ -462,17 +1019,41 @@ export class InkEditor {
       }
       this.deselect();
     }
-    if (tool === "pen") {
-      const stroke: Stroke = { id: uid(), brush: this.prefs.brush, color: this.prefs.color, color2: this.prefs.color2, size: this.size, pts: [w.x, w.y, this.press(e)], seed: (Math.random() * 2 ** 31) | 0 };
-      this.action = { kind: "draw", id: e.pointerId, stroke, screen: [{ x: sx, y: sy }], anchor: { x: sx, y: sy }, timer: 0, held: false, snap: false, sx, sy };
-      this.armHold();
+    if (tool === "pen" || (tool === "shape" && this.prefs.shape === "auto")) {
+      let ruler: number | null = null;
+      let start = w;
+      if (this.ruler) {
+        const { u, v } = this.rulerLocal(sx, sy);
+        if (Math.abs(u) <= this.rulerLen() / 2 + 30 && Math.abs(Math.abs(v) - RULER_W / 2) < 28) {
+          ruler = Math.sign(v || 1) * (RULER_W / 2);
+          const p = this.rulerScreen(u, ruler);
+          start = this.world(p.x, p.y);
+        }
+      }
+      const stroke = this.newStroke(start, this.press(e));
+      this.action = { kind: "draw", id: e.pointerId, stroke, screen: [{ x: sx, y: sy }], anchor: { x: sx, y: sy }, timer: 0, held: false, snap: false, sx, sy, ruler, auto: tool === "shape" };
+      if (ruler == null && tool === "pen") this.armHold();
     } else if (tool === "eraser") {
-      this.action = { kind: "erase", id: e.pointerId, removed: new Set() };
+      this.action = { kind: "erase", id: e.pointerId, removed: new Set(), work: this.prefs.eraserMode === "pixel" ? this.doc.strokes.slice() : null };
       this.eraseAt(w);
     } else if (tool === "lasso") {
+      const hit = this.objectAt(w);
+      if (hit) { this.selectIds(new Set([hit.id])); this.action = { kind: "selmove", id: e.pointerId, lx: sx, ly: sy }; return; }
       this.action = { kind: "lasso", id: e.pointerId, poly: [w] };
     } else if (tool === "shape") {
-      this.action = { kind: "shape", id: e.pointerId, a: w, b: w };
+      const p = this.snapPt(w);
+      this.action = { kind: "shape", id: e.pointerId, a: p, b: p };
+    } else if (tool === "text") {
+      const hit = this.objectAt(w, "text");
+      if (hit) this.editText(hit, false);
+      else {
+        const f = this.prefs.textSize;
+        this.editText({ id: uid(), kind: "text", x: w.x, y: w.y - f * 0.6, w: Math.max(260, Math.min(520, (this.stage.clientWidth - sx - 30) / this.doc.view.s)), h: f * 1.35, font: f, color: this.prefs.color, text: "", layer: this.doc.activeLayer, t: Date.now() }, true);
+      }
+    } else if (tool === "sticker") {
+      const size = 64;
+      const o: PageObject = { id: uid(), kind: "sticker", x: w.x - size / 2, y: w.y - size / 2, w: size, h: size, text: this.prefs.sticker, layer: this.doc.activeLayer, t: Date.now() };
+      this.commit({ objects: [...this.doc.objects, o] });
     } else if (tool === "laser") {
       this.action = { kind: "laser", id: e.pointerId };
       this.trail.push({ x: sx, y: sy, t: performance.now() });
@@ -480,6 +1061,11 @@ export class InkEditor {
       this.action = { kind: "pan", id: e.pointerId, lx: sx, ly: sy };
     }
     this.queueOver();
+  }
+  private snapPt(p: Pt): Pt {
+    if (!this.prefs.snap) return p;
+    const g = GRID / 2;
+    return { x: Math.round(p.x / g) * g, y: Math.round(p.y / g) * g };
   }
 
   private touches() { return [...this.ptrs.values()].filter((p) => p.type === "touch"); }
@@ -501,64 +1087,101 @@ export class InkEditor {
     known.x = x; known.y = y;
     const a = this.action;
     if (!a) return;
-    if (a.kind === "pinch") {
+    if (a.kind === "pinch" || a.kind === "rulerrot") {
       const [p, q] = this.touches();
       if (!p || !q) return;
-      const cx = (p.x + q.x) / 2, cy = (p.y + q.y) / 2, d = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+      const cx = (p.x + q.x) / 2, cy = (p.y + q.y) / 2;
+      if (a.kind === "rulerrot") {
+        this.ruler = { cx: a.r0.x + cx - a.c0.x, cy: a.r0.y + cy - a.c0.y, a: a.a0 + Math.atan2(q.y - p.y, q.x - p.x) - a.ang0 };
+        const deg = (this.ruler.a * 180) / Math.PI;
+        const snapTo = Math.round(deg / 45) * 45;
+        if (Math.abs(deg - snapTo) < 2.5) this.ruler.a = (snapTo * Math.PI) / 180;
+        this.queueOver();
+        return;
+      }
+      const d = Math.hypot(p.x - q.x, p.y - q.y) || 1;
       const s = clamp(a.view.s * (d / a.d), 0.08, 8), k = s / a.view.s;
       this.setView({ s, x: cx - (a.cx - a.view.x) * k, y: cy - (a.cy - a.view.y) * k });
       return;
     }
     if (a.kind !== "pan" && "id" in a && a.id !== e.pointerId) return;
     const evs = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
-    if (a.kind === "pan") {
-      const v = this.doc.view;
-      this.setView({ ...v, x: v.x + x - a.lx, y: v.y + y - a.ly });
-      a.lx = x; a.ly = y;
-    } else if (a.kind === "draw") {
-      this.hover = { x, y };
-      for (const ce of evs) this.extend(a, ce);
-      this.queueOver();
-    } else if (a.kind === "erase") {
-      for (const ce of evs) { const p = this.pos(ce); this.eraseAt(this.world(p.x, p.y)); }
-    } else if (a.kind === "lasso") {
-      for (const ce of evs) { const p = this.pos(ce); a.poly.push(this.world(p.x, p.y)); }
-      this.queueOver();
-    } else if (a.kind === "shape") {
-      a.b = this.world(x, y);
-      this.queueOver();
-    } else if (a.kind === "laser") {
-      for (const ce of evs) { const p = this.pos(ce); this.trail.push({ x: p.x, y: p.y, t: performance.now() }); }
-      this.queueOver();
-    } else if (a.kind === "selmove" && this.sel) {
-      this.sel.dx += (x - a.lx) / this.doc.view.s; this.sel.dy += (y - a.ly) / this.doc.view.s;
-      a.lx = x; a.ly = y;
-      this.queueOver();
-    } else if (a.kind === "selscale" && this.sel) {
-      this.sel.sc = clamp(a.sc0 * (Math.hypot(x - a.ox, y - a.oy) / a.d0), 0.1, 10);
-      this.queueOver();
+    switch (a.kind) {
+      case "pan": {
+        const v = this.doc.view;
+        this.setView({ ...v, x: v.x + x - a.lx, y: v.y + y - a.ly });
+        a.lx = x; a.ly = y;
+        break;
+      }
+      case "draw":
+        this.hover = { x, y };
+        for (const ce of evs) this.extend(a, ce);
+        this.queueOver();
+        break;
+      case "erase":
+        for (const ce of evs) { const p = this.pos(ce); this.eraseAt(this.world(p.x, p.y)); }
+        this.hover = { x, y };
+        this.queueOver();
+        break;
+      case "lasso":
+        for (const ce of evs) { const p = this.pos(ce); a.poly.push(this.world(p.x, p.y)); }
+        this.queueOver();
+        break;
+      case "shape":
+        a.b = this.snapPt(this.world(x, y));
+        this.queueOver();
+        break;
+      case "laser":
+        for (const ce of evs) { const p = this.pos(ce); this.trail.push({ x: p.x, y: p.y, t: performance.now() }); }
+        this.queueOver();
+        break;
+      case "selmove":
+        if (this.sel) {
+          this.sel.dx += (x - a.lx) / this.doc.view.s; this.sel.dy += (y - a.ly) / this.doc.view.s;
+          a.lx = x; a.ly = y;
+          this.queueOver();
+        }
+        break;
+      case "selscale":
+        if (this.sel) { this.sel.sc = clamp(a.sc0 * (Math.hypot(x - a.ox, y - a.oy) / a.d0), 0.1, 10); this.queueOver(); }
+        break;
+      case "rulermove":
+        if (this.ruler) { this.ruler.cx += x - a.lx; this.ruler.cy += y - a.ly; a.lx = x; a.ly = y; this.queueOver(); }
+        break;
+      case "rulerspin":
+        if (this.ruler) { this.ruler.a = Math.atan2(y - this.ruler.cy, x - this.ruler.cx); this.queueOver(); }
+        break;
+      case "zbmove":
+        if (this.zb) {
+          this.zb.x += (x - a.lx) / this.doc.view.s; this.zb.y += (y - a.ly) / this.doc.view.s;
+          this.zb.lineX = this.zb.x;
+          a.lx = x; a.ly = y;
+          this.queueOver(); this.renderStrip();
+        }
+        break;
     }
   }
 
-  private extend(a: Extract<Action, { kind: "draw" }>, e: PointerEvent) {
+  private extend(a: DrawAction, e: PointerEvent) {
     const p = this.pos(e);
-    const pts = a.stroke.pts;
-    const n = pts.length / 3;
-    const w = this.world(p.x, p.y);
     a.sx = p.x; a.sy = p.y;
-    if (a.snap) {
-      const first = { x: pts[0], y: pts[1] };
-      a.stroke.pts = [first.x, first.y, 0.5, w.x, w.y, 0.5];
+    if (a.ruler != null) {
+      const { u } = this.rulerLocal(p.x, p.y);
+      const q = this.rulerScreen(u, a.ruler);
+      const w = this.world(q.x, q.y);
+      const pts = a.stroke.pts;
+      a.stroke.pts = [pts[0], pts[1], pts[2], w.x, w.y, this.press(e)];
       return;
     }
-    const k = this.prefs.stabilizer;
-    const lx = pts[(n - 1) * 3], ly = pts[(n - 1) * 3 + 1], lp = pts[(n - 1) * 3 + 2];
-    const nx = lx + (w.x - lx) * (1 - k), ny = ly + (w.y - ly) * (1 - k);
-    const np = lp * 0.55 + this.press(e) * 0.45;
-    if (Math.hypot(nx - lx, ny - ly) * this.doc.view.s < 0.7) return;
-    pts.push(nx, ny, np);
+    const w = this.world(p.x, p.y);
+    if (a.snap) {
+      const pts = a.stroke.pts;
+      a.stroke.pts = [pts[0], pts[1], 0.5, w.x, w.y, 0.5];
+      return;
+    }
+    if (!this.addPoint(a.stroke, w, this.press(e), this.doc.view.s)) return;
     a.screen.push({ x: p.x, y: p.y });
-    if (Math.hypot(p.x - a.anchor.x, p.y - a.anchor.y) > 5) {
+    if (!a.auto && Math.hypot(p.x - a.anchor.x, p.y - a.anchor.y) > 5) {
       a.anchor = { x: p.x, y: p.y };
       this.armHold();
     }
@@ -569,22 +1192,24 @@ export class InkEditor {
     clearTimeout(a.timer);
     a.timer = window.setTimeout(() => this.onHold(), 560);
   }
-  /** Pen stopped moving: circle selects, a straight stroke snaps to a line. */
+  private strokePoly(s: Stroke): Pt[] {
+    const poly: Pt[] = [];
+    for (let i = 0; i < s.pts.length; i += 3) poly.push({ x: s.pts[i], y: s.pts[i + 1] });
+    return poly;
+  }
+  /** Pen stopped moving: a circle selects, a straight stroke snaps to a line, other closed shapes clean up. */
   private onHold() {
     const a = this.action;
     if (a?.kind !== "draw" || a.held) return;
     const pts = a.stroke.pts;
-    if (this.prefs.holdSelect && isClosedLoop(a.screen)) {
-      const poly: Pt[] = [];
-      for (let i = 0; i < pts.length; i += 3) poly.push({ x: pts[i], y: pts[i + 1] });
-      const ids = new Set<string>();
-      for (const s of this.doc.strokes) if (shareInside(s.pts, poly) >= 0.5) ids.add(s.id);
+    const closed = isClosedLoop(a.screen);
+    if (this.prefs.holdSelect && closed) {
+      const ids = this.idsInside(this.strokePoly(a.stroke));
       a.held = true;
-      a.stroke.pts = [pts[0], pts[1], 0.5];
-      navigator.vibrate?.(14);
-      if (ids.size) { this.selectIds(ids); a.stroke.pts = []; this.toast(`${ids.size} selected`); }
-      else this.toast("Nothing inside that circle");
       a.stroke.pts = [];
+      navigator.vibrate?.(14);
+      if (ids.size) { this.selectIds(ids); this.toast(`${ids.size} selected`); }
+      else this.toast("Nothing inside that circle");
       this.queueOver();
       return;
     }
@@ -594,6 +1219,11 @@ export class InkEditor {
       a.stroke.pts = [pts[0], pts[1], 0.5, pts[(n - 1) * 3], pts[(n - 1) * 3 + 1], 0.5];
       navigator.vibrate?.(10);
       this.queueOver();
+      return;
+    }
+    if (this.prefs.holdLine && closed) {
+      const clean = cleanUp(recognizeShape(this.strokePoly(a.stroke)), this.template());
+      if (clean) { a.stroke = { ...clean, id: a.stroke.id }; a.held = true; a.snap = false; navigator.vibrate?.(10); this.queueOver(); }
     }
   }
 
@@ -610,7 +1240,7 @@ export class InkEditor {
     if (e.pointerType === "pen") { this.penDown = false; this.lastPen = performance.now(); }
     if (known) this.ptrs.delete(e.pointerId);
     const a = this.action;
-    if (a?.kind === "pinch") {
+    if (a?.kind === "pinch" || a?.kind === "rulerrot") {
       if (this.touchCount() < 2) this.action = null;
     } else if (a && "id" in a && a.id === e.pointerId) {
       if (cancelled) this.cancelAction();
@@ -632,17 +1262,22 @@ export class InkEditor {
     this.action = null;
     if (a.kind === "draw") {
       clearTimeout(a.timer);
-      if (a.stroke.pts.length) this.commit([...this.doc.strokes, { ...a.stroke, pts: a.stroke.pts.slice() }]);
+      if (a.stroke.pts.length) {
+        let s: Stroke = { ...a.stroke, pts: a.stroke.pts.slice() };
+        if (a.auto && !a.held) s = cleanUp(recognizeShape(this.strokePoly(s)), this.template()) ?? s;
+        this.commit({ strokes: [...this.doc.strokes, s] });
+      }
     } else if (a.kind === "erase") {
-      const keep = this.doc.strokes.filter((s) => !a.removed.has(s.id));
       this.hidden.clear();
-      if (a.removed.size) this.commit(keep);
+      if (a.work) {
+        if (a.removed.size) this.commit({ strokes: a.work });
+        else this.queueBase();
+      } else if (a.removed.size) this.commit({ strokes: this.doc.strokes.filter((s) => !a.removed.has(s.id)) });
     } else if (a.kind === "lasso") {
-      const ids = new Set<string>();
-      for (const s of this.doc.strokes) if (shareInside(s.pts, a.poly) >= 0.5) ids.add(s.id);
+      const ids = this.idsInside(a.poly);
       if (ids.size) this.selectIds(ids);
     } else if (a.kind === "shape") {
-      if (Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y) * this.doc.view.s > 6) this.commit([...this.doc.strokes, shapeStroke(this.prefs.shape, a.a, a.b, this.template())]);
+      if (Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y) * this.doc.view.s > 6) this.commit({ strokes: [...this.doc.strokes, shapeStroke(this.prefs.shape, a.a, a.b, this.template())] });
     } else if (a.kind === "selmove" || a.kind === "selscale") {
       this.applySel();
     }
@@ -661,27 +1296,40 @@ export class InkEditor {
     if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
     if (!this.el.isConnected) return;
     const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
     if (e.code === "Space") { this.space = true; e.preventDefault(); }
-    else if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
-    else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); this.redo(); }
-    else if (mod && e.key.toLowerCase() === "c" && this.sel) this.copySel();
-    else if (mod && e.key.toLowerCase() === "x" && this.sel) { this.copySel(); this.deleteSel(); }
-    else if (mod && e.key.toLowerCase() === "v") { e.preventDefault(); this.paste(); }
+    else if (mod && k === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
+    else if (mod && k === "y") { e.preventDefault(); this.redo(); }
+    else if (mod && k === "c" && this.sel) this.copySel();
+    else if (mod && k === "x" && this.sel) { this.copySel(); this.deleteSel(); }
+    else if (mod && k === "v") { e.preventDefault(); this.paste(); }
+    else if (mod && k === "a") { e.preventDefault(); this.selectIds(new Set([...this.doc.strokes, ...this.doc.objects].filter((i) => this.editable(i)).map((i) => i.id))); }
     else if ((e.key === "Delete" || e.key === "Backspace") && this.sel) this.deleteSel();
     else if (e.key === "Escape") { this.deselect(); this.bar.closePop(); }
     else if (!mod) {
-      const m: Record<string, Tool> = { p: "pen", e: "eraser", l: "lasso", s: "shape", h: "hand" };
-      if (m[e.key.toLowerCase()]) this.setTool(m[e.key.toLowerCase()]);
+      const m: Record<string, Tool> = { p: "pen", e: "eraser", l: "lasso", s: "shape", h: "hand", t: "text" };
+      if (m[k]) this.setTool(m[k]);
+      else if (k === "r") this.toggleRuler();
+      else if (k === "z") this.toggleZoom();
     }
   }
 
-  /* ---------- editing ---------- */
-  private commit(next: Stroke[]) {
+  /* ================= editing ================= */
+  private snap(): Snapshot {
+    const d = this.doc;
+    return { strokes: d.strokes, objects: d.objects, layers: d.layers, sheets: d.sheets };
+  }
+  private restore(s: Snapshot) {
+    Object.assign(this.doc, s);
+    if (!this.doc.layers.some((l) => l.id === this.doc.activeLayer)) this.doc.activeLayer = this.doc.layers[0].id;
+    this.queueBase(); this.touched(); this.bar.sync();
+  }
+  private commit(patch: Partial<Snapshot>) {
+    Object.assign(this.doc, patch);
     this.hist = this.hist.slice(0, this.hi + 1);
-    this.hist.push(next);
+    this.hist.push(this.snap());
     if (this.hist.length > 200) this.hist.shift();
     this.hi = this.hist.length - 1;
-    this.doc.strokes = next;
     this.queueBase();
     this.touched();
     this.bar.sync();
@@ -695,17 +1343,29 @@ export class InkEditor {
     const a = this.action;
     if (a?.kind !== "erase") return;
     const r = this.prefs.eraser / 2 / this.doc.view.s;
+    if (a.work) {
+      let changed = false;
+      const next: Stroke[] = [];
+      for (const s of a.work) {
+        const b = strokeBox(s);
+        if (!this.editable(s) || w.x < b.x0 - r || w.x > b.x1 + r || w.y < b.y0 - r || w.y > b.y1 + r) { next.push(s); continue; }
+        const runs = eraseSplit(s.pts, w.x, w.y, r + s.size * 0.3);
+        if (!runs) { next.push(s); continue; }
+        changed = true;
+        a.removed.add(s.id);
+        for (const run of runs) next.push({ ...s, id: uid(), pts: run, fill: undefined });
+      }
+      if (changed) { a.work = next; this.doc.strokes = next; this.queueBase(); }
+      return;
+    }
     let changed = false;
     for (const s of this.doc.strokes) {
-      if (a.removed.has(s.id)) continue;
+      if (a.removed.has(s.id) || !this.editable(s)) continue;
       const b = strokeBox(s);
       if (w.x < b.x0 - r || w.x > b.x1 + r || w.y < b.y0 - r || w.y > b.y1 + r) continue;
       if (circleHitsStroke(s.pts, w.x, w.y, r + s.size / 2)) { a.removed.add(s.id); this.hidden.add(s.id); changed = true; }
     }
     if (changed) this.queueBase();
-  }
-  private shift(s: Stroke, dx: number, dy: number, fresh = false): Stroke {
-    return this.xform(s, 0, 0, dx, dy, 1, fresh);
   }
   private xform(s: Stroke, ox: number, oy: number, dx: number, dy: number, sc: number, fresh = false): Stroke {
     const pts = s.pts.slice();
@@ -715,15 +1375,27 @@ export class InkEditor {
     }
     return { ...s, id: fresh ? uid() : s.id, pts, size: s.size * sc };
   }
-
+  private xformObj(o: PageObject, ox: number, oy: number, dx: number, dy: number, sc: number, fresh = false): PageObject {
+    return { ...o, id: fresh ? uid() : o.id, x: ox + (o.x - ox) * sc + dx, y: oy + (o.y - oy) * sc + dy, w: o.w * sc, h: o.h * sc, font: o.font ? o.font * sc : o.font };
+  }
+  private idsInside(poly: Pt[]): Set<string> {
+    const ids = new Set<string>();
+    for (const s of this.doc.strokes) if (this.editable(s) && shareInside(s.pts, poly) >= 0.5) ids.add(s.id);
+    for (const o of this.doc.objects) if (this.editable(o) && pointInPoly(o.x + o.w / 2, o.y + o.h / 2, poly)) ids.add(o.id);
+    return ids;
+  }
+  private rawBox(ids: Set<string>): Box | null {
+    const boxes = [
+      ...this.doc.strokes.filter((s) => ids.has(s.id)).map((s) => bboxOf(s.pts)),
+      ...this.doc.objects.filter((o) => ids.has(o.id)).map(objBox),
+    ];
+    return boxes.length ? boxes.reduce(unionBox) : null;
+  }
+  private selectionBox(): Box | null { return this.sel ? this.rawBox(this.sel.ids) : null; }
   private selectIds(ids: Set<string>) {
-    const strokes = this.doc.strokes.filter((s) => ids.has(s.id));
-    if (!strokes.length) return this.deselect();
-    const box = strokes.map(strokeBox).reduce(unionBox);
-    // Use the points' own bounds so handles hug the ink, not its glow.
-    const raw = strokes.map((s) => bboxOf(s.pts)).reduce(unionBox);
-    void box;
-    this.sel = { ids, box: raw, dx: 0, dy: 0, sc: 1 };
+    const box = this.rawBox(ids);
+    if (!box) return this.deselect();
+    this.sel = { ids, box, dx: 0, dy: 0, sc: 1 };
     this.queueBase();
     this.queueOver();
     this.bar.sync();
@@ -737,50 +1409,80 @@ export class InkEditor {
     this.queueOver();
     this.bar.sync();
   }
-  /** Bake a pending move/scale into the strokes (one history step). */
+  /** Bake a pending move/scale into the items (one history step). */
   private applySel() {
     const s = this.sel;
     if (!s || (s.dx === 0 && s.dy === 0 && s.sc === 1)) return;
-    const next = this.doc.strokes.map((st) => (s.ids.has(st.id) ? this.xform(st, s.box.x0, s.box.y0, s.dx, s.dy, s.sc) : st));
-    const sel = next.filter((st) => s.ids.has(st.id));
-    this.sel = { ids: s.ids, box: sel.map((st) => bboxOf(st.pts)).reduce(unionBox), dx: 0, dy: 0, sc: 1 };
-    this.commit(next);
+    const strokes = this.doc.strokes.map((st) => (s.ids.has(st.id) ? this.xform(st, s.box.x0, s.box.y0, s.dx, s.dy, s.sc) : st));
+    const objects = this.doc.objects.map((o) => (s.ids.has(o.id) ? this.xformObj(o, s.box.x0, s.box.y0, s.dx, s.dy, s.sc) : o));
+    this.commit({ strokes, objects });
+    this.sel = { ids: s.ids, box: this.rawBox(s.ids)!, dx: 0, dy: 0, sc: 1 };
   }
-  private selStrokes() { return this.doc.strokes.filter((s) => this.sel?.ids.has(s.id)); }
   private selScreenBox(): Box {
     const s = this.sel!, v = this.doc.view;
     const x0 = (s.box.x0 + s.dx) * v.s + v.x, y0 = (s.box.y0 + s.dy) * v.s + v.y;
     const pad = 8;
     return { x0: x0 - pad, y0: y0 - pad, x1: x0 + (s.box.x1 - s.box.x0) * s.sc * v.s + pad, y1: y0 + (s.box.y1 - s.box.y0) * s.sc * v.s + pad };
   }
-  private copySel() { clipboard = this.selStrokes(); this.toast("Copied"); this.bar.sync(); }
+  private copySel() {
+    if (!this.sel) return;
+    this.applySel();
+    const ids = this.sel.ids;
+    clipboard = { strokes: this.doc.strokes.filter((s) => ids.has(s.id)), objects: this.doc.objects.filter((o) => ids.has(o.id)) };
+    this.toast("Copied");
+    this.bar.sync();
+  }
   private deleteSel() {
     if (!this.sel) return;
     this.applySel();
     const ids = this.sel.ids;
     this.sel = null;
     this.selbar.hidden = true;
-    this.commit(this.doc.strokes.filter((s) => !ids.has(s.id)));
+    this.commit({ strokes: this.doc.strokes.filter((s) => !ids.has(s.id)), objects: this.doc.objects.filter((o) => !ids.has(o.id)) });
     this.queueOver();
   }
   private duplicateSel() {
     if (!this.sel) return;
     this.applySel();
-    const copies = this.selStrokes().map((s) => this.shift(s, 28, 28, true));
-    this.commit([...this.doc.strokes, ...copies]);
-    this.selectIds(new Set(copies.map((s) => s.id)));
+    const ids = this.sel.ids;
+    const strokes = this.doc.strokes.filter((s) => ids.has(s.id)).map((s) => this.xform(s, 0, 0, 28, 28, 1, true));
+    const objects = this.doc.objects.filter((o) => ids.has(o.id)).map((o) => this.xformObj(o, 0, 0, 28, 28, 1, true));
+    this.commit({ strokes: [...this.doc.strokes, ...strokes], objects: [...this.doc.objects, ...objects] });
+    this.selectIds(new Set([...strokes, ...objects].map((x) => x.id)));
   }
   private recolorSel() {
     if (!this.sel) return;
     this.applySel();
     const ids = this.sel.ids, c = this.prefs.color;
-    this.commit(this.doc.strokes.map((s) => (ids.has(s.id) && !brushDef(s.brush).fixedColor ? { ...s, color: c } : s)));
+    this.commit({
+      strokes: this.doc.strokes.map((s) => (ids.has(s.id) && !brushDef(s.brush).fixedColor ? { ...s, color: c } : s)),
+      objects: this.doc.objects.map((o) => (ids.has(o.id) && o.kind === "text" ? { ...o, color: c } : o)),
+    });
   }
   private toFront() {
     if (!this.sel) return;
     this.applySel();
     const ids = this.sel.ids;
-    this.commit([...this.doc.strokes.filter((s) => !ids.has(s.id)), ...this.doc.strokes.filter((s) => ids.has(s.id))]);
+    this.commit({
+      strokes: [...this.doc.strokes.filter((s) => !ids.has(s.id)), ...this.doc.strokes.filter((s) => ids.has(s.id))],
+      objects: [...this.doc.objects.filter((o) => !ids.has(o.id)), ...this.doc.objects.filter((o) => ids.has(o.id))],
+    });
+  }
+  private straightenSel() {
+    if (!this.sel) return;
+    this.applySel();
+    const ids = this.sel.ids;
+    let n = 0;
+    const strokes = this.doc.strokes.map((s) => {
+      if (!ids.has(s.id)) return s;
+      const clean = cleanUp(recognizeShape(this.strokePoly(s)), { brush: s.brush, color: s.color, color2: s.color2, size: s.size, layer: s.layer });
+      if (!clean) return s;
+      n++;
+      return { ...clean, id: s.id, fill: s.fill };
+    });
+    if (!n) return this.toast("No shapes recognized");
+    this.commit({ strokes });
+    this.selectIds(ids);
   }
   private buildSelbar() {
     const items: [string, string, () => void][] = [
@@ -788,7 +1490,9 @@ export class InkEditor {
       ["Copy", "⎘", () => this.copySel()],
       ["Cut", "✂", () => { this.copySel(); this.deleteSel(); }],
       ["Recolor with current color", "◐", () => this.recolorSel()],
+      ["Clean up into shapes", "✨", () => this.straightenSel()],
       ["Bring to front", "⇧", () => this.toFront()],
+      ["Move to layer", "☰", () => this.bar.openLayersFor()],
       ["Delete", "🗑", () => this.deleteSel()],
       ["Done", "✓", () => this.deselect()],
     ];
@@ -804,10 +1508,8 @@ export class InkEditor {
     const bar = this.selbar;
     bar.hidden = false;
     const w = this.stage.clientWidth;
-    const bw = bar.offsetWidth || 260;
+    const bw = bar.offsetWidth || 320;
     bar.style.left = `${clamp((b.x0 + b.x1) / 2 - bw / 2, 8, w - bw - 8)}px`;
     bar.style.top = `${Math.max(b.y0 - 54, 8)}px`;
   }
 }
-
-export { BRUSHES, SHAPES };

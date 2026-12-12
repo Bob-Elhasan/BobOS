@@ -85,3 +85,87 @@ export function shareInside(pts: number[], poly: Pt[]): number {
   for (let i = 0; i < pts.length; i += 3, n++) if (pointInPoly(pts[i], pts[i + 1], poly)) inside++;
   return n ? inside / n : 0;
 }
+
+/** Ramer-Douglas-Peucker polyline simplification. */
+export function simplify(pts: Pt[], eps: number): Pt[] {
+  if (pts.length < 3) return pts.slice();
+  let max = 0, idx = 0;
+  const a = pts[0], b = pts[pts.length - 1];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = distToSegment(pts[i].x, pts[i].y, a.x, a.y, b.x, b.y);
+    if (d > max) { max = d; idx = i; }
+  }
+  if (max <= eps) return [a, b];
+  const l = simplify(pts.slice(0, idx + 1), eps);
+  const r = simplify(pts.slice(idx), eps);
+  return [...l.slice(0, -1), ...r];
+}
+
+export type Recognized =
+  | { kind: "line"; a: Pt; b: Pt }
+  | { kind: "rect" | "ellipse"; box: Box }
+  | { kind: "poly"; pts: Pt[] }
+  | null;
+
+/** Guess which clean shape a freehand stroke meant. */
+export function recognizeShape(pts: Pt[]): Recognized {
+  if (pts.length < 4) return null;
+  const len = pathLength(pts);
+  if (len < 20) return null;
+  if (straightness(pts) > 0.92) return { kind: "line", a: pts[0], b: pts[pts.length - 1] };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  const diag = Math.hypot(x1 - x0, y1 - y0);
+  const gap = Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y);
+  if (gap > Math.max(len * 0.22, diag * 0.3)) return null;
+  const box = { x0, y0, x1, y1 };
+  let s = simplify(pts, diag * 0.07);
+  if (s.length > 2 && Math.hypot(s[0].x - s[s.length - 1].x, s[0].y - s[s.length - 1].y) < diag * 0.2) s = s.slice(0, -1);
+  if (s.length === 3) return { kind: "poly", pts: [...s, s[0]] };
+  if (s.length === 4) {
+    const right = s.every((p, i) => {
+      const a = s[(i + 3) % 4], c = s[(i + 1) % 4];
+      const v1 = { x: a.x - p.x, y: a.y - p.y }, v2 = { x: c.x - p.x, y: c.y - p.y };
+      const cos = (v1.x * v2.x + v1.y * v2.y) / (Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1);
+      return Math.abs(cos) < 0.34;
+    });
+    const axis = s.every((p, i) => {
+      const q = s[(i + 1) % 4];
+      const ang = Math.abs(Math.atan2(q.y - p.y, q.x - p.x)) % (Math.PI / 2);
+      return ang < 0.25 || ang > Math.PI / 2 - 0.25;
+    });
+    if (right && axis) return { kind: "rect", box };
+    return { kind: "poly", pts: [...s, s[0]] };
+  }
+  return { kind: "ellipse", box };
+}
+
+/**
+ * Pixel eraser: cut the parts of a stroke inside a circle. Returns null when
+ * the circle misses, otherwise the remaining runs (each a flat x,y,p list).
+ */
+export function eraseSplit(pts: number[], cx: number, cy: number, r: number): number[][] | null {
+  // Resample so sparse strokes still get a clean cut.
+  const dense: number[] = [];
+  const step = Math.max(r / 3, 0.5);
+  for (let i = 0; i < pts.length; i += 3) {
+    if (i > 0) {
+      const ax = pts[i - 3], ay = pts[i - 2], ap = pts[i - 1], bx = pts[i], by = pts[i + 1], bp = pts[i + 2];
+      const n = Math.floor(Math.hypot(bx - ax, by - ay) / step);
+      for (let k = 1; k < n; k++) dense.push(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, ap + ((bp - ap) * k) / n);
+    }
+    dense.push(pts[i], pts[i + 1], pts[i + 2]);
+  }
+  const runs: number[][] = [];
+  let cur: number[] = [];
+  let hit = false;
+  for (let i = 0; i < dense.length; i += 3) {
+    if (Math.hypot(dense[i] - cx, dense[i + 1] - cy) <= r) {
+      hit = true;
+      if (cur.length) runs.push(cur);
+      cur = [];
+    } else cur.push(dense[i], dense[i + 1], dense[i + 2]);
+  }
+  if (cur.length) runs.push(cur);
+  return hit ? runs.filter((r2) => r2.length >= 6) : null;
+}

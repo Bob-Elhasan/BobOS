@@ -45,6 +45,12 @@ export interface Stroke {
   /** Flat [x, y, pressure, ...] in page coordinates. */
   pts: number[];
   seed: number;
+  /** Layer id (missing means the first layer). */
+  layer?: string;
+  /** When it was drawn (ms), for audio replay. */
+  t?: number;
+  /** Fill color for closed shapes. */
+  fill?: string;
 }
 
 export interface DrawOpts {
@@ -177,6 +183,14 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, o: DrawOpts
   const n = pts.length / 3;
   if (n === 0) return;
   ctx.save();
+  if (s.fill && n > 2) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0], pts[1]);
+    for (let i = 3; i < pts.length; i += 3) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.closePath();
+    ctx.fillStyle = s.fill;
+    ctx.fill();
+  }
   ctx.strokeStyle = s.color;
   ctx.fillStyle = s.color;
   switch (s.brush) {
@@ -287,6 +301,8 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, o: DrawOpts
 }
 
 /** An S-curve with a pressure ramp, for brush previews. */
+export const withAlpha = rgba;
+
 export function sampleStroke(brush: BrushId, color: string, color2: string, size: number, w: number, h: number): Stroke {
   const pts: number[] = [];
   const N = 40;
