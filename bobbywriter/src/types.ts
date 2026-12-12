@@ -1,4 +1,5 @@
 import type { InkDoc } from "./ink/doc";
+import type { Recording } from "./media/audio";
 
 export type PageKind = "text" | "ink";
 
@@ -17,6 +18,10 @@ export interface Note {
   updatedAt: number;
   /** Tombstone for sync: set when moved to trash, cleared on restore. */
   deletedAt: number | null;
+  /** Voice recordings attached to the page. */
+  audio?: Recording[];
+  /** Text recognized from the handwriting, used by search. */
+  ocrText?: string;
 }
 
 export interface Folder {
@@ -31,6 +36,8 @@ export interface Notebook {
   id: string;
   name: string;
   color: string;
+  /** Cover pattern: plain, leather, linen, dots, stripes. */
+  cover?: string;
   folderId: string | null;
   updatedAt: number;
   deletedAt: number | null;

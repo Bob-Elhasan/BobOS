@@ -1,13 +1,19 @@
 import "@fontsource/permanent-marker/latin-400.css";
 import "./styles.css";
 import "./ink/ink.css";
-import { loadFolders, loadNotebooks, loadNotes, purgeNote, saveFolder, saveNotebook, saveNote, uid } from "./db";
+import { deleteBlob, getBlob, loadFolders, loadNotebooks, loadNotes, purgeNote, saveFolder, saveNotebook, saveNote, storeFile, uid } from "./db";
 import { InkEditor } from "./ink/editor";
-import { inkThumb, newInkDoc, normalizeInk } from "./ink/doc";
+import { blobIds, inkThumb, newInkDoc, normalizeInk } from "./ink/doc";
+import { importPdf } from "./ink/pdf";
+import { setSaver } from "./ink/save";
 import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
+import { Recorder, fmtTime, type Recording } from "./media/audio";
+import { recognize } from "./media/ocr";
+import { isNative, onBackButton, saveFile } from "./native";
+import { openSettings, startAutoSync } from "./settings";
 import type { Folder, Note, Notebook } from "./types";
 
-type Scope = { kind: "all" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
+type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
 
 const state = {
   notes: [] as Note[],
@@ -19,8 +25,10 @@ const state = {
   activeId: null as string | null,
   preview: false,
   focus: false,
+  tapes: false,
 };
 
+const COVERS = [["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"]] as const;
 const NB_COLORS = ["#3a70b8", "#e5484d", "#2fa84f", "#f5a524", "#6e56cf", "#e93d82", "#0f9d8a", "#8b5e3c"];
 const root = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -61,7 +69,10 @@ function allTags(): [string, number][] {
   for (const n of livePages()) if (n.kind === "text") for (const t of extractTags(n.body)) counts.set(t, (counts.get(t) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
-const searchText = (n: Note) => (pageTitle(n) + " " + (n.kind === "text" ? n.body : "")).toLowerCase();
+const searchText = (n: Note) =>
+  [pageTitle(n), n.kind === "text" ? n.body : "", n.ocrText ?? "", ...(n.ink?.objects ?? []).map((o) => o.text ?? ""), ...(n.audio ?? []).map((a) => a.name)]
+    .join(" ")
+    .toLowerCase();
 
 /* ---------- sidebar ---------- */
 const sameScope = (s: Scope) => JSON.stringify(s) === JSON.stringify(state.scope);
@@ -88,10 +99,11 @@ function sidebarHtml(): string {
     .map(([t, c]) => `<button class="chip${state.tag === t ? " on" : ""}" data-tag="${esc(t)}">#${esc(t)} <em>${c}</em></button>`)
     .join("");
   return `
-    <div class="brand"><img src="./icon-64.png" alt="" width="28" height="28"> BobbyWriter</div>
+    <div class="brand"><img src="./icon-64.png" alt="" width="28" height="28"> BobbyWriter<button class="gear" id="settings" title="Settings, sync and backup">⚙</button></div>
     ${item("Library", { kind: "folder", id: null }, folderCount0(), "🏠")}
     ${treeHtml(null, 1)}
     ${item("All pages", { kind: "all" }, livePages().length, "◉")}
+    ${item("Pinned", { kind: "pinned" }, livePages().filter((n) => n.pinned).length, "📌")}
     <div class="label">Tags</div>
     <div class="chips">${tags || '<div class="empty-s">Type #tag inside a text note</div>'}</div>
     ${item("Trash", { kind: "trash" }, state.notes.filter((n) => n.deletedAt !== null).length, "⌫")}`;
@@ -104,6 +116,7 @@ function scopeTitle(): string {
   if (state.query.trim()) return "Search";
   if (state.tag) return `#${state.tag}`;
   if (s.kind === "all") return "All pages";
+  if (s.kind === "pinned") return "Pinned";
   if (s.kind === "trash") return "Trash";
   if (s.kind === "notebook") return notebookOf(s.id)?.name ?? "Notebook";
   return s.id ? folderOf(s.id)?.name ?? "Folder" : "Library";
@@ -112,7 +125,7 @@ function parentScope(): Scope | null {
   const s = state.scope;
   if (s.kind === "folder") return s.id ? { kind: "folder", id: folderOf(s.id)?.parentId ?? null } : null;
   if (s.kind === "notebook") return { kind: "folder", id: notebookOf(s.id)?.folderId ?? null };
-  return s.kind === "all" || s.kind === "trash" ? { kind: "folder", id: null } : null;
+  return s.kind === "all" || s.kind === "pinned" || s.kind === "trash" ? { kind: "folder", id: null } : null;
 }
 
 function pageCard(n: Note, showWhere: boolean): string {
@@ -122,14 +135,14 @@ function pageCard(n: Note, showWhere: boolean): string {
       ? `<img class="thumb" alt="" src="${inkThumb(n.id + ":" + n.updatedAt, normalizeInk(n.ink))}">`
       : `<span class="prev" dir="auto">${esc(n.body.split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim().slice(0, 110))}</span>`;
   return `<div class="card${n.id === state.activeId ? " on" : ""}" data-open="${n.id}" role="button" tabindex="0">
-      <div class="ctext"><strong dir="auto">${n.pinned ? "📌 " : ""}${n.kind === "ink" ? "✍️ " : ""}${esc(pageTitle(n))}</strong>${visual}
+      <div class="ctext"><strong dir="auto">${n.pinned ? "📌 " : ""}${n.kind === "ink" ? "✍️ " : ""}${n.audio?.length ? "🎙 " : ""}${esc(pageTitle(n))}</strong>${visual}
       <small>${where ? esc(where) + " · " : ""}${new Date(n.updatedAt).toLocaleDateString()}</small></div>
       <button class="dots" data-menu="page:${n.id}" title="More">⋯</button></div>`;
 }
 const folderCard = (f: Folder) =>
   `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>📁 ${esc(f.name)}</strong><small>${folderCount(f.id)} items</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
 const notebookCard = (b: Notebook) =>
-  `<div class="card notebook" style="--nb:${b.color}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' role="button" tabindex="0"><div class="cover"></div><div class="ctext"><strong>${esc(b.name)}</strong><small>${pagesOf(b.id).length} pages</small></div><button class="dots" data-menu="notebook:${b.id}">⋯</button></div>`;
+  `<div class="card notebook cover-${b.cover ?? "plain"}" style="--nb:${b.color}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' role="button" tabindex="0"><div class="cover"></div><div class="ctext"><strong>${esc(b.name)}</strong><small>${pagesOf(b.id).length} pages</small></div><button class="dots" data-menu="notebook:${b.id}">⋯</button></div>`;
 
 function listHtml(): string {
   const q = state.query.trim().toLowerCase();
@@ -139,6 +152,7 @@ function listHtml(): string {
   if (q || state.tag) {
     flat = livePages().filter((n) => (!q || searchText(n).includes(q)) && (!state.tag || (n.kind === "text" && extractTags(n.body).includes(state.tag)))).sort(sortRecent);
   } else if (s.kind === "all") flat = livePages().sort(sortRecent);
+  else if (s.kind === "pinned") flat = livePages().filter((n) => n.pinned).sort(sortRecent);
   else if (s.kind === "trash") flat = state.notes.filter((n) => n.deletedAt !== null).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   if (flat) cards = flat.map((n) => pageCard(n, true)).join("");
   else if (s.kind === "notebook") cards = pagesOf(s.id).map((n) => pageCard(n, false)).join("");
@@ -149,6 +163,7 @@ function listHtml(): string {
   const sub = s.kind === "folder" ? path(s.id) : s.kind === "notebook" ? `📓 in ${path(notebookOf(s.id)?.folderId ?? null)}` : "";
   return `
     <div class="bar">
+      <button id="drawer" class="mob" title="Menu">☰</button>
       ${up && !flat ? `<button id="up" title="Up one level" data-go='${esc(JSON.stringify(up))}'>‹</button>` : ""}
       <input id="search" type="search" dir="auto" placeholder="Search all pages" value="${esc(state.query)}" />
       ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : '<button class="primary" id="new" title="New (Ctrl+N)">+ New</button>'}
@@ -169,11 +184,26 @@ function editorBarHtml(): string {
   if (trashed) return `${common}<strong class="grow ttl" dir="auto">${esc(pageTitle(n))}</strong><button id="restore">Restore</button><button class="danger" id="purge">Delete forever</button>`;
   const title = n.kind === "ink" ? `<input id="title" class="ttl grow" dir="auto" placeholder="Page title" value="${esc(n.title ?? "")}">` : '<span class="grow"></span>';
   return `${common}${title}
+    <button id="rec" class="${rec.recording ? "rec-on" : ""}" title="${rec.recording ? "Stop recording" : "Record audio"}">${rec.recording ? `■ ${fmtTime(rec.elapsed)}` : "🎙"}</button>
+    ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">🎧 ${n.audio.length}</button>` : ""}
     <button id="focus" class="${state.focus ? "on" : ""}" title="Hide the side panels">⤢</button>
     <button id="move" title="Move to a notebook or folder">Move</button>
     <button id="pin" class="${n.pinned ? "on" : ""}">Pin</button>
     ${n.kind === "text" ? `<button id="mode">${state.preview ? "Edit" : "Preview"}</button>` : ""}
     <button class="danger" id="trash">Trash</button>`;
+}
+
+function audioHtml(): string {
+  const n = active();
+  if (!n || !state.tapes || !n.audio?.length) return "";
+  return n.audio
+    .map((a) => `<div class="tape" data-tape="${a.id}">
+      <button data-play="${a.id}" title="Play">${playing?.id === a.id && !player.paused ? "❚❚" : "▶"}</button>
+      <span class="tname" dir="auto">${esc(a.name)}</span>
+      <span class="ttime" data-time="${a.id}">${playing?.id === a.id ? fmtTime(player.currentTime * 1000) + " / " : ""}${fmtTime(a.duration)}</span>
+      <input type="range" min="0" max="${a.duration}" value="${playing?.id === a.id ? Math.round(player.currentTime * 1000) : 0}" data-seek="${a.id}" aria-label="Position">
+      <button data-tmenu="${a.id}" title="More">⋯</button></div>`)
+    .join("") + (n.kind === "ink" ? '<p class="hint">Playing a recording replays the writing you did while it was recording.</p>' : "");
 }
 
 function mountEditorBody(force = false) {
@@ -188,6 +218,7 @@ function mountEditorBody(force = false) {
     if (ink && inkFor === n.id && !force) return;
     ink?.destroy();
     inkFor = n.id;
+    host.innerHTML = "";
     ink = new InkEditor(host, normalizeInk(n.ink), (doc) => {
       n.ink = doc;
       n.updatedAt = Date.now();
@@ -210,7 +241,7 @@ function mountEditorBody(force = false) {
 type Part = "side" | "list" | "bar" | "body";
 function render(parts: Part[] = ["side", "list", "bar", "body"]) {
   if (!root.firstElementChild) {
-    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-body"></div></main></div>';
+    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-audio"></div><div id="ed-body"></div></main></div>';
   }
   const shell = root.firstElementChild as HTMLElement;
   shell.classList.toggle("has-note", !!state.activeId);
@@ -230,6 +261,9 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
     const bar = document.getElementById("ed-bar")!;
     bar.hidden = !state.activeId;
     if (document.activeElement?.id !== "title") bar.innerHTML = editorBarHtml();
+    const strip = document.getElementById("ed-audio")!;
+    strip.innerHTML = audioHtml();
+    strip.hidden = !strip.innerHTML;
   }
   if (has("body")) mountEditorBody();
 }
@@ -294,13 +328,14 @@ function currentFolderId(): string | null {
   return null;
 }
 
-async function newPage(kind: "text" | "ink") {
+async function newPage(kind: "text" | "ink", paged = false, init: Partial<Note> = {}): Promise<Note> {
   const s = state.scope;
   const t = now();
   const n: Note = {
-    id: uid(), kind, body: "", ink: kind === "ink" ? newInkDoc() : undefined,
+    id: uid(), kind, body: "", ink: kind === "ink" ? newInkDoc(paged ? "paged" : "infinite") : undefined,
     folderId: s.kind === "folder" ? s.id : null, notebookId: s.kind === "notebook" ? s.id : null,
     pinned: false, createdAt: t, updatedAt: t, deletedAt: null,
+    ...init,
   };
   if (s.kind === "trash") { state.scope = { kind: "folder", id: null }; }
   state.notes.push(n);
@@ -310,6 +345,42 @@ async function newPage(kind: "text" | "ink") {
   await saveNote(n);
   render();
   (document.getElementById("body") as HTMLTextAreaElement | null)?.focus();
+  return n;
+}
+
+function pickFile(accept: string): Promise<File | undefined> {
+  return new Promise((resolve) => {
+    const i = document.createElement("input");
+    i.type = "file";
+    i.accept = accept;
+    i.onchange = () => resolve(i.files?.[0]);
+    i.click();
+  });
+}
+
+async function importPdfPage() {
+  const f = await pickFile("application/pdf,.pdf");
+  if (!f) return;
+  const sheets = await busy("Importing PDF", (say) => importPdf(f, (d, t) => say(`Page ${d} of ${t}`)));
+  if (!sheets?.length) return;
+  await newPage("ink", true, { title: f.name.replace(/\.pdf$/i, ""), ink: { ...newInkDoc("paged"), sheets } });
+}
+
+/** Show a small progress dialog while work runs. */
+async function busy<T>(title: string, work: (say: (m: string) => void) => Promise<T>): Promise<T | undefined> {
+  const wrap = document.createElement("div");
+  wrap.className = "modal";
+  wrap.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3><p class="status">Working…</p></div>`;
+  document.body.appendChild(wrap);
+  const status = wrap.querySelector(".status")!;
+  try {
+    return await work((m) => (status.textContent = m));
+  } catch (e) {
+    alert(`${title} failed: ${(e as Error).message}`);
+    return undefined;
+  } finally {
+    wrap.remove();
+  }
 }
 
 async function newNotebook() {
@@ -372,8 +443,20 @@ async function purge(n: Note) {
   if (!confirm("Delete this page forever?")) return;
   state.notes = state.notes.filter((x) => x.id !== n.id);
   await purgeNote(n.id);
+  await dropBlobs(n);
   if (state.activeId === n.id) state.activeId = null;
   render();
+}
+
+/** Remove attachments that no remaining page uses. Call after removing the page from state. */
+async function dropBlobs(n: Pick<Note, "ink" | "audio">) {
+  const used = new Set<string>();
+  for (const p of state.notes) {
+    if (p.ink) blobIds(normalizeInk(p.ink)).forEach((id) => used.add(id));
+    p.audio?.forEach((a) => used.add(a.blob));
+  }
+  const mine = [...(n.ink ? blobIds(normalizeInk(n.ink)) : []), ...(n.audio ?? []).map((a) => a.blob)];
+  for (const id of mine) if (!used.has(id)) await deleteBlob(id);
 }
 
 async function folderMenu(id: string, x: number, y: number) {
@@ -406,6 +489,10 @@ async function notebookMenu(id: string, x: number, y: number) {
       const c = await choose("Cover color", NB_COLORS.map((v) => ({ label: v, value: v })));
       if (c) { b.color = c; b.updatedAt = now(); await saveNotebook(b); render(); }
     }],
+    ["Change cover", async () => {
+      const c = await choose<string>("Cover style", COVERS.map(([value, label]) => ({ label, value })));
+      if (c) { b.cover = c; b.updatedAt = now(); await saveNotebook(b); render(); }
+    }],
     ["Move…", async () => {
       const d = await pickDestination({ notebooks: false });
       if (!d) return;
@@ -426,8 +513,10 @@ async function notebookMenu(id: string, x: number, y: number) {
 function openNew(x: number, y: number) {
   const s = state.scope;
   const items: [string, () => void | Promise<void>][] = [
-    ["✍️ Freeform page", () => newPage("ink")],
-    ["📝 Text note", () => newPage("text")],
+    ["✍️ Freeform page (endless canvas)", () => void newPage("ink")],
+    ["📄 Notebook page (A4 sheets)", () => void newPage("ink", true)],
+    ["📝 Text note", () => void newPage("text")],
+    ["📥 Import PDF to annotate", importPdfPage],
   ];
   if (s.kind !== "notebook") {
     items.push(["📓 Notebook", newNotebook], ["📁 Folder", newFolder]);
@@ -467,7 +556,140 @@ root.addEventListener("change", async (e) => {
   }
 });
 
+/* ---------- recordings ---------- */
+const rec = new Recorder();
+const player = new Audio();
+let playing: Recording | null = null;
+let recTick = 0;
+
+async function toggleRecording(n: Note) {
+  if (!rec.recording) {
+    try {
+      await rec.start();
+    } catch (e) {
+      return alert(`Could not start recording: ${(e as Error).message}`);
+    }
+    recTick = window.setInterval(() => render(["bar"]), 1000);
+    render(["bar"]);
+    return;
+  }
+  clearInterval(recTick);
+  const { blob, startedAt, duration } = await rec.stop();
+  const id = await storeFile(blob);
+  const r: Recording = { id: uid(), blob: id, name: `Recording ${new Date(startedAt).toLocaleString()}`, startedAt, duration, type: blob.type };
+  await touchPage(n, { audio: [...(n.audio ?? []), r] });
+  state.tapes = true;
+  render(["list", "bar"]);
+}
+
+function stopPlayback() {
+  player.pause();
+  playing = null;
+  ink?.setReplay(null, null);
+  render(["bar"]);
+}
+
+async function play(n: Note, id: string) {
+  const r = n.audio?.find((a) => a.id === id);
+  if (!r) return;
+  if (playing?.id === id) {
+    if (player.paused) await player.play();
+    else player.pause();
+    return render(["bar"]);
+  }
+  const b = await getBlob(r.blob);
+  if (!b) return alert("This recording's audio is not on this device yet. Sync to download it.");
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(b.data);
+  playing = r;
+  await player.play();
+  render(["bar"]);
+}
+
+player.addEventListener("timeupdate", () => {
+  if (!playing) return;
+  const ms = player.currentTime * 1000;
+  ink?.setReplay(playing.startedAt, playing.startedAt + ms);
+  const t = document.querySelector(`[data-time="${playing.id}"]`);
+  if (t) t.textContent = `${fmtTime(ms)} / ${fmtTime(playing.duration)}`;
+  const seek = document.querySelector<HTMLInputElement>(`[data-seek="${playing.id}"]`);
+  if (seek && document.activeElement !== seek) seek.value = String(Math.round(ms));
+});
+player.addEventListener("ended", stopPlayback);
+
+function tapeMenu(n: Note, id: string, r: DOMRect) {
+  const a = n.audio?.find((x) => x.id === id);
+  if (!a) return;
+  popMenu(r.left, r.bottom + 4, [
+    ["Rename", async () => {
+      const t = prompt("Recording name", a.name)?.trim();
+      if (t) { a.name = t; await touchPage(n, { audio: [...n.audio!] }); render(["bar"]); }
+    }],
+    ["Save audio file", async () => {
+      const b = await getBlob(a.blob);
+      if (b) await saveFile(`${a.name.replace(/[^\p{L}\p{N} _-]+/gu, "-")}.${a.type.includes("mp4") ? "m4a" : "webm"}`, b.data);
+    }],
+    ["Delete recording", async () => {
+      if (!confirm(`Delete "${a.name}"?`)) return;
+      if (playing?.id === a.id) stopPlayback();
+      await touchPage(n, { audio: n.audio!.filter((x) => x.id !== a.id) });
+      await dropBlobs({ audio: [a] });
+      render(["list", "bar"]);
+    }, true],
+  ]);
+}
+
+root.addEventListener("input", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.dataset.seek && playing?.id === t.dataset.seek) player.currentTime = Number(t.value) / 1000;
+});
+
+/* ---------- OCR ---------- */
+root.addEventListener("ink-ocr", async () => {
+  const n = active();
+  const src = ink?.ocrSource();
+  if (!n || !ink || !src) return ink?.toast("Write something first");
+  const text = await busy("Recognize text", (say) => recognize(src.canvas, src.strokes, say));
+  if (text === undefined) return;
+  const wrap = document.createElement("div");
+  wrap.className = "modal";
+  wrap.innerHTML = `<div class="sheet ocr"><h3>Recognized text</h3>
+    <textarea dir="auto" rows="8">${esc(text)}</textarea>
+    <p class="hint">Fix anything it got wrong. Saved text makes this page findable in search.</p>
+    <div class="seg"><button data-a="copy">Copy</button><button data-a="box">Insert as text box</button><button data-a="note">New text note</button><button data-a="save" class="primary">Save for search</button></div>
+    <button class="cancel">Close</button></div>`;
+  document.body.appendChild(wrap);
+  const ta = wrap.querySelector("textarea")!;
+  wrap.addEventListener("click", async (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (e.target === wrap || b?.classList.contains("cancel")) return wrap.remove();
+    const v = ta.value.trim();
+    if (!b?.dataset.a || !v) return;
+    if (b.dataset.a === "copy") { await navigator.clipboard?.writeText(v).catch(() => {}); b.textContent = "Copied"; return; }
+    wrap.remove();
+    if (b.dataset.a === "box") ink?.insertText(v);
+    else if (b.dataset.a === "save") { await touchPage(n, { ocrText: v }); ink?.toast("Saved for search"); }
+    else if (b.dataset.a === "note") {
+      const t = await newPage("text");
+      await touchPage(t, { body: `# ${pageTitle(n)}\n\n${v}` });
+      render();
+    }
+  });
+});
+
+/* ---------- sync reload ---------- */
+async function reloadAll() {
+  const before = active();
+  const stamp = before ? `${before.id}:${before.updatedAt}` : "";
+  [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);
+  const after = active();
+  if (state.activeId && (!after || after.deletedAt !== null)) state.activeId = null;
+  render(["side", "list", "bar"]);
+  if (!after || `${after.id}:${after.updatedAt}` !== stamp) mountEditorBody(true);
+}
+
 function go(s: Scope) {
+  document.querySelector(".shell")?.classList.remove("drawer");
   state.scope = s;
   state.tag = null;
   state.query = "";
@@ -488,12 +710,16 @@ root.addEventListener("click", async (e) => {
     return;
   }
   const el = target.closest<HTMLElement>("button, [data-open], [data-go]");
-  if (!el) return;
+  if (!el) {
+    if (target.classList.contains("shell")) target.classList.remove("drawer");
+    return;
+  }
   const n = active();
   if (el.dataset.scope) go(JSON.parse(el.dataset.scope));
   else if (el.dataset.go) go(JSON.parse(el.dataset.go));
   else if (el.dataset.tag) {
     state.tag = state.tag === el.dataset.tag ? null : el.dataset.tag!;
+    document.querySelector(".shell")!.classList.remove("drawer");
     state.activeId = null;
     render();
   } else if (el.dataset.open) {
@@ -505,8 +731,9 @@ root.addEventListener("click", async (e) => {
     openNew(r.left, r.bottom + 6);
   } else if (el.id === "empty-trash") {
     if (!confirm("Delete everything in the trash forever?")) return;
-    for (const p of state.notes.filter((x) => x.deletedAt !== null)) await purgeNote(p.id);
+    const gone = state.notes.filter((x) => x.deletedAt !== null);
     state.notes = state.notes.filter((x) => x.deletedAt === null);
+    for (const p of gone) { await purgeNote(p.id); await dropBlobs(p); }
     state.activeId = null;
     render();
   } else if (el.id === "back") {
@@ -517,7 +744,13 @@ root.addEventListener("click", async (e) => {
     render(["bar"]);
     document.querySelector(".shell")!.classList.toggle("focus", state.focus);
     window.dispatchEvent(new Event("resize"));
-  } else if (n && el.id === "move") await movePage(n);
+  } else if (el.id === "settings") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll); }
+  else if (el.id === "drawer") document.querySelector(".shell")!.classList.toggle("drawer");
+  else if (n && el.id === "rec") await toggleRecording(n);
+  else if (n && el.id === "tapes") { state.tapes = !state.tapes; render(["bar"]); }
+  else if (n && el.dataset.play) await play(n, el.dataset.play);
+  else if (n && el.dataset.tmenu) tapeMenu(n, el.dataset.tmenu, el.getBoundingClientRect());
+  else if (n && el.id === "move") await movePage(n);
   else if (n && el.id === "mode") {
     state.preview = !state.preview;
     render(["bar", "body"]);
@@ -541,10 +774,25 @@ addEventListener("keydown", (e) => {
   }
 });
 
+setSaver(saveFile);
+
+/** Android back: close a dialog, then the open page, then go up a level. */
+onBackButton(() => {
+  const modal = document.querySelector(".modal, .ctx");
+  if (modal) { modal.remove(); return true; }
+  const shell = document.querySelector(".shell.drawer");
+  if (shell) { shell.classList.remove("drawer"); return true; }
+  if (state.activeId) { state.activeId = null; render(["list", "bar", "body"]); return true; }
+  const up = parentScope();
+  if (up && !sameScope(up)) { go(up); return true; }
+  return false;
+});
+
 (async () => {
   [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);
   render();
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  startAutoSync(reloadAll);
+  if (!isNative() && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 })();

@@ -17,12 +17,16 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.2)
+## Status (v0.3)
 
-- **Organization**: nested folders, notebooks (colored covers, ordered pages), loose pages anywhere, move, rename, pin, trash and restore, search, `#tags` in text notes.
-- **Pages**: Markdown text notes with checklists and RTL, and **freeform ink pages** (infinite canvas, pan and zoom, ruled, grid, dot or blank paper in four colors).
-- **Ink**: 14 inks (ballpoint, fineliner, fountain, brush, calligraphy, pencil, marker, highlighter, neon, rainbow, gradient, chalk, spray, watercolor), pressure and speed response, smoothing, 22 colors plus custom, shapes, stroke eraser, lasso with move, scale, copy, cut, paste, duplicate, recolor and bring to front, laser pointer, PNG export.
-- **Gestures**: pen hover cursor, pen barrel button or eraser end erases, circle and hold to select, hold at the end of a line to straighten it, two-finger tap undo, three-finger tap redo, pinch zoom, one-finger pan, palm rejection.
+- **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
+- **Pages**: Markdown text notes with checklists and RTL; **freeform pages** (endless canvas); **notebook pages** (A4, Letter, A5, landscape or square sheets with blank, ruled, grid, dots, Cornell, music staff, planner, to-do or isometric templates); **PDF import** to annotate.
+- **Ink**: 14 inks, pressure and speed response with an adjustable pressure curve, smoothing, 22 colors plus custom, a favorites bar, shapes (auto-recognize, fill, snap), stroke and pixel erasers, lasso (move, scale, copy, cut, paste, duplicate, recolor, clean up shapes, bring to front, move to layer), layers (show, hide, lock, reorder), text boxes, images, stickers, ruler (snap a pen to its edge, rotate with two fingers), zoom box for small writing, laser pointer, page lock, PNG and PDF export.
+- **Gestures**: pen hover, pen barrel or eraser end erases, circle and hold to select, hold at the end of a line to straighten it, two-finger tap undo, three-finger tap redo, pinch zoom, palm rejection.
+- **Voice**: record on any page (🎙), recordings list with seek, rename, save and delete. On ink pages playback replays the writing in time with the audio.
+- **Text recognition**: ＋, Recognize text reads handwriting (the browser's handwriting API when present, otherwise Tesseract with English and Arabic). The result can be copied, inserted as a text box, turned into a note, or saved so search finds the page.
+- **Search** covers text notes, page titles, text boxes, recognized handwriting and recording names.
+- **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, auto sync, and a one-file backup export and import. Setup steps: `docs/SYNC.md`.
 
 ## Android APK
 

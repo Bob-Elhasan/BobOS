@@ -154,7 +154,7 @@ strong.ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .md li.task.done span { color: var(--dim); text-decoration: line-through; }
 .md input[type="checkbox"] { width: 20px; height: 20px; vertical-align: -4px; accent-color: var(--blue); }
 .tag { color: var(--blue); font-weight: 700; }
-.back { display: none; }
+.back, .mob { display: none; }
 
 /* Tablet portrait and phones: one pane at a time. */
 @media (max-width: 900px) {
@@ -163,9 +163,43 @@ strong.ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #editor { display: none; }
   .shell.has-note #list { display: none; }
   .shell.has-note #editor { display: flex; }
-  .back { display: inline-block; }
+  .back, .mob { display: inline-block; }
+  .shell.drawer::before { content: ""; position: fixed; inset: 0; background: rgba(20, 33, 61, 0.55); z-index: 40; }
+  .shell.drawer aside { display: flex; position: fixed; inset-block: 0; inset-inline-start: 0; width: min(300px, 85vw); z-index: 50; overflow-y: auto; border-radius: 0 20px 20px 0; }
 }
 @media (min-width: 901px) and (max-width: 1200px) {
   .shell { grid-template-columns: 210px 290px 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- settings, recordings, covers ---------- */
+.brand .gear { -webkit-text-stroke: 0; font-family: system-ui, sans-serif; margin-inline-start: auto; min-width: 36px; min-height: 36px; padding: 0; font-size: 18px; }
+.sheet.settings { width: min(520px, 100%); overflow-y: auto; }
+.sheet .sec { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 2px dashed var(--steel); }
+.sheet h4 { margin: 0; color: var(--navy); }
+.sheet label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.sheet label.row { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 500; }
+.sheet input:not([type="checkbox"]), .sheet textarea { font: inherit; padding: 8px 10px; border: 2px solid var(--navy); border-radius: 10px; background: #fff; }
+.sheet.ocr textarea { min-height: 160px; resize: vertical; }
+.hint { margin: 0; color: var(--dim); font-size: 13px; }
+.status { margin: 0; font-weight: 600; color: var(--navy); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+
+#ed-audio { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-bottom: 2px solid var(--steel); background: #fff; }
+.tape { display: flex; gap: 8px; align-items: center; }
+.tape button { min-width: 36px; min-height: 34px; padding: 0 8px; }
+.tape .tname { flex: 0 1 auto; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.tape .ttime { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; white-space: nowrap; }
+.tape input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--blue); }
+#rec.rec-on { background: var(--danger); color: #fff; font-variant-numeric: tabular-nums; animation: recpulse 1.4s ease-in-out infinite; }
+@keyframes recpulse { 50% { box-shadow: 0 0 0 4px rgba(179, 38, 58, 0.3); } }
+@media (prefers-reduced-motion: reduce) { #rec.rec-on { animation: none; } }
+
+.card.notebook.cover-leather .cover { background-image: radial-gradient(rgba(0, 0, 0, 0.18) 1px, transparent 1.5px); background-size: 4px 4px; }
+.card.notebook.cover-linen .cover { background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.18) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 1px, transparent 1px 3px); }
+.card.notebook.cover-dots .cover { background-image: radial-gradient(rgba(255, 255, 255, 0.8) 2px, transparent 2.5px); background-size: 8px 8px; }
+.card.notebook.cover-stripes .cover { background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.45) 0 3px, transparent 3px 7px); }
+.card.notebook.cover-grid .cover { background-image: linear-gradient(rgba(255, 255, 255, 0.4) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.4) 1px, transparent 1px); background-size: 5px 5px; }
+.card.notebook .cover { width: 22px; }
+#ed-bar { flex-wrap: wrap; }
+#ed-bar input.ttl { flex: 1 1 140px; }

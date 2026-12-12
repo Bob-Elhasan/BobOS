@@ -479,11 +479,9 @@ export class InkEditor {
     } else {
       const sw = this.stage.clientWidth - 20;
       const v = this.doc.view;
-      const w = sw / 3 / 1; // 3x magnification of the page
+      // The box covers a third of the screen width, so the strip shows it about 3x larger.
       const tl = this.world(this.stage.clientWidth * 0.08, this.stage.clientHeight * 0.25);
-      const scale = sw / (w / v.s) / v.s;
-      void scale;
-      const ww = w / v.s;
+      const ww = sw / 3 / v.s;
       this.zb = { x: tl.x, y: tl.y, w: ww, h: (STRIP_H * ww) / sw, lineX: tl.x };
       this.strip.hidden = false;
       this.el.classList.add("zooming");
