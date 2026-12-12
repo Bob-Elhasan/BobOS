@@ -1,3 +1,4 @@
+import "@fontsource/permanent-marker/latin-400.css";
 import "./styles.css";
 import { loadFolders, loadNotes, purgeNote, saveFolder, saveNote, uid } from "./db";
 import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
@@ -104,7 +105,7 @@ function editorHtml(): string {
     ${
       state.preview || trashed
         ? `<article class="md" id="md">${renderMarkdown(n.body)}</article>`
-        : `<textarea id="body" dir="auto" spellcheck="true" placeholder="Start typing. Use # for headings, - [ ] for checklists, #tag for tags.">${esc(n.body)}</textarea>`
+        : `<textarea id="body" dir="auto" spellcheck="true" placeholder="Start writing. Use # for headings, - [ ] for checklists, #tag for tags.">${esc(n.body)}</textarea>`
     }`;
 }
 
