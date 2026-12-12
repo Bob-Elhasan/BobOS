@@ -1,17 +1,20 @@
-import type { Folder, Note } from "./types";
+import type { Folder, Note, Notebook } from "./types";
 
 // Local-first store on IndexedDB. Deletes are tombstones (deletedAt) so a
 // later sync step can propagate them instead of resurrecting old data.
 
 const DB_NAME = "bobbywriter";
+type Store = "notes" | "folders" | "notebooks";
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore("notes", { keyPath: "id" });
-      req.result.createObjectStore("folders", { keyPath: "id" });
+      const db = req.result;
+      for (const s of ["notes", "folders", "notebooks"] as Store[]) {
+        if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -19,7 +22,7 @@ function open(): Promise<IDBDatabase> {
   return dbp;
 }
 
-async function tx<T>(store: "notes" | "folders", mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function tx<T>(store: Store, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const r = run(db.transaction(store, mode).objectStore(store));
@@ -28,10 +31,19 @@ async function tx<T>(store: "notes" | "folders", mode: IDBTransactionMode, run: 
   });
 }
 
-export const loadNotes = () => tx<Note[]>("notes", "readonly", (s) => s.getAll());
-export const loadFolders = () => tx<Folder[]>("folders", "readonly", (s) => s.getAll());
+export async function loadNotes(): Promise<Note[]> {
+  const all = await tx<Partial<Note>[]>("notes", "readonly", (s) => s.getAll());
+  // Notes saved before notebooks and ink pages existed lack these fields.
+  return all.map((n) => ({ kind: "text", body: "", notebookId: null, folderId: null, pinned: false, deletedAt: null, ...n }) as Note);
+}
+export async function loadFolders(): Promise<Folder[]> {
+  const all = await tx<Partial<Folder>[]>("folders", "readonly", (s) => s.getAll());
+  return all.map((f) => ({ parentId: null, deletedAt: null, ...f }) as Folder);
+}
+export const loadNotebooks = () => tx<Notebook[]>("notebooks", "readonly", (s) => s.getAll());
 export const saveNote = (n: Note) => tx("notes", "readwrite", (s) => s.put(n));
 export const saveFolder = (f: Folder) => tx("folders", "readwrite", (s) => s.put(f));
+export const saveNotebook = (b: Notebook) => tx("notebooks", "readwrite", (s) => s.put(b));
 export const purgeNote = (id: string) => tx("notes", "readwrite", (s) => s.delete(id));
 
-export const uid = () => crypto.randomUUID();
+export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
