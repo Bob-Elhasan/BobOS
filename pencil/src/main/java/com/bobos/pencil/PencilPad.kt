@@ -77,10 +77,15 @@ class PencilPad(
 
     companion object {
         /** All input devices the tablet knows about, with whether they claim to be a stylus. */
-        fun devices(): List<String> = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }.map {
-            val stylus = (it.sources and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS
-            "${it.name} id=${it.id} vendor=${it.vendorId} product=${it.productId} stylus=$stylus " +
-                "keyboard=${it.keyboardType} sources=0x${Integer.toHexString(it.sources)}"
+        fun devices(): List<String> {
+            val out = mutableListOf<String>()
+            for (id in InputDevice.getDeviceIds().toList()) {
+                val d = InputDevice.getDevice(id) ?: continue
+                val stylus = (d.sources and InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS
+                out += "${d.name} id=${d.id} vendor=${d.vendorId} product=${d.productId} stylus=$stylus " +
+                    "keyboard=${d.keyboardType} sources=0x${Integer.toHexString(d.sources)}"
+            }
+            return out
         }
     }
 }
