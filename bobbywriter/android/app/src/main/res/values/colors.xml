@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BobbyWriter blue, the same as the PWA theme-color. -->
+    <color name="bobbywriter_blue">#3A70B8</color>
+    <color name="bobbywriter_navy">#1E3A66</color>
+    <color name="colorPrimary">#3A70B8</color>
+    <color name="colorPrimaryDark">#3A70B8</color>
+    <color name="colorAccent">#1E3A66</color>
+</resources>

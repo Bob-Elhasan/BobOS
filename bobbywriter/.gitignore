@@ -1,3 +1,9 @@
 node_modules
 dist
 *.log
+# Android (Capacitor) build outputs and local files; android/.gitignore has the full list
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
