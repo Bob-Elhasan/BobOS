@@ -1,4 +1,4 @@
-# Bob Notes roadmap
+# BobbyWriter roadmap
 
 ## Architecture
 

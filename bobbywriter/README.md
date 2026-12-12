@@ -1,4 +1,4 @@
-# Bob Notes
+# BobbyWriter
 
 A note taking app, separate from Bob OS. One web codebase ships as:
 
@@ -10,7 +10,7 @@ Local first: notes live in IndexedDB on the device. Sync and backup go through t
 ## Run
 
 ```
-cd notes
+cd bobbywriter
 npm install
 npm run dev      # dev server
 npm test         # unit tests

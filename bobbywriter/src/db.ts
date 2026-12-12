@@ -3,7 +3,7 @@ import type { Folder, Note } from "./types";
 // Local-first store on IndexedDB. Deletes are tombstones (deletedAt) so a
 // later sync step can propagate them instead of resurrecting old data.
 
-const DB_NAME = "bob-notes";
+const DB_NAME = "bobbywriter";
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {

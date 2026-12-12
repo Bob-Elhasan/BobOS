@@ -53,7 +53,7 @@ function sidebarHtml(): string {
     .map(([t, c]) => `<button class="chip${state.tag === t ? " on" : ""}" data-tag="${esc(t)}">#${esc(t)} <em>${c}</em></button>`)
     .join("");
   return `
-    <div class="brand">Bob Notes</div>
+    <div class="brand"><img src="./icon-64.png" alt="" width="28" height="28"> BobbyWriter</div>
     ${item("All notes", { kind: "all" }, live().length, "◉")}
     ${item("Unfiled", { kind: "unfiled" }, live().filter((n) => n.folderId === null).length, "○")}
     <div class="label">Folders <button class="ghost" id="add-folder" title="New folder">+</button></div>

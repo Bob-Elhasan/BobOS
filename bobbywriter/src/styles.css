@@ -41,7 +41,7 @@ aside, section, main {
   flex-direction: column;
 }
 aside { padding: 14px 10px; overflow-y: auto; gap: 2px; }
-.brand { font-weight: 700; font-size: 18px; padding: 4px 10px 12px; letter-spacing: 0.2px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; padding: 4px 10px 12px; letter-spacing: 0.2px; }
 .label { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; padding: 14px 10px 4px; }
 button, select, input, textarea { font: inherit; color: inherit; }
 button, select {
