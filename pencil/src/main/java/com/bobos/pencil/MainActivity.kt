@@ -1,0 +1,238 @@
+package com.bobos.pencil
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { LabScreen(this) }
+    }
+
+    /** Keys that arrive while this app is open, for devices that send keys but not through the service. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.isLoggable() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            PencilLog.add("(in app) " + event.describe())
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+private val Bg = Color(0xFF0B0F1A)
+private val Panel = Color(0xFF151B2B)
+private val Accent = Color(0xFF7AA2FF)
+private val Ink = Color(0xFFE8ECF6)
+private val Dim = Color(0xFF8A94AD)
+
+@Composable
+private fun T(text: String, size: Int = 14, color: Color = Ink, bold: Boolean = false, mono: Boolean = false) {
+    BasicText(
+        text,
+        style = TextStyle(
+            color = color, fontSize = size.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+        ),
+    )
+}
+
+@Composable
+private fun Btn(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Accent).clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(label, 14, Color(0xFF0B0F1A), bold = true) }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+private fun serviceEnabled(c: Context): Boolean {
+    val on = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+    val me = ComponentName(c, PencilService::class.java).flattenToString()
+    val short = ComponentName(c, PencilService::class.java).flattenToShortString()
+    return on.split(':').any { it.equals(me, true) || it.equals(short, true) }
+}
+
+private fun launchableApps(c: Context): List<Pair<String, String>> {
+    val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return c.packageManager.queryIntentActivities(i, 0)
+        .map { it.loadLabel(c.packageManager).toString() to it.activityInfo.packageName }
+        .distinctBy { it.second }.sortedBy { it.first.lowercase() }
+}
+
+@Composable
+private fun LabScreen(activity: MainActivity) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var live by remember { mutableStateOf("Move the pencil over the pad, then touch it. Press the barrel button too.") }
+    val notes = remember { mutableStateListOf<String>() }
+    var serviceOn by remember { mutableStateOf(serviceEnabled(context)) }
+    var devices by remember { mutableStateOf(PencilPad.devices()) }
+    var bluetooth by remember { mutableStateOf<List<String>?>(null) }
+    var choosingFor by remember { mutableStateOf<Int?>(null) }
+    var pickingApp by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+
+    fun note(s: String) { notes.add(0, s); while (notes.size > 60) notes.removeAt(notes.lastIndex) }
+
+    fun listBluetooth() {
+        bluetooth = try {
+            val bm = context.getSystemService(BluetoothManager::class.java)
+            val bonded = bm?.adapter?.bondedDevices ?: emptySet()
+            if (bonded.isEmpty()) listOf("no paired Bluetooth devices") else bonded.map { "${it.name ?: "?"} type=${it.type} class=${it.bluetoothClass?.deviceClass}" }
+        } catch (t: Throwable) { listOf("failed: $t") }
+    }
+
+    val askBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listBluetooth() else bluetooth = listOf("Bluetooth permission refused")
+    }
+
+    fun fullReport(): String = buildString {
+        appendLine("BOB PENCIL LAB REPORT")
+        appendLine("Service enabled: $serviceOn")
+        appendLine("-- input devices")
+        devices.forEach { appendLine(it) }
+        appendLine("-- bluetooth: ${bluetooth?.joinToString(" | ") ?: "not listed"}")
+        appendLine("-- things noticed in the pad")
+        notes.reversed().forEach { appendLine(it) }
+        appendLine("-- key events")
+        PencilLog.lines.reversed().forEach { appendLine(it) }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        T("Bob Pencil Lab", 28, bold = true)
+        T("Finds out what your pencil can actually tell an app, then lets you map what it does. Everything stays in memory on this tablet. Typed letters are never logged.", 13, Dim)
+
+        Card {
+            T("1. Turn on the pencil listener", 18, bold = true)
+            T(
+                if (serviceOn) "ON. Key events from any app will show up below." else
+                    "OFF. Open Accessibility, find Bob Pencil Lab, turn it on. Android warns about accessibility services; this one only listens for non-typing keys and runs the actions you pick.",
+                13, if (serviceOn) Color(0xFF6FE3A0) else Color(0xFFFFC46B),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn("Open Accessibility settings") { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                Btn("Check again") { serviceOn = serviceEnabled(context); refresh++ }
+            }
+        }
+
+        Card {
+            T("2. Pencil pad", 18, bold = true)
+            T("Hover, touch, tilt, press the barrel button, squeeze or double-tap the pencil. Watch the line below.", 13, Dim)
+            AndroidView(
+                factory = { ctx -> PencilPad(ctx, { live = it }, { note(it) }) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp).clip(RoundedCornerShape(12.dp)),
+            )
+            T(live, 12, Accent, mono = true)
+            for (n in notes.take(12)) T(n, 12, Ink, mono = true)
+        }
+
+        Card {
+            T("3. Pencil keys and what they do", 18, bold = true)
+            val keys = PencilLog.seenKeys.keys.sorted()
+            if (keys.isEmpty()) {
+                T("No key events yet. Turn the listener on (step 1), leave this app, double-tap or squeeze the pencil, then come back. If nothing appears, the pencil's gestures are handled inside Huawei's system and this route can't see them.", 13, Dim)
+            }
+            for (code in keys) {
+                var current by remember(code, refresh) { mutableStateOf(Mappings.get(context, code)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(420.dp)) {
+                        T(KeyEvent.keyCodeToString(code), 13, mono = true, bold = true)
+                        T("from ${PencilLog.seenKeys[code]}  ->  ${Mappings.label(context, current)}", 12, Dim)
+                    }
+                    Btn("Change") { choosingFor = code; pickingApp = false }
+                }
+                if (choosingFor == code) {
+                    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fun pick(a: String) { Mappings.set(context, code, a); current = a; choosingFor = null; refresh++ }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Btn("Nothing") { pick("none") }; Btn("Open an app...") { pickingApp = true } }
+                        for (chunk in Mappings.globals.chunked(4)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((name, id) in chunk) Btn(name) { pick("g:$id") } }
+                        }
+                        if (pickingApp) {
+                            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                                for ((label, pkg) in launchableApps(context)) {
+                                    Box(Modifier.fillMaxWidth().clickable { pick("app:$pkg") }.padding(vertical = 8.dp)) { T(label, 14) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (l in PencilLog.lines.take(10)) T(l, 11, Dim, mono = true)
+        }
+
+        Card {
+            T("4. Devices", 18, bold = true)
+            T("Does the pencil show up as its own input device? Look for a name with Pencil or Stylus, or stylus=true.", 13, Dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn("Refresh devices") { devices = PencilPad.devices() }
+                Btn("List Bluetooth devices") { askBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+            }
+            for (d in devices) T(d, 11, Ink, mono = true)
+            bluetooth?.let { b -> T("Bluetooth:", 13, Dim, bold = true); for (x in b) T(x, 11, Ink, mono = true) }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Btn("Copy report") { clipboard.setText(AnnotatedString(fullReport())) }
+            Btn("Share report") {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, fullReport())
+                context.startActivity(Intent.createChooser(send, "Share Bob Pencil Lab report"))
+            }
+        }
+    }
+}

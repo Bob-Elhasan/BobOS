@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "BobOS"
 include(":app")
+include(":pencil")

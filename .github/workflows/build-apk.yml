@@ -1,4 +1,4 @@
-name: Build Bob Probe APK
+name: Build Bob APKs
 
 on:
   push:
@@ -46,14 +46,17 @@ jobs:
       - name: Build
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease :pencil:assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/*.apk BobProbe.apk
-          ls -la BobProbe.apk
+          cp pencil/build/outputs/apk/release/*.apk BobPencil.apk
+          ls -la *.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BobProbe-apk
-          path: BobProbe.apk
+          name: Bob-apks
+          path: |
+            BobProbe.apk
+            BobPencil.apk
 
       # A fixed "probe" pre-release, so the tablet can download it from
       # https://github.com/<owner>/<repo>/releases/tag/probe without logging in.
@@ -67,3 +70,14 @@ jobs:
             --prerelease \
             --title "Bob Probe (build ${{ github.run_number }})" \
             --notes "Built from ${{ github.sha }} on ${{ github.ref_name }}. Install BobProbe.apk on the tablet, run the checks, and send the report back."
+
+      - name: Publish pencil release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete pencil --yes --cleanup-tag || true
+          gh release create pencil BobPencil.apk \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Bob Pencil Lab (build ${{ github.run_number }})" \
+            --notes "Built from ${{ github.sha }} on ${{ github.ref_name }}. Install BobPencil.apk on the tablet, turn on its accessibility listener, and send the report back."

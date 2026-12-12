@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Bob Pencil Lab</string>
+    <string name="service_label">Bob Pencil Lab</string>
+    <string name="service_description">Lets Bob Pencil Lab notice stylus key events from any app and run the actions you pick. It does not record typing and keeps nothing outside the app.</string>
+</resources>
