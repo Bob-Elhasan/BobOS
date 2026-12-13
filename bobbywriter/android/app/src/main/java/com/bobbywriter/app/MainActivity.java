@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         showLastCrash();
+        if (getIntent() != null && getIntent().getBooleanExtra("bw_selftest", false)) InkRecognizerPlugin.selfTest(this);
     }
 
     /** If the app crashed last time, show what happened so it can be copied and reported. */

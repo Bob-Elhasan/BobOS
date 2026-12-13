@@ -8,7 +8,7 @@ PKG=com.bobbywriter.app
 
 adb install -r "$APK" || exit 1
 adb logcat -c
-adb shell am start -W -n "$PKG/.MainActivity"
+adb shell am start -W -n "$PKG/.MainActivity" --ez bw_selftest true
 sleep 30
 adb shell input tap 540 960
 sleep 2
@@ -19,12 +19,20 @@ adb shell input stylus swipe 200 800 800 820 500 || true
 adb shell input keyevent 131 || true   # F1, goes through the pen key bridge
 sleep 8
 adb shell screencap -p /sdcard/smoke.png && adb pull /sdcard/smoke.png smoke.png || true
+# Handwriting self-test: download the English model and read one stroke.
+for i in $(seq 1 45); do
+  adb logcat -d -s BW-SELFTEST:* | grep -qE "OK|FAIL|CRASH" && break
+  sleep 2
+done
 adb logcat -d > logcat.txt
+echo "---- handwriting self-test ----"
+grep "BW-SELFTEST" logcat.txt || echo "(no self-test output)"
 grep -n -A60 "FATAL EXCEPTION" logcat.txt > crash.txt || true
 echo "---- crash.txt ----"
 cat crash.txt
 echo "---- app log lines ----"
 grep -E "Capacitor|chromium|$PKG|MlKit|mlkit" logcat.txt | tail -80
+if grep -q "BW-SELFTEST.*CRASH" logcat.txt; then echo "HANDWRITING CRASHED"; exit 1; fi
 if [ -s crash.txt ]; then echo "APP CRASHED"; exit 1; fi
 if ! adb shell pidof "$PKG" >/dev/null; then echo "APP NOT RUNNING"; exit 1; fi
 echo "App still running"

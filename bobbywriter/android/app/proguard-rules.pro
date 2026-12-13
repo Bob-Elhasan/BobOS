@@ -31,3 +31,12 @@
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class * extends androidx.work.ListenableWorker { <init>(...); }
 -keep class * extends androidx.work.InputMerger { <init>(); }
+
+# ML Kit finds its parts through Firebase component registrars named in the
+# manifest and created by reflection. Without these, R8 strips them and
+# RemoteModelManager.getInstance() comes back null.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class com.google.firebase.components.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-dontwarn com.google.mlkit.**
