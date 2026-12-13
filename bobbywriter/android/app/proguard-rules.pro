@@ -23,3 +23,11 @@
 # BobbyWriter native plugins are found by reflection through their annotations.
 -keep @com.getcapacitor.annotation.CapacitorPlugin public class * { *; }
 -keep class com.bobbywriter.app.** { *; }
+
+# ML Kit brings in WorkManager, whose Room database is created by reflection.
+# Without these, R8 strips the generated constructor and the app crashes at
+# start-up ("Failed to create an instance of androidx.work.impl.WorkDatabase").
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker { <init>(...); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
