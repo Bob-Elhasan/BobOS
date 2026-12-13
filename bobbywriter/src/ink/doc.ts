@@ -248,8 +248,16 @@ export function renderScene(ctx: CanvasRenderingContext2D, doc: InkDoc, o: Scene
   if (hasSheets(doc)) {
     for (const r of sheetRects(doc)) {
       if (o.vp && !boxesOverlap({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }, o.vp)) continue;
-      if (o.sheetShadow !== false) { ctx.fillStyle = "rgba(20,33,61,0.35)"; ctx.fillRect(r.x + 5, r.y + 5, r.w, r.h); }
       ctx.fillStyle = paper.bg;
+      if (o.sheetShadow !== false) {
+        // Soft paper shadow; blur is in device pixels, so it stays the same at any zoom.
+        ctx.save();
+        ctx.shadowColor = "rgba(15,23,42,0.16)";
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 3;
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.restore();
+      }
       ctx.fillRect(r.x, r.y, r.w, r.h);
       const img = r.sheet.pdf ? imageFor(r.sheet.pdf) : undefined;
       if (img) ctx.drawImage(img, r.x, r.y, r.w, r.h);
@@ -282,7 +290,7 @@ export function renderToCanvas(doc: InkDoc, w: number, h: number, margin: number
   c.height = h;
   const ctx = c.getContext("2d")!;
   const paper = PAPERS[doc.paper];
-  ctx.fillStyle = hasSheets(doc) && !region ? "#dfe5ef" : paper.bg;
+  ctx.fillStyle = hasSheets(doc) && !region ? "#e7e9ee" : paper.bg;
   ctx.fillRect(0, 0, w, h);
   let box = region ?? null;
   if (!box && hasSheets(doc)) {

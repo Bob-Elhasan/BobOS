@@ -1,4 +1,3 @@
-import "@fontsource/permanent-marker/latin-400.css";
 import "./styles.css";
 import "./ink/ink.css";
 import { deleteBlob, getBlob, loadFolders, loadNotebooks, loadNotes, purgeNote, saveFolder, saveNotebook, saveNote, storeFile, uid } from "./db";
@@ -10,6 +9,7 @@ import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
 import { recognize } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
+import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
 import { openSettings, startAutoSync } from "./settings";
 import type { Folder, Note, Notebook } from "./types";
@@ -84,31 +84,31 @@ function treeHtml(parent: string | null, depth: number): string {
   let out = "";
   for (const f of childFolders(parent)) {
     const s: Scope = { kind: "folder", id: f.id };
-    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span>📁 ${esc(f.name)}</span><em>${folderCount(f.id)}</em></button>`;
+    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span>${icon("folder")}${esc(f.name)}</span><em>${folderCount(f.id)}</em></button>`;
     out += treeHtml(f.id, depth + 1);
   }
   for (const b of notebooksIn(parent)) {
     const s: Scope = { kind: "notebook", id: b.id };
-    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span><i class="dot" style="background:${b.color}"></i> ${esc(b.name)}</span><em>${pagesOf(b.id).length}</em></button>`;
+    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span><i class="dot" style="background:${b.color}"></i>${esc(b.name)}</span><em>${pagesOf(b.id).length}</em></button>`;
   }
   return out;
 }
 
 function sidebarHtml(): string {
-  const item = (label: string, s: Scope, count: number, icon: string) =>
-    `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" data-scope='${esc(JSON.stringify(s))}'><span>${icon} ${esc(label)}</span><em>${count}</em></button>`;
+  const item = (label: string, s: Scope, count: number, ic: string) =>
+    `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" data-scope='${esc(JSON.stringify(s))}'><span>${icon(ic)}${esc(label)}</span><em>${count}</em></button>`;
   const tags = allTags()
     .map(([t, c]) => `<button class="chip${state.tag === t ? " on" : ""}" data-tag="${esc(t)}">#${esc(t)} <em>${c}</em></button>`)
     .join("");
   return `
-    <div class="brand"><img src="./icon-64.png" alt="" width="28" height="28"> BobbyWriter<button class="gear" id="settings" title="Settings, sync and backup">⚙</button></div>
-    ${item("Library", { kind: "folder", id: null }, folderCount0(), "🏠")}
+    <div class="brand"><img src="./icon-64.png" alt="" width="26" height="26"><span>BobbyWriter</span><button class="gear icon-btn" id="settings" title="Settings, sync and backup">${icon("settings")}</button></div>
+    ${item("Library", { kind: "folder", id: null }, folderCount0(), "library")}
     ${treeHtml(null, 1)}
-    ${item("All pages", { kind: "all" }, livePages().length, "◉")}
-    ${item("Pinned", { kind: "pinned" }, livePages().filter((n) => n.pinned).length, "📌")}
+    ${item("All pages", { kind: "all" }, livePages().length, "grid")}
+    ${item("Pinned", { kind: "pinned" }, livePages().filter((n) => n.pinned).length, "pin")}
     <div class="label">Tags</div>
     <div class="chips">${tags || '<div class="empty-s">Type #tag inside a text note</div>'}</div>
-    ${item("Trash", { kind: "trash" }, state.notes.filter((n) => n.deletedAt !== null).length, "⌫")}`;
+    ${item("Trash", { kind: "trash" }, state.notes.filter((n) => n.deletedAt !== null).length, "trash")}`;
 }
 const folderCount0 = () => childFolders(null).length + notebooksIn(null).length + loosePages(null).length;
 
@@ -131,18 +131,18 @@ function parentScope(): Scope | null {
 }
 
 function pageCard(n: Note, showWhere: boolean): string {
-  const where = showWhere ? (n.notebookId ? `📓 ${notebookOf(n.notebookId)?.name ?? ""}` : path(n.folderId)) : "";
+  const where = showWhere ? (n.notebookId ? notebookOf(n.notebookId)?.name ?? "" : path(n.folderId)) : "";
   const visual =
     n.kind === "ink"
       ? `<img class="thumb" alt="" src="${inkThumb(n.id + ":" + n.updatedAt, normalizeInk(n.ink))}">`
       : `<span class="prev" dir="auto">${esc(n.body.split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim().slice(0, 110))}</span>`;
   return `<div class="card${n.id === state.activeId ? " on" : ""}" data-open="${n.id}" role="button" tabindex="0">
-      <div class="ctext"><strong dir="auto">${n.pinned ? "📌 " : ""}${n.kind === "ink" ? "✍️ " : ""}${n.audio?.length ? "🎙 " : ""}${esc(pageTitle(n))}</strong>${visual}
+      <div class="ctext"><strong dir="auto">${esc(pageTitle(n))}<span class="badges">${n.pinned ? icon("pin", 14) : ""}${n.audio?.length ? icon("mic", 14) : ""}</span></strong>${visual}
       <small>${where ? esc(where) + " · " : ""}${new Date(n.updatedAt).toLocaleDateString()}</small></div>
-      <button class="dots" data-menu="page:${n.id}" title="More">⋯</button></div>`;
+      <button class="dots" data-menu="page:${n.id}" title="More">${icon("more")}</button></div>`;
 }
 const folderCard = (f: Folder) =>
-  `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>📁 ${esc(f.name)}</strong><small>${folderCount(f.id)} items</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
+  `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>${icon("folder")}${esc(f.name)}</strong><small>${folderCount(f.id)} items</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
 const notebookCard = (b: Notebook) =>
   `<div class="card notebook cover-${b.cover ?? "plain"}" style="--nb:${b.color}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' role="button" tabindex="0"><div class="cover"></div><div class="ctext"><strong>${esc(b.name)}</strong><small>${pagesOf(b.id).length} pages</small></div><button class="dots" data-menu="notebook:${b.id}">⋯</button></div>`;
 
@@ -162,13 +162,13 @@ function listHtml(): string {
     cards = childFolders(s.id).map(folderCard).join("") + notebooksIn(s.id).map(notebookCard).join("") + loosePages(s.id).sort(sortRecent).map((n) => pageCard(n, false)).join("");
   }
   const up = parentScope();
-  const sub = s.kind === "folder" ? path(s.id) : s.kind === "notebook" ? `📓 in ${path(notebookOf(s.id)?.folderId ?? null)}` : "";
+  const sub = s.kind === "folder" ? path(s.id) : s.kind === "notebook" ? `Notebook in ${path(notebookOf(s.id)?.folderId ?? null)}` : "";
   return `
     <div class="bar">
-      <button id="drawer" class="mob" title="Menu">☰</button>
-      ${up && !flat ? `<button id="up" title="Up one level" data-go='${esc(JSON.stringify(up))}'>‹</button>` : ""}
+      <button id="drawer" class="mob icon-btn" title="Menu">${icon("menu")}</button>
+      ${up && !flat ? `<button id="up" class="icon-btn" title="Up one level" data-go='${esc(JSON.stringify(up))}'>${icon("back")}</button>` : ""}
       <input id="search" type="search" dir="auto" placeholder="Search all pages" value="${esc(state.query)}" />
-      ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : '<button class="primary" id="new" title="New (Ctrl+N)">+ New</button>'}
+      ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : `<button class="primary" id="new" title="New (Ctrl+N)">${icon("plus", 16)}<span>New</span></button>`}
     </div>
     <div class="crumb"><strong>${esc(scopeTitle())}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>
     <div class="cards">${cards || '<div class="empty">Nothing here yet.<br>Tap + New to start.</div>'}</div>`;
@@ -182,17 +182,17 @@ function editorBarHtml(): string {
   const n = active();
   if (!n) return "";
   const trashed = n.deletedAt !== null;
-  const common = `<button class="back" id="back" title="Back">‹</button>`;
+  const common = `<button class="back icon-btn" id="back" title="Back">${icon("back")}</button>`;
   if (trashed) return `${common}<strong class="grow ttl" dir="auto">${esc(pageTitle(n))}</strong><button id="restore">Restore</button><button class="danger" id="purge">Delete forever</button>`;
   const title = n.kind === "ink" ? `<input id="title" class="ttl grow" dir="auto" placeholder="Page title" value="${esc(n.title ?? "")}">` : '<span class="grow"></span>';
   return `${common}${title}
-    <button id="rec" class="${rec.recording ? "rec-on" : ""}" title="${rec.recording ? "Stop recording" : "Record audio"}">${rec.recording ? `■ ${fmtTime(rec.elapsed)}` : "🎙"}</button>
-    ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">🎧 ${n.audio.length}</button>` : ""}
-    <button id="focus" class="${state.focus ? "on" : ""}" title="Hide the side panels">⤢</button>
-    <button id="move" title="Move to a notebook or folder">Move</button>
-    <button id="pin" class="${n.pinned ? "on" : ""}">Pin</button>
+    <button id="rec" class="${rec.recording ? "rec-on" : ""}" title="${rec.recording ? "Stop recording" : "Record audio"}">${rec.recording ? `${icon("stop", 16)}<span>${fmtTime(rec.elapsed)}</span>` : icon("mic")}</button>
+    ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">${icon("headphones")}<span>${n.audio.length}</span></button>` : ""}
+    <button id="focus" class="icon-btn ${state.focus ? "on" : ""}" title="Focus: hide the side panels">${icon("expand")}</button>
+    <button id="move" class="icon-btn" title="Move to a notebook or folder">${icon("folder")}</button>
+    <button id="pin" class="icon-btn ${n.pinned ? "on" : ""}" title="${n.pinned ? "Unpin" : "Pin"}">${icon("pin")}</button>
     ${n.kind === "text" ? `<button id="mode">${state.preview ? "Edit" : "Preview"}</button>` : ""}
-    <button class="danger" id="trash">Trash</button>`;
+    <button class="danger icon-btn" id="trash" title="Move to trash">${icon("trash")}</button>`;
 }
 
 function audioHtml(): string {
@@ -200,11 +200,11 @@ function audioHtml(): string {
   if (!n || !state.tapes || !n.audio?.length) return "";
   return n.audio
     .map((a) => `<div class="tape" data-tape="${a.id}">
-      <button data-play="${a.id}" title="Play">${playing?.id === a.id && !player.paused ? "❚❚" : "▶"}</button>
+      <button data-play="${a.id}" title="Play">${icon(playing?.id === a.id && !player.paused ? "pause" : "play", 16)}</button>
       <span class="tname" dir="auto">${esc(a.name)}</span>
       <span class="ttime" data-time="${a.id}">${playing?.id === a.id ? fmtTime(player.currentTime * 1000) + " / " : ""}${fmtTime(a.duration)}</span>
       <input type="range" min="0" max="${a.duration}" value="${playing?.id === a.id ? Math.round(player.currentTime * 1000) : 0}" data-seek="${a.id}" aria-label="Position">
-      <button data-tmenu="${a.id}" title="More">⋯</button></div>`)
+      <button data-tmenu="${a.id}" title="More">${icon("more")}</button></div>`)
     .join("") + (n.kind === "ink" ? '<p class="hint">Playing a recording replays the writing you did while it was recording.</p>' : "");
 }
 
@@ -271,13 +271,14 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
 }
 
 /* ---------- dialogs ---------- */
-function popMenu(x: number, y: number, items: [string, () => void | Promise<void>, boolean?][]) {
+type MenuItem = [string, () => void | Promise<void>, boolean?, string?];
+function popMenu(x: number, y: number, items: MenuItem[]) {
   document.querySelector(".ctx")?.remove();
   const m = document.createElement("div");
   m.className = "ctx";
-  items.forEach(([label, fn, danger]) => {
+  items.forEach(([label, fn, danger, ic]) => {
     const b = document.createElement("button");
-    b.textContent = label;
+    b.innerHTML = (ic ? icon(ic) : "") + `<span>${esc(label)}</span>`;
     if (danger) b.className = "danger";
     b.onclick = async () => { m.remove(); await fn(); };
     m.appendChild(b);
@@ -308,12 +309,12 @@ function choose<T>(title: string, options: { label: string; value: T; indent?: n
 
 type Dest = { folderId: string | null; notebookId: string | null };
 async function pickDestination(opts: { notebooks: boolean; exclude?: Set<string> }): Promise<Dest | undefined> {
-  const list: { label: string; value: Dest; indent: number }[] = [{ label: "🏠 Library (top level)", value: { folderId: null, notebookId: null }, indent: 0 }];
+  const list: { label: string; value: Dest; indent: number }[] = [{ label: "Library (top level)", value: { folderId: null, notebookId: null }, indent: 0 }];
   const walk = (parent: string | null, depth: number) => {
-    if (opts.notebooks) for (const b of notebooksIn(parent)) list.push({ label: `📓 ${b.name}`, value: { folderId: null, notebookId: b.id }, indent: depth });
+    if (opts.notebooks) for (const b of notebooksIn(parent)) list.push({ label: `Notebook: ${b.name}`, value: { folderId: null, notebookId: b.id }, indent: depth });
     for (const f of childFolders(parent)) {
       if (opts.exclude?.has(f.id)) continue;
-      list.push({ label: `📁 ${f.name}`, value: { folderId: f.id, notebookId: null }, indent: depth });
+      list.push({ label: f.name, value: { folderId: f.id, notebookId: null }, indent: depth });
       walk(f.id, depth + 1);
     }
   };
@@ -519,14 +520,14 @@ async function notebookMenu(id: string, x: number, y: number) {
 
 function openNew(x: number, y: number) {
   const s = state.scope;
-  const items: [string, () => void | Promise<void>][] = [
-    ["✍️ Freeform page (infinite canvas)", () => void newPage("ink")],
-    ["📄 Notebook page (choose layout and format)…", newSetupPage],
-    ["📝 Text note", () => void newPage("text")],
-    ["📥 Import PDF to annotate", importPdfPage],
+  const items: MenuItem[] = [
+    ["Notebook page…", newSetupPage, false, "notebook"],
+    ["Freeform canvas", () => void newPage("ink"), false, "freeform"],
+    ["Text note", () => void newPage("text"), false, "note"],
+    ["Import PDF", importPdfPage, false, "import"],
   ];
   if (s.kind !== "notebook") {
-    items.push(["📓 Notebook", newNotebook], ["📁 Folder", newFolder]);
+    items.push(["New notebook", newNotebook, false, "notebook"], ["New folder", newFolder, false, "folder"]);
   }
   popMenu(x, y, items);
 }

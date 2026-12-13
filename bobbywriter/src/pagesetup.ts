@@ -3,12 +3,13 @@
 import { FORMATS, newInkDoc, sizeFor, type Flow, type InkDoc, type Layout } from "./ink/doc";
 import { loadPrefs, savePrefs, setupOf } from "./ink/editor";
 import { TEMPLATES, type Template } from "./ink/templates";
+import { icon } from "./icons";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const LAYOUTS: [Layout, string, string, string][] = [
-  ["paged", "▤", "Pages", "Separate sheets, like a paper notebook. Exports page by page."],
-  ["endless", "⇣", "Endless page", "One page width that keeps growing down as you write."],
-  ["infinite", "∞", "Infinite canvas", "No edges. Pan and write in any direction."],
+  ["paged", "paged", "Pages", "Separate sheets, like a paper notebook. Exports page by page."],
+  ["endless", "endless", "Endless page", "One page width that keeps growing down as you write."],
+  ["infinite", "infinite", "Infinite canvas", "No edges. Pan and write in any direction."],
 ];
 
 /** Ask for a page setup and return a new ink document, or undefined if cancelled. */
@@ -25,20 +26,26 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
     };
     const draw = () => {
       const sheets = st.layout !== "infinite";
+      const keep = wrap.querySelector(".sheet")?.scrollTop ?? 0;
       wrap.innerHTML = `<div class="sheet setup">
         <h3>New page</h3>
-        <div class="layout-pick">${LAYOUTS.map(([id, ic, name, hint]) => `<button data-layout="${id}" class="${st.layout === id ? "on" : ""}"><b>${ic}</b><strong>${name}</strong><small>${hint}</small></button>`).join("")}</div>
+        <div class="layout-pick">${LAYOUTS.map(([id, ic, name, hint]) => `<button data-layout="${id}" class="${st.layout === id ? "on" : ""}">${icon(ic, 24)}<strong>${name}</strong><small>${hint}</small></button>`).join("")}</div>
         ${sheets ? `
         <h4>Format</h4>
         <div class="formats">${FORMATS.map((f) => `<button data-fmt="${f.id}" class="${st.format === f.id ? "on" : ""}" title="${f.id === "custom" ? "Your own size" : `${f.mm[0]} × ${f.mm[1]} mm`}">${preview(f.id)}<span>${esc(f.name)}</span></button>`).join("")}</div>
         ${st.format === "custom" ? `<div class="seg custom-mm"><label>Width <input type="number" min="30" max="2000" value="${st.mm[0]}" data-mm="0"> mm</label><label>Height <input type="number" min="30" max="2000" value="${st.mm[1]}" data-mm="1"> mm</label></div>` : ""}
-        <div class="seg"><button data-orient="p" class="${st.landscape ? "" : "on"}">▯ Portrait</button><button data-orient="l" class="${st.landscape ? "on" : ""}">▭ Landscape</button></div>
+        <div class="seg"><button data-orient="p" class="${st.landscape ? "" : "on"}">${icon("portrait")} Portrait</button><button data-orient="l" class="${st.landscape ? "on" : ""}">${icon("landscape")} Landscape</button></div>
         <h4>Paper</h4>
         <select data-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === st.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
-        ${st.layout === "paged" ? `<h4>Scroll</h4><div class="seg"><button data-flow="vertical" class="${st.flow === "vertical" ? "on" : ""}">⇕ Vertical</button><button data-flow="horizontal" class="${st.flow === "horizontal" ? "on" : ""}">⇔ Horizontal</button></div>` : ""}
-        ` : `<p class="hint">Background and paper color are in the page's ⋯ menu.</p>`}
+        ${st.layout === "paged" ? `<h4>Scroll</h4><div class="seg"><button data-flow="vertical" class="${st.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${st.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>` : ""}
+        ` : `<p class="hint">Background and paper color are in the page's More menu.</p>`}
         <div class="seg end"><button class="cancel">Cancel</button><button class="primary" data-create>Create</button></div>
       </div>`;
+      const sheetEl = wrap.querySelector<HTMLElement>(".sheet")!;
+      sheetEl.scrollTop = keep;
+      // Pop in once; later redraws (every option click) must not replay the animation.
+      if (wrap.dataset.shown) sheetEl.style.animation = "none";
+      wrap.dataset.shown = "1";
     };
     draw();
     document.body.appendChild(wrap);

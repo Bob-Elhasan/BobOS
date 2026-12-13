@@ -15,6 +15,7 @@ import { cleanUp, shapeStroke, type ShapeKind } from "./shapes";
 import type { Template } from "./templates";
 import { buildToolbar, type Toolbar } from "./toolbar";
 import { storeFile } from "../db";
+import { icon } from "../icons";
 
 export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "hand" | "laser";
 export interface Favorite { brush: BrushId; color: string; color2: string; size: number }
@@ -154,8 +155,8 @@ export class InkEditor {
     this.el.className = "ink";
     this.el.innerHTML = `<div class="ink-stage"><canvas class="ink-base"></canvas><canvas class="ink-over"></canvas></div>
       <div class="ink-zoom" hidden><canvas></canvas><div class="zb-btns">
-        <button data-zb="left" title="Move left">⟵</button><button data-zb="right" title="Move right">⟶</button>
-        <button data-zb="newline" title="Next line">↵</button><button data-zb="close" title="Close zoom box">✕</button></div></div>
+        <button data-zb="left" title="Move left">${icon("left")}</button><button data-zb="right" title="Move right">${icon("right")}</button>
+        <button data-zb="newline" title="Next line">${icon("enter")}</button><button data-zb="close" title="Close zoom box">${icon("close")}</button></div></div>
       <div class="ink-selbar" hidden></div><div class="ink-toast" hidden></div>`;
     host.appendChild(this.el);
     this.stage = this.el.querySelector(".ink-stage")!;
@@ -629,7 +630,7 @@ export class InkEditor {
     this.el.classList.toggle("dark", p.dark);
     this.el.classList.toggle("paged", hasSheets(this.doc));
     if (hasSheets(this.doc)) {
-      st.backgroundColor = p.dark ? "#0b0d12" : "#c9d4e6";
+      st.backgroundColor = p.dark ? "#101216" : "#e7e9ee";
       st.backgroundImage = "none";
       return;
     }
@@ -850,7 +851,7 @@ export class InkEditor {
     const ctx = this.stripCanvas.getContext("2d")!;
     const p = PAPERS[this.doc.paper];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = hasSheets(this.doc) ? "#c9d4e6" : p.bg;
+    ctx.fillStyle = hasSheets(this.doc) ? "#e7e9ee" : p.bg;
     ctx.fillRect(0, 0, this.stripCanvas.width, this.stripCanvas.height);
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, -z.x * sc * dpr, -z.y * sc * dpr);
     if (!hasSheets(this.doc) && this.doc.bg !== "blank") {
@@ -1570,19 +1571,21 @@ export class InkEditor {
   }
   private buildSelbar() {
     const items: [string, string, () => void][] = [
-      ["Duplicate", "⧉", () => this.duplicateSel()],
-      ["Copy", "⎘", () => this.copySel()],
-      ["Cut", "✂", () => { this.copySel(); this.deleteSel(); }],
-      ["Recolor with current color", "◐", () => this.recolorSel()],
-      ["Clean up into shapes", "✨", () => this.straightenSel()],
-      ["Bring to front", "⇧", () => this.toFront()],
-      ["Move to layer", "☰", () => this.bar.openLayersFor()],
-      ["Delete", "🗑", () => this.deleteSel()],
-      ["Done", "✓", () => this.deselect()],
+      ["Duplicate", "duplicate", () => this.duplicateSel()],
+      ["Copy", "copy", () => this.copySel()],
+      ["Cut", "cut", () => { this.copySel(); this.deleteSel(); }],
+      ["Recolor with current color", "recolor", () => this.recolorSel()],
+      ["Clean up into shapes", "wand", () => this.straightenSel()],
+      ["Bring to front", "front", () => this.toFront()],
+      ["Move to layer", "layers", () => this.bar.openLayersFor()],
+      ["Delete", "trash", () => this.deleteSel()],
+      ["Done", "check", () => this.deselect()],
     ];
     for (const [title, label, fn] of items) {
       const b = document.createElement("button");
-      b.title = title; b.textContent = label;
+      b.title = title; b.innerHTML = icon(label, 19);
+      if (label === "trash") b.className = "danger";
+      if (label === "check") b.className = "done";
       b.addEventListener("pointerdown", (e) => e.stopPropagation());
       b.addEventListener("click", fn);
       this.selbar.appendChild(b);

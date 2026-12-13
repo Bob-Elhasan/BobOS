@@ -4,14 +4,14 @@ import type { Pt, Recognized } from "./geometry";
 export type ShapeKind = "auto" | "line" | "arrow" | "rect" | "ellipse" | "triangle" | "diamond" | "star";
 
 export const SHAPES: { id: ShapeKind; name: string; icon: string }[] = [
-  { id: "auto", name: "Auto (draw freehand)", icon: "✨" },
-  { id: "line", name: "Line", icon: "╱" },
-  { id: "arrow", name: "Arrow", icon: "➔" },
-  { id: "rect", name: "Rectangle", icon: "▭" },
-  { id: "ellipse", name: "Ellipse", icon: "◯" },
-  { id: "triangle", name: "Triangle", icon: "△" },
-  { id: "diamond", name: "Diamond", icon: "◇" },
-  { id: "star", name: "Star", icon: "☆" },
+  { id: "auto", name: "Auto (draw freehand)", icon: "wand" },
+  { id: "line", name: "Line", icon: "line" },
+  { id: "arrow", name: "Arrow", icon: "arrow" },
+  { id: "rect", name: "Rectangle", icon: "rect" },
+  { id: "ellipse", name: "Ellipse", icon: "ellipse" },
+  { id: "triangle", name: "Triangle", icon: "triangle" },
+  { id: "diamond", name: "Diamond", icon: "diamond" },
+  { id: "star", name: "Star", icon: "star" },
 ];
 
 export interface Template { brush: BrushId; color: string; color2?: string; size: number; fill?: string; layer?: string }

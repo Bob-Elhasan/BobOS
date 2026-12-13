@@ -3,6 +3,7 @@ import { FORMATS, PAPERS, formatName, hasSheets, type Bg, type Paper } from "./d
 import { STICKERS, type InkEditor, type Tool } from "./editor";
 import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
+import { icon } from "../icons";
 import { TEMPLATES, type Template } from "./templates";
 
 export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void }
@@ -13,8 +14,8 @@ export const PALETTE = [
 ];
 
 const TOOLS: [Tool, string, string][] = [
-  ["pen", "✒️", "Pen"], ["eraser", "🧽", "Eraser"], ["lasso", "⭕", "Lasso"], ["shape", "△", "Shapes"],
-  ["text", "𝐓", "Text"], ["sticker", "⭐", "Sticker"], ["hand", "✋", "Pan"], ["laser", "🔴", "Laser"],
+  ["pen", "pen", "Pen"], ["eraser", "eraser", "Eraser"], ["lasso", "lasso", "Lasso"], ["shape", "shapes", "Shapes"],
+  ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
 ];
 const BGS: [Bg, string][] = [["blank", "Blank"], ["ruled", "Ruled"], ["grid", "Grid"], ["dots", "Dots"]];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -25,7 +26,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   wrap.innerHTML = `
     <div class="ink-pop" hidden></div>
     <div class="ink-bar">
-      <div class="ink-group tools">${TOOLS.map(([t, ic, l]) => `<button data-tool="${t}" title="${l}"><span class="ic">${ic}</span><span class="lbl">${l}</span></button>`).join("")}</div>
+      <div class="ink-group tools">${TOOLS.map(([t, ic, l]) => `<button data-tool="${t}" title="${l}"><span class="ic">${icon(ic, 20)}</span><span class="lbl">${l}</span></button>`).join("")}</div>
       <div class="ink-group">
         <button data-pop="color" class="swatch-btn" title="Color"><span class="sw"></span></button>
         <input type="range" class="size" title="Size" />
@@ -33,14 +34,15 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       </div>
       <div class="ink-group favs"></div>
       <div class="ink-group">
-        <button data-act="ruler" title="Ruler (R)">📏</button>
-        <button data-act="zoom" title="Zoom box for small writing (Z)">🔍</button>
-        <button data-pop="insert" title="Insert image, PDF, recognized text">＋</button>
-        <button data-pop="layers" title="Layers">☰</button>
-        <button data-pop="sheets" class="paged-only" title="Pages">📄</button>
-        <button data-act="undo" title="Undo (Ctrl+Z, or tap with two fingers)">↶</button>
-        <button data-act="redo" title="Redo (Ctrl+Shift+Z, or tap with three fingers)">↷</button>
-        <button data-pop="menu" title="Page, input and export">⋯</button>
+        <button data-act="ruler" title="Ruler (R)">${icon("ruler", 20)}</button>
+        <button data-act="zoom" title="Zoom box for small writing (Z)">${icon("zoom", 20)}</button>
+        <button data-pop="insert" title="Insert image, PDF, recognized text">${icon("plus", 20)}</button>
+        <button data-pop="layers" title="Layers">${icon("layers", 20)}</button>
+        <button data-pop="sheets" class="paged-only" title="Pages">${icon("pages", 20)}</button>
+        <span class="sep"></span>
+        <button data-act="undo" title="Undo (Ctrl+Z, or tap with two fingers)">${icon("undo", 20)}</button>
+        <button data-act="redo" title="Redo (Ctrl+Shift+Z, or tap with three fingers)">${icon("redo", 20)}</button>
+        <button data-pop="menu" title="Page, input and export">${icon("more", 20)}</button>
       </div>
     </div>
     <input type="file" class="file-img" accept="image/*" hidden>
@@ -61,8 +63,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     const p = ed.prefs;
     wrap.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === p.tool));
     wrap.querySelector<HTMLElement>('[data-tool="pen"] .lbl')!.textContent = brushDef(p.brush).name;
-    wrap.querySelector<HTMLElement>('[data-tool="shape"] .ic')!.textContent = SHAPES.find((s) => s.id === p.shape)!.icon;
-    wrap.querySelector<HTMLElement>('[data-tool="sticker"] .ic')!.textContent = p.sticker;
+    wrap.querySelector<HTMLElement>('[data-tool="shape"] .ic')!.innerHTML = icon(p.shape === "auto" ? "shapes" : SHAPES.find((s) => s.id === p.shape)!.icon, 20);
     const sw = wrap.querySelector<HTMLElement>(".sw")!;
     const b = brushDef(p.brush);
     sw.style.background = b.fixedColor ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"
@@ -81,7 +82,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     wrap.querySelector<HTMLElement>('[data-pop="sheets"]')!.hidden = ed.layout !== "paged";
     wrap.querySelector<HTMLElement>(".favs")!.innerHTML =
       p.favorites.map((f, i) => `<button class="fav" data-fav="${i}" title="${brushDef(f.brush).name} (hold to remove)"><i style="background:${f.color}; width:${Math.min(6 + f.size, 22)}px; height:${Math.min(6 + f.size, 22)}px"></i></button>`).join("") +
-      `<button data-act="addfav" title="Save the current pen as a favorite">☆</button>`;
+      `<button data-act="addfav" title="Save the current pen as a favorite">${icon("star", 18)}</button>`;
     bar.classList.toggle("locked", ed.locked);
   }
 
@@ -103,12 +104,12 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       <select data-fmt>${groups.map((g) => `<optgroup label="${g}">${FORMATS.filter((f) => f.group === g).map((f) =>
         `<option value="${f.id}" ${f.id === fmt ? "selected" : ""}>${f.name}${f.id === "custom" ? "" : ` (${f.mm[0]} × ${f.mm[1]} mm)`}</option>`).join("")}</optgroup>`).join("")}</select>
       ${fmt === "custom" ? `<div class="seg custom-mm"><label>W <input type="number" min="30" max="2000" value="${p.customMm[0]}" data-mm="0"> mm</label><label>H <input type="number" min="30" max="2000" value="${p.customMm[1]}" data-mm="1"> mm</label></div>` : ""}
-      <div class="seg"><button data-orient="p" class="${p.landscape ? "" : "on"}">▯ Portrait</button><button data-orient="l" class="${p.landscape ? "on" : ""}">▭ Landscape</button></div>
+      <div class="seg"><button data-orient="p" class="${p.landscape ? "" : "on"}">${icon("portrait")} Portrait</button><button data-orient="l" class="${p.landscape ? "on" : ""}">${icon("landscape")} Landscape</button></div>
       ${ed.layout === "paged"
         ? `<div class="seg"><button data-act="fmt-this">Apply to this page</button><button data-act="fmt-all">Apply to all pages</button></div>
            <div class="note">This page: ${esc(cur ? formatName(cur) : "")}. New pages use the format above.</div>
            <div class="pop-title">Scroll</div>
-           <div class="seg"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">⇕ Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">⇔ Horizontal</button></div>`
+           <div class="seg"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>`
         : `<div class="pop-title">Paper template</div><select data-endless-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === cur?.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
            <div class="note">The page is ${esc(cur ? formatName(cur) : "")} wide and adds room below as you write. PDF export cuts it into pages of this format.</div>`}`;
   };
@@ -135,7 +136,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <label class="row">Custom <input type="color" data-custom value="${cur}" /></label>`;
     } else if (kind === "shapes") {
       html = `<div class="pop-title">Shapes (drawn with the current ink)</div>
-        <div class="shape-grid">${SHAPES.map((s) => `<button class="${s.id === p.shape ? "on" : ""}" data-shape="${s.id}"><span>${s.icon}</span>${s.name}</button>`).join("")}</div>
+        <div class="shape-grid">${SHAPES.map((s) => `<button class="${s.id === p.shape ? "on" : ""}" data-shape="${s.id}">${icon(s.icon, 20)}${s.name}</button>`).join("")}</div>
         ${toggleRow("shapeFill", p.shapeFill, "Fill closed shapes")}
         ${toggleRow("snap", p.snap, "Snap shapes to the grid")}
         <div class="note">Auto: draw freehand and it becomes a clean line, rectangle, ellipse or polygon. With the pen, hold at the end of a stroke to do the same.</div>`;
@@ -148,23 +149,23 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <div class="note">Tap the page to place. Select with the lasso to move or resize.</div>`;
     } else if (kind === "insert") {
       html = `<div class="pop-title">Insert</div>
-        <div class="seg"><button data-act="img">🖼 Image</button><button data-act="pdf">📄 PDF pages</button><button data-act="ocr">🔤 Recognize text</button></div>
+        <div class="seg"><button data-act="img">${icon("image")} Image</button><button data-act="pdf">${icon("file")} PDF pages</button><button data-act="ocr">${icon("scan")} Recognize text</button></div>
         <div class="note">Recognize text reads the selection, or the whole page, in English and Arabic.</div>`;
     } else if (kind === "layers") {
       const layers = ed.layers.slice().reverse();
       html = `<div class="pop-title">Layers (top first)</div><div class="layers">${layers.map((l) => `
         <div class="layer${l.id === ed.activeLayer ? " on" : ""}">
           <button data-layer-act="active" data-id="${l.id}" class="lname">${esc(l.name)}</button>
-          <button data-layer-act="vis" data-id="${l.id}" title="Show or hide">${l.visible ? "👁" : "🚫"}</button>
-          <button data-layer-act="lock" data-id="${l.id}" title="Lock">${l.locked ? "🔒" : "🔓"}</button>
-          <button data-layer-act="up" data-id="${l.id}" title="Up">▲</button>
-          <button data-layer-act="down" data-id="${l.id}" title="Down">▼</button>
-          <button data-layer-act="rename" data-id="${l.id}" title="Rename">✎</button>
-          ${ed.hasSelection ? `<button data-layer-act="moveto" data-id="${l.id}" title="Move selection here">⇢</button>` : ""}
-          <button data-layer-act="del" data-id="${l.id}" class="danger" title="Delete layer and its content">🗑</button>
+          <button data-layer-act="vis" data-id="${l.id}" title="Show or hide">${icon(l.visible ? "eye" : "eyeOff", 16)}</button>
+          <button data-layer-act="lock" data-id="${l.id}" title="Lock">${icon(l.locked ? "lock" : "unlock", 16)}</button>
+          <button data-layer-act="up" data-id="${l.id}" title="Up">${icon("up", 16)}</button>
+          <button data-layer-act="down" data-id="${l.id}" title="Down">${icon("down", 16)}</button>
+          <button data-layer-act="rename" data-id="${l.id}" title="Rename">${icon("edit", 16)}</button>
+          ${ed.hasSelection ? `<button data-layer-act="moveto" data-id="${l.id}" title="Move selection here">${icon("moveTo", 16)}</button>` : ""}
+          <button data-layer-act="del" data-id="${l.id}" class="danger" title="Delete layer and its content">${icon("trash", 16)}</button>
         </div>`).join("")}</div>
         <div class="seg"><button data-act="addlayer">+ New layer</button></div>
-        <div class="note">New ink goes on the highlighted layer. ${ed.hasSelection ? "⇢ moves the current selection to that layer." : ""}</div>`;
+        <div class="note">New ink goes on the highlighted layer. ${ed.hasSelection ? "The arrow moves the current selection to that layer." : ""}</div>`;
     } else if (kind === "sheets") {
       const cur = ed.currentSheet();
       html = `<div class="pop-title">Pages</div><div class="sheets">${ed.sheets.map((s, i) => `
@@ -173,20 +174,21 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
           <div class="sheet-btns">
             <small class="fmt">${esc(formatName(s))}</small>
             <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === s.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
-            <div class="seg"><button data-sheet-act="up" data-i="${i}">▲</button><button data-sheet-act="down" data-i="${i}">▼</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">+</button><button data-sheet-act="del" data-i="${i}" class="danger">🗑</button></div>
+            <div class="seg"><button data-sheet-act="up" data-i="${i}" title="Move up">${icon("up", 16)}</button><button data-sheet-act="down" data-i="${i}" title="Move down">${icon("down", 16)}</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">${icon("plus", 16)}</button><button data-sheet-act="del" data-i="${i}" class="danger" title="Delete page">${icon("trash", 16)}</button></div>
           </div>
         </div>`).join("")}</div>
-        <div class="note">New pages: ${esc(FORMATS.find((f) => f.id === p.pageFormat)?.name ?? "A4")} ${p.landscape ? "landscape" : "portrait"}. Change it in ⋯ Page setup.</div>`;
+        <div class="note">New pages: ${esc(FORMATS.find((f) => f.id === p.pageFormat)?.name ?? "A4")} ${p.landscape ? "landscape" : "portrait"}. Change it under More, Page layout.</div>`;
     } else if (kind === "menu") {
       html = `
         <div class="pop-title">Page layout</div>
         <div class="seg layouts">
-          <button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}"><b>∞</b> Infinite canvas<small>No edges, any direction</small></button>
-          <button data-layout="endless" class="${ed.layout === "endless" ? "on" : ""}"><b>⇣</b> Endless page<small>Page width, grows as you write</small></button>
-          <button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}"><b>▤</b> Pages<small>Separate sheets, PDF ready</small></button>
+          <button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}">${icon("infinite", 22)}<b>Infinite canvas</b><small>No edges, any direction</small></button>
+          <button data-layout="endless" class="${ed.layout === "endless" ? "on" : ""}">${icon("endless", 22)}<b>Endless page</b><small>Page width, grows as you write</small></button>
+          <button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}">${icon("paged", 22)}<b>Pages</b><small>Separate sheets, PDF ready</small></button>
         </div>
         ${hasSheets(ed.document) ? pageSetupHtml() : ""}
         ${ed.layout === "infinite" ? `<div class="pop-title">Background</div><div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
+        <div class="pop-title">Paper</div>
         <div class="seg">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}"><i style="background:${PAPERS[id].bg}"></i>${PAPERS[id].name}</button>`).join("")}</div>
         <div class="pop-title">Input</div>
         ${toggleRow("fingerDraws", p.fingerDraws, "Finger draws (off: finger pans, pen draws)")}
@@ -197,7 +199,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <div class="seg"><button data-act="zout">−</button><button data-act="zin">+</button><button data-act="z100">Reset</button><button data-act="fit">Fit</button></div>
         <div class="pop-title">Page</div>
         <div class="seg">
-          <button data-act="lock">${ed.locked ? "🔓 Unlock page" : "🔒 Lock page"}</button>
+          <button data-act="lock">${ed.locked ? `${icon("unlock")} Unlock page` : `${icon("lock")} Lock page`}</button>
           <button data-act="paste" ${ed.clipboardSize ? "" : "disabled"}>Paste</button>
           <button data-act="png">Export PNG</button><button data-act="pdfout">Export PDF</button>
           <button data-act="clear" class="danger">Clear page</button></div>
