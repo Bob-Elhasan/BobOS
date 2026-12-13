@@ -13,6 +13,7 @@ import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
 import { openSettings, startAutoSync } from "./settings";
 import { openStylus } from "./stylus-ui";
+import { ask, askText, tell } from "./dialogs";
 import type { Folder, Note, Notebook } from "./types";
 
 type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
@@ -385,7 +386,7 @@ async function busy<T>(title: string, work: (say: (m: string) => void) => Promis
   try {
     return await work((m) => (status.textContent = m));
   } catch (e) {
-    alert(`${title} failed: ${(e as Error).message}`);
+    void tell(`${title} failed`, (e as Error).message);
     return undefined;
   } finally {
     wrap.remove();
@@ -393,7 +394,7 @@ async function busy<T>(title: string, work: (say: (m: string) => void) => Promis
 }
 
 async function newNotebook() {
-  const name = prompt("Notebook name")?.trim();
+  const name = await askText("New notebook", "", { placeholder: "Notebook name" });
   if (!name) return;
   const b: Notebook = { id: uid(), name, color: NB_COLORS[state.notebooks.length % NB_COLORS.length], folderId: currentFolderId(), updatedAt: now(), deletedAt: null };
   state.notebooks.push(b);
@@ -402,7 +403,7 @@ async function newNotebook() {
   render();
 }
 async function newFolder() {
-  const name = prompt("Folder name")?.trim();
+  const name = await askText("New folder", "", { placeholder: "Folder name" });
   if (!name) return;
   const f: Folder = { id: uid(), name, parentId: currentFolderId(), updatedAt: now(), deletedAt: null };
   state.folders.push(f);
@@ -429,7 +430,7 @@ async function pageMenu(id: string, x: number, y: number) {
     ["Restore", () => restore(n)],
     ["Delete forever", () => purge(n), true],
   ] : [
-    ["Rename", async () => { const t = prompt("Page name", n.title ?? pageTitle(n))?.trim(); if (t !== undefined) { await touchPage(n, { title: t }); render(["list", "bar"]); } }],
+    ["Rename", async () => { const t = await askText("Rename page", n.title ?? pageTitle(n), { ok: "Rename" }); if (t !== null) { await touchPage(n, { title: t }); render(["list", "bar"]); } }],
     [n.pinned ? "Unpin" : "Pin", async () => { await touchPage(n, { pinned: !n.pinned }); render(["list", "bar"]); }],
     ["Move…", () => movePage(n)],
     ["Move to trash", () => trash(n), true],
@@ -449,7 +450,7 @@ async function restore(n: Note) {
   render();
 }
 async function purge(n: Note) {
-  if (!confirm("Delete this page forever?")) return;
+  if (!(await ask("Delete this page forever?", { message: "It cannot be restored.", ok: "Delete", danger: true }))) return;
   state.notes = state.notes.filter((x) => x.id !== n.id);
   await purgeNote(n.id);
   await dropBlobs(n);
@@ -472,14 +473,14 @@ async function folderMenu(id: string, x: number, y: number) {
   const f = folderOf(id);
   if (!f) return;
   popMenu(x, y, [
-    ["Rename", async () => { const t = prompt("Folder name", f.name)?.trim(); if (t) { f.name = t; f.updatedAt = now(); await saveFolder(f); render(); } }],
+    ["Rename", async () => { const t = await askText("Rename folder", f.name, { ok: "Rename" }); if (t) { f.name = t; f.updatedAt = now(); await saveFolder(f); render(); } }],
     ["Move…", async () => {
       const d = await pickDestination({ notebooks: false, exclude: descendants(f.id) });
       if (!d) return;
       f.parentId = d.folderId; f.updatedAt = now(); await saveFolder(f); render();
     }],
     ["Delete folder (keeps contents)", async () => {
-      if (!confirm(`Delete folder "${f.name}"? Its contents move up one level.`)) return;
+      if (!(await ask(`Delete folder "${f.name}"?`, { message: "Its contents move up one level.", ok: "Delete folder", danger: true }))) return;
       for (const c of state.folders) if (c.parentId === f.id) { c.parentId = f.parentId; c.updatedAt = now(); await saveFolder(c); }
       for (const b of state.notebooks) if (b.folderId === f.id) { b.folderId = f.parentId; b.updatedAt = now(); await saveNotebook(b); }
       for (const p of state.notes) if (p.folderId === f.id && p.notebookId === null) { p.folderId = f.parentId; await saveNote(p); }
@@ -493,7 +494,7 @@ async function notebookMenu(id: string, x: number, y: number) {
   const b = notebookOf(id);
   if (!b) return;
   popMenu(x, y, [
-    ["Rename", async () => { const t = prompt("Notebook name", b.name)?.trim(); if (t) { b.name = t; b.updatedAt = now(); await saveNotebook(b); render(); } }],
+    ["Rename", async () => { const t = await askText("Rename notebook", b.name, { ok: "Rename" }); if (t) { b.name = t; b.updatedAt = now(); await saveNotebook(b); render(); } }],
     ["Change color", async () => {
       const c = await choose("Cover color", NB_COLORS.map((v) => ({ label: v, value: v })));
       if (c) { b.color = c; b.updatedAt = now(); await saveNotebook(b); render(); }
@@ -509,7 +510,7 @@ async function notebookMenu(id: string, x: number, y: number) {
     }],
     ["Delete notebook and its pages", async () => {
       const pages = pagesOf(b.id);
-      if (!confirm(`Delete "${b.name}" and move its ${pages.length} pages to the trash?`)) return;
+      if (!(await ask(`Delete "${b.name}"?`, { message: pages.length ? `Its ${pages.length === 1 ? "page moves" : `${pages.length} pages move`} to the trash.` : "It has no pages.", ok: "Delete notebook", danger: true }))) return;
       for (const p of pages) await touchPage(p, { deletedAt: now() });
       b.deletedAt = now(); await saveNotebook(b);
       if (state.scope.kind === "notebook" && state.scope.id === b.id) state.scope = { kind: "folder", id: b.folderId };
@@ -576,7 +577,7 @@ async function toggleRecording(n: Note) {
     try {
       await rec.start();
     } catch (e) {
-      return alert(`Could not start recording: ${(e as Error).message}`);
+      return void tell("Could not start recording", (e as Error).message);
     }
     recTick = window.setInterval(() => render(["bar"]), 1000);
     render(["bar"]);
@@ -607,7 +608,7 @@ async function play(n: Note, id: string) {
     return render(["bar"]);
   }
   const b = await getBlob(r.blob);
-  if (!b) return alert("This recording's audio is not on this device yet. Sync to download it.");
+  if (!b) return void tell("Recording not on this device yet", "Sync to download it.");
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(b.data);
   playing = r;
@@ -631,7 +632,7 @@ function tapeMenu(n: Note, id: string, r: DOMRect) {
   if (!a) return;
   popMenu(r.left, r.bottom + 4, [
     ["Rename", async () => {
-      const t = prompt("Recording name", a.name)?.trim();
+      const t = await askText("Rename recording", a.name, { ok: "Rename" });
       if (t) { a.name = t; await touchPage(n, { audio: [...n.audio!] }); render(["bar"]); }
     }],
     ["Save audio file", async () => {
@@ -639,7 +640,7 @@ function tapeMenu(n: Note, id: string, r: DOMRect) {
       if (b) await saveFile(`${a.name.replace(/[^\p{L}\p{N} _-]+/gu, "-")}.${a.type.includes("mp4") ? "m4a" : "webm"}`, b.data);
     }],
     ["Delete recording", async () => {
-      if (!confirm(`Delete "${a.name}"?`)) return;
+      if (!(await ask(`Delete "${a.name}"?`, { ok: "Delete", danger: true }))) return;
       if (playing?.id === a.id) stopPlayback();
       await touchPage(n, { audio: n.audio!.filter((x) => x.id !== a.id) });
       await dropBlobs({ audio: [a] });
@@ -759,7 +760,7 @@ root.addEventListener("click", async (e) => {
     const r = el.getBoundingClientRect();
     openNew(r.left, r.bottom + 6);
   } else if (el.id === "empty-trash") {
-    if (!confirm("Delete everything in the trash forever?")) return;
+    if (!(await ask("Empty the trash?", { message: "Everything in it is deleted forever.", ok: "Empty trash", danger: true }))) return;
     const gone = state.notes.filter((x) => x.deletedAt !== null);
     state.notes = state.notes.filter((x) => x.deletedAt === null);
     for (const p of gone) { await purgeNote(p.id); await dropBlobs(p); }

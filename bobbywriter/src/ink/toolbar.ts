@@ -3,6 +3,7 @@ import { FORMATS, PAPERS, formatName, hasSheets, type Bg, type Paper } from "./d
 import { STICKERS, type InkEditor, type Tool } from "./editor";
 import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
+import { ask, askText } from "../dialogs";
 import { icon } from "../icons";
 import { TEMPLATES, type Template } from "./templates";
 
@@ -246,7 +247,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     if (f) {
       favHold = window.setTimeout(() => {
         favHold = -1;
-        if (confirm("Remove this favorite pen?")) ed.removeFavorite(+f.dataset.fav!);
+        void ask("Remove this favorite pen?", { ok: "Remove", danger: true }).then((ok) => ok && ed.removeFavorite(+f.dataset.fav!));
       }, 600);
     }
   });
@@ -300,8 +301,8 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "up") ed.moveLayer(id, 1);
       else if (a === "down") ed.moveLayer(id, -1);
       else if (a === "moveto") ed.moveSelectionToLayer(id);
-      else if (a === "rename") { const n = prompt("Layer name", l.name)?.trim(); if (n) ed.updateLayer(id, { name: n }); }
-      else if (a === "del" && confirm(`Delete "${l.name}" and everything on it?`)) ed.deleteLayer(id);
+      else if (a === "rename") { void askText("Rename layer", l.name, { ok: "Rename" }).then((n) => { if (n) { ed.updateLayer(id, { name: n }); rerender(); } }); }
+      else if (a === "del") { void ask(`Delete "${l.name}"?`, { message: "Everything on this layer goes with it. You can undo.", ok: "Delete layer", danger: true }).then((ok) => { if (ok) { ed.deleteLayer(id); rerender(); } }); }
       rerender();
     } else if (d.sheetAct) {
       const i = +d.i!;
@@ -311,7 +312,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "down") ed.moveSheet(i, 1);
       else if (a === "add") {
         ed.addSheet(i, ed.sheets[i]?.template);
-      } else if (a === "del" && confirm(`Delete page ${i + 1} and everything on it?`)) ed.deleteSheet(i);
+      } else if (a === "del") { void ask(`Delete page ${i + 1}?`, { message: "Everything on it goes too. You can undo.", ok: "Delete page", danger: true }).then((ok) => { if (ok) { ed.deleteSheet(i); rerender(); } }); }
       rerender();
     } else if (d.act) {
       const a = d.act;
@@ -335,7 +336,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "pdf") { closePop(); filePdf.click(); }
       else if (a === "stylus") { closePop(); root.dispatchEvent(new CustomEvent("open-stylus", { bubbles: true })); }
       else if (a === "ocr") { closePop(); root.dispatchEvent(new CustomEvent("ink-ocr", { bubbles: true })); }
-      else if (a === "clear") { if (confirm("Clear everything on this page? You can undo it.")) { ed.clearPage(); closePop(); } }
+      else if (a === "clear") { closePop(); void ask("Clear this page?", { message: "Everything on it is removed. You can undo.", ok: "Clear page", danger: true }).then((ok) => ok && ed.clearPage()); }
     } else if (d.toggle) ed.setPref(d.toggle as "fingerDraws", (el as HTMLInputElement).checked as never);
   });
   wrap.addEventListener("change", (e) => {
