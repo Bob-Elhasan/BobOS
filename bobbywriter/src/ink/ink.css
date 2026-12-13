@@ -86,3 +86,7 @@
 
 .ink:not(.paged) .paged-only { display: none; }
 .ink-bar.locked [data-tool]:not([data-tool="hand"]):not([data-tool="laser"]) { opacity: 0.4; }
+.seg.layouts { display: grid; grid-template-columns: repeat(3, 1fr); }
+.ink-pop select { width: 100%; font: inherit; padding: 6px 8px; border: 2px solid var(--navy); border-radius: 10px; background: #fff; }
+.sheet-btns .fmt { color: var(--dim); font-weight: 600; }
+.custom-mm input { width: 80px; font: inherit; padding: 4px 6px; border: 2px solid var(--navy); border-radius: 8px; }

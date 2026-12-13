@@ -1,8 +1,8 @@
 import { brushDef, drawStroke, withAlpha, type BrushId, type Stroke } from "./brushes";
 import {
-  GRID, PAPERS, SHEET_GAP, SHEET_SIZES, blobIds, contentBox, drawObject, layerOf, newSheet, objBox, renderScene,
-  renderToCanvas, sheetRects, strokeBox, textFont, wrapText,
-  type InkDoc, type Layer, type PageObject, type Sheet,
+  GRID, PAPERS, SHEET_GAP, blobIds, contentBox, drawObject, fitEndless, hasSheets, layerOf, objBox, renderScene,
+  renderToCanvas, sheetFrom, sheetIndexAt, sheetRects, sizeFor, strokeBox, textFont, wrapText,
+  type Flow, type InkDoc, type Layer, type PageObject, type PageSetup, type Sheet,
 } from "./doc";
 import {
   bboxOf, boxesOverlap, circleHitsStroke, eraseSplit, isClosedLoop, pointInPoly, recognizeShape, shareInside,
@@ -38,6 +38,12 @@ export interface Prefs {
   favorites: Favorite[];
   sticker: string;
   textSize: number;
+  /** Page setup for new notebook pages and new sheets. */
+  pageFormat: string;
+  landscape: boolean;
+  customMm: [number, number];
+  pageTemplate: Template;
+  flow: Flow;
 }
 
 const PREF_KEY = "bobbywriter-ink";
@@ -45,7 +51,13 @@ const DEFAULTS: Prefs = {
   tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22, eraserMode: "stroke",
   shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true,
   curve: "linear", favorites: [], sticker: "⭐", textSize: 22,
+  pageFormat: "a4", landscape: false, customMm: [210, 297], pageTemplate: "ruled", flow: "vertical",
 };
+export const setupOf = (p: Pick<Prefs, "pageFormat" | "landscape" | "customMm" | "pageTemplate">): PageSetup =>
+  ({ format: p.pageFormat, landscape: p.landscape, template: p.pageTemplate, custom: p.customMm });
+export function savePrefs(patch: Partial<Prefs>) {
+  localStorage.setItem(PREF_KEY, JSON.stringify({ ...loadPrefs(), ...patch }));
+}
 export const loadPrefs = (): Prefs => {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") };
@@ -54,7 +66,7 @@ export const loadPrefs = (): Prefs => {
   }
 };
 
-interface Snapshot { strokes: Stroke[]; objects: PageObject[]; layers: Layer[]; sheets: Sheet[] }
+interface Snapshot { strokes: Stroke[]; objects: PageObject[]; layers: Layer[]; sheets: Sheet[]; layout: InkDoc["layout"]; flow: Flow }
 interface Sel { ids: Set<string>; box: Box; dx: number; dy: number; sc: number }
 interface Ruler { cx: number; cy: number; a: number }
 interface ZoomBox { x: number; y: number; w: number; h: number; lineX: number }
@@ -196,6 +208,7 @@ export class InkEditor {
   get bg() { return this.doc.bg; }
   get paper() { return this.doc.paper; }
   get layout() { return this.doc.layout; }
+  get flow(): Flow { return this.doc.flow ?? "vertical"; }
   get locked() { return this.doc.locked; }
   get layers() { return this.doc.layers; }
   get activeLayer() { return this.doc.activeLayer; }
@@ -257,16 +270,25 @@ export class InkEditor {
     if (this.doc.layout === "paged") {
       const r = sheetRects(this.doc)[this.currentSheet()];
       box = r ? { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h } : null;
+    } else if (this.doc.layout === "endless") {
+      const r = sheetRects(this.doc)[0];
+      const c = contentBox(this.doc);
+      box = r ? { x0: r.x, y0: 0, x1: r.x + r.w, y1: Math.max(c?.y1 ?? 0, Math.min(r.h, r.sheet.unit ?? r.h)) } : null;
     } else box = contentBox(this.doc);
     if (!box) return this.resetView();
     const s = clamp(Math.min((v - 60) / (box.x1 - box.x0 || 1), (h - 150) / (box.y1 - box.y0 || 1)), 0.08, 3);
     this.setView({ s, x: (v - (box.x1 - box.x0) * s) / 2 - box.x0 * s, y: 30 - box.y0 * s });
   }
   resetView() {
-    if (this.doc.layout === "paged") {
-      const w = this.stage.clientWidth;
-      const first = this.doc.sheets[0];
-      const s = clamp((w - 60) / (first?.w ?? 800), 0.2, 1.5);
+    if (hasSheets(this.doc)) {
+      const w = this.stage.clientWidth, h = this.stage.clientHeight;
+      const r = sheetRects(this.doc)[0];
+      if (!r) return this.setView({ x: 40, y: 40, s: 1 });
+      if (this.flow === "horizontal" && this.doc.layout === "paged") {
+        const s = clamp(Math.min((w - 60) / r.w, (h - 150) / r.h), 0.1, 1.5);
+        return this.setView({ s, x: (w - r.w * s) / 2 - r.x * s, y: 30 });
+      }
+      const s = clamp((w - 60) / r.w, 0.1, 1.5);
       return this.setView({ s, x: w / 2, y: 30 });
     }
     this.setView({ x: 40, y: 40, s: 1 });
@@ -279,15 +301,22 @@ export class InkEditor {
     await preloadImages(blobIds(this.doc));
     const m = 40, sc = 2;
     const w = Math.min(Math.ceil((box.x1 - box.x0 + m * 2) * sc), 8000), h = Math.min(Math.ceil((box.y1 - box.y0 + m * 2) * sc), 8000);
-    const c = renderToCanvas(this.doc, w, h, m * sc, sc, this.doc.layout === "paged" ? undefined : undefined);
+    const c = renderToCanvas(this.doc, w, h, m * sc, sc, box);
     c.toBlob((b) => b && saveBlob("bobbywriter-page.png", b));
   }
   async exportPdf() {
     await preloadImages(blobIds(this.doc));
     const pages: Parameters<typeof buildPdf>[0] = [];
-    const regions: Box[] = this.doc.layout === "paged"
-      ? sheetRects(this.doc).map((r) => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }))
-      : [contentBox(this.doc)].filter((b): b is Box => !!b).map((b) => ({ x0: b.x0 - 30, y0: b.y0 - 30, x1: b.x1 + 30, y1: b.y1 + 30 }));
+    let regions: Box[];
+    if (this.doc.layout === "paged") regions = sheetRects(this.doc).map((r) => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }));
+    else if (this.doc.layout === "endless") {
+      // Cut the column into pages of the chosen format, dropping trailing blank ones.
+      const r = sheetRects(this.doc)[0];
+      const unit = r.sheet.unit ?? r.h;
+      const bottom = contentBox(this.doc)?.y1 ?? 0;
+      const n = Math.max(1, Math.ceil(Math.min(r.h, bottom + 1) / unit));
+      regions = Array.from({ length: n }, (_, i) => ({ x0: r.x, y0: i * unit, x1: r.x + r.w, y1: (i + 1) * unit }));
+    } else regions = [contentBox(this.doc)].filter((b): b is Box => !!b).map((b) => ({ x0: b.x0 - 30, y0: b.y0 - 30, x1: b.x1 + 30, y1: b.y1 + 30 }));
     if (!regions.length) return this.toast("Nothing to export yet");
     this.toast("Making PDF…");
     for (const r of regions) {
@@ -384,39 +413,93 @@ export class InkEditor {
     });
   }
 
-  /* ----- sheets (paged mode) ----- */
+  /* ----- sheets (paged and endless) ----- */
   currentSheet(): number {
     const v = this.doc.view;
-    const cy = (this.stage.clientHeight / 2 - v.y) / v.s;
     const rs = sheetRects(this.doc);
+    const side = this.doc.layout === "paged" && this.flow === "horizontal";
+    const c = side ? (this.stage.clientWidth / 2 - v.x) / v.s : (this.stage.clientHeight / 2 - v.y) / v.s;
     let best = 0;
-    rs.forEach((r, i) => { if (cy >= r.y - SHEET_GAP / 2) best = i; });
+    rs.forEach((r, i) => { if (c >= (side ? r.x : r.y) - SHEET_GAP / 2) best = i; });
     return best;
   }
   jumpToSheet(i: number) {
     const r = sheetRects(this.doc)[i];
     if (!r) return;
     const v = this.doc.view;
-    this.setView({ ...v, y: 30 - r.y * v.s });
+    if (this.doc.layout === "paged" && this.flow === "horizontal") this.setView({ ...v, x: (this.stage.clientWidth - r.w * v.s) / 2 - r.x * v.s, y: 30 - r.y * v.s });
+    else this.setView({ ...v, y: 30 - r.y * v.s });
+  }
+  /** The setup new sheets get: the prefs, or the given sheet's own format. */
+  private setupFor(ref?: Sheet): PageSetup {
+    const p = this.prefs;
+    return ref?.format && !ref.pdf
+      ? { format: ref.format, landscape: !!ref.landscape, template: ref.template, custom: p.customMm }
+      : { format: p.pageFormat, landscape: p.landscape, template: ref?.template ?? p.pageTemplate, custom: p.customMm };
   }
   setLayout(layout: InkDoc["layout"]) {
     if (layout === this.doc.layout) return;
-    this.doc.layout = layout;
-    const sheets = layout === "paged" && !this.doc.sheets.length ? [newSheet()] : this.doc.sheets;
-    this.commit({ sheets });
+    const from = this.doc.layout;
+    const first = this.doc.sheets[0];
+    let sheets = this.doc.sheets;
+    let strokes = this.doc.strokes, objects = this.doc.objects;
+    if (layout === "endless") {
+      const col = sheetFrom(first?.pdf ? this.setupFor() : this.setupFor(first), true);
+      sheets = [col];
+      // Paged to endless: stack every page's content into the column, in page order.
+      if (from === "paged" && this.doc.sheets.length) {
+        const moved = this.moveContent(sheetRects(this.doc), (k) => {
+          const before = sheetRects(this.doc).slice(0, k).reduce((a, r) => a + r.h, 0);
+          return { x: -col.w / 2, y: before };
+        });
+        strokes = moved.strokes; objects = moved.objects;
+      }
+    } else if (layout === "paged" && (from === "endless" || !sheets.length)) {
+      sheets = [sheetFrom(this.setupFor(from === "endless" ? first : undefined))];
+      if (from === "endless" && first) {
+        // Endless to pages: cut the column into page-sized sheets.
+        const unit = first.unit ?? first.h;
+        const n = Math.max(1, Math.ceil((contentBox(this.doc)?.y1 ?? 0) / unit));
+        sheets = Array.from({ length: n }, () => sheetFrom(this.setupFor(first)));
+        const target = sheetRects({ layout: "paged", flow: this.flow, sheets });
+        const pageOf = (b: Box) => clamp(Math.floor(((b.y0 + b.y1) / 2) / unit), 0, n - 1);
+        strokes = strokes.map((st) => { const k = pageOf(strokeBox(st)); const t = target[k]; return this.xform(st, 0, 0, t.x - (-first.w / 2), t.y - k * unit, 1); });
+        objects = objects.map((o) => { const k = pageOf(objBox(o)); const t = target[k]; return this.xformObj(o, 0, 0, t.x - (-first.w / 2), t.y - k * unit, 1); });
+      }
+    }
+    this.deselect();
+    this.commit({ layout, sheets, strokes, objects });
     this.applyBackground();
     this.resetView();
   }
-  addSheet(after: number, template: Template, sizeId?: string) {
+  /** Move every item that sits on a sheet so the sheet's top-left lands at `to(k)`. Items off all sheets stay put. */
+  private moveContent(before: ReturnType<typeof sheetRects>, to: (k: number) => { x: number; y: number } | null, src?: { strokes: Stroke[]; objects: PageObject[] }) {
+    const s = src ?? { strokes: this.doc.strokes, objects: this.doc.objects };
+    const by = (b: Box) => {
+      const k = sheetIndexAt(this.doc, before, b);
+      const t = k < 0 ? null : to(k);
+      return t ? { dx: t.x - before[k].x, dy: t.y - before[k].y } : null;
+    };
+    return {
+      strokes: s.strokes.map((st) => { const m = by(strokeBox(st)); return m && (m.dx || m.dy) ? this.xform(st, 0, 0, m.dx, m.dy, 1) : st; }),
+      objects: s.objects.map((o) => { const m = by(objBox(o)); return m && (m.dx || m.dy) ? this.xformObj(o, 0, 0, m.dx, m.dy, 1) : o; }),
+    };
+  }
+  /** Change sheets or flow and carry each sheet's content along. `map` gives each old sheet's new index (-1 drops it). */
+  private reflow(next: { sheets: Sheet[]; flow?: Flow }, map: (k: number) => number = (k) => k, src?: { strokes: Stroke[]; objects: PageObject[] }) {
+    const before = sheetRects(this.doc);
+    const after = sheetRects({ layout: this.doc.layout, flow: next.flow ?? this.flow, sheets: next.sheets });
+    const moved = this.moveContent(before, (k) => { const j = map(k); return j < 0 || !after[j] ? null : { x: after[j].x, y: after[j].y }; }, src);
+    this.deselect();
+    this.commit({ ...next, ...moved });
+  }
+  addSheet(after: number, template?: Template) {
     const ref = this.doc.sheets[after] ?? this.doc.sheets[this.doc.sheets.length - 1];
-    const size = SHEET_SIZES.find((s) => s.id === sizeId);
-    const sheet = newSheet(size?.w ?? ref?.w ?? 794, size?.h ?? ref?.h ?? 1123, template);
-    const rects = sheetRects(this.doc);
-    const cut = rects[after] ? rects[after].y + rects[after].h + SHEET_GAP / 2 : Infinity;
-    const dy = sheet.h + SHEET_GAP;
+    const setup = this.setupFor();
+    const sheet = sheetFrom({ ...setup, template: template ?? ref?.template ?? setup.template });
     const sheets = this.doc.sheets.slice();
     sheets.splice(after + 1, 0, sheet);
-    this.commit({ sheets, ...this.shiftBelow(cut, dy) });
+    this.reflow({ sheets }, (k) => (k > after ? k + 1 : k));
     this.jumpToSheet(after + 1);
   }
   addSheets(list: Sheet[]) {
@@ -425,44 +508,44 @@ export class InkEditor {
   setSheetTemplate(i: number, template: Template) {
     this.commit({ sheets: this.doc.sheets.map((s, k) => (k === i ? { ...s, template } : s)) });
   }
+  /** Give one sheet (or every sheet, i = -1) a new format. PDF pages keep their size. The endless column keeps its length. */
+  setSheetFormat(i: number, format: string, landscape: boolean) {
+    const { w, h } = sizeFor(format, landscape, this.prefs.customMm);
+    const sheets = this.doc.sheets.map((s, k) => {
+      if ((i >= 0 && k !== i) || s.pdf) return s;
+      if (this.doc.layout === "endless") return { ...s, w, unit: h, format, landscape };
+      return { ...s, w, h, format, landscape };
+    });
+    if (this.doc.layout === "endless") {
+      // The column stays centered on x = 0, so content stays centered when it gets wider or narrower.
+      return this.commit({ sheets: fitEndless(this.doc, sheets) });
+    }
+    this.reflow({ sheets });
+  }
+  setFlow(flow: Flow) {
+    if (flow === this.flow) return;
+    this.setPref("flow", flow);
+    this.reflow({ sheets: this.doc.sheets, flow });
+    this.resetView();
+  }
   deleteSheet(i: number) {
     if (this.doc.sheets.length < 2) return this.toast("A notebook page needs one sheet");
-    const r = sheetRects(this.doc)[i];
-    const inside = (b: Box) => (b.y0 + b.y1) / 2 >= r.y - SHEET_GAP / 2 && (b.y0 + b.y1) / 2 < r.y + r.h + SHEET_GAP / 2;
-    const strokes = this.doc.strokes.filter((s) => !inside(strokeBox(s)));
-    const objects = this.doc.objects.filter((o) => !inside(objBox(o)));
-    const shifted = this.shiftBelow(r.y + r.h + SHEET_GAP / 2, -(r.h + SHEET_GAP), { strokes, objects });
-    this.deselect();
-    this.commit({ sheets: this.doc.sheets.filter((_, k) => k !== i), ...shifted });
+    const rects = sheetRects(this.doc);
+    const on = (b: Box) => sheetIndexAt(this.doc, rects, b) === i;
+    const strokes = this.doc.strokes.filter((s) => !on(strokeBox(s)));
+    const objects = this.doc.objects.filter((o) => !on(objBox(o)));
+    this.reflow({ sheets: this.doc.sheets.filter((_, k) => k !== i) }, (k) => (k === i ? -1 : k > i ? k - 1 : k), { strokes, objects });
   }
   moveSheet(i: number, dir: -1 | 1) {
     const j = i + dir;
     if (j < 0 || j >= this.doc.sheets.length) return;
-    const before = sheetRects(this.doc);
     const sheets = this.doc.sheets.slice();
     [sheets[i], sheets[j]] = [sheets[j], sheets[i]];
-    const after = sheetRects({ ...this.doc, sheets });
-    const idxAfter = (k: number) => (k === i ? j : k === j ? i : k);
-    const which = (b: Box) => {
-      const cy = (b.y0 + b.y1) / 2;
-      return before.findIndex((r) => cy >= r.y - SHEET_GAP / 2 && cy < r.y + r.h + SHEET_GAP / 2);
-    };
-    const moveBy = (k: number) => (k < 0 ? null : { dx: after[idxAfter(k)].x - before[k].x, dy: after[idxAfter(k)].y - before[k].y });
-    const strokes = this.doc.strokes.map((s) => { const m = moveBy(which(strokeBox(s))); return m && (m.dx || m.dy) ? this.xform(s, 0, 0, m.dx, m.dy, 1) : s; });
-    const objects = this.doc.objects.map((o) => { const m = moveBy(which(objBox(o))); return m && (m.dx || m.dy) ? this.xformObj(o, 0, 0, m.dx, m.dy, 1) : o; });
-    this.deselect();
-    this.commit({ sheets, strokes, objects });
+    this.reflow({ sheets }, (k) => (k === i ? j : k === j ? i : k));
   }
   sheetThumb(i: number, w: number, h: number): HTMLCanvasElement {
     const r = sheetRects(this.doc)[i];
     return renderToCanvas(this.doc, w, h, 0, 1, { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h });
-  }
-  private shiftBelow(y: number, dy: number, src?: { strokes: Stroke[]; objects: PageObject[] }) {
-    const s = src ?? { strokes: this.doc.strokes, objects: this.doc.objects };
-    return {
-      strokes: s.strokes.map((st) => ((strokeBox(st).y0 + strokeBox(st).y1) / 2 >= y ? this.xform(st, 0, 0, 0, dy, 1) : st)),
-      objects: s.objects.map((o) => (o.y + o.h / 2 >= y ? this.xformObj(o, 0, 0, 0, dy, 1) : o)),
-    };
   }
 
   /* ----- ruler and zoom box ----- */
@@ -544,8 +627,8 @@ export class InkEditor {
     const g = GRID * v.s;
     const st = this.stage.style;
     this.el.classList.toggle("dark", p.dark);
-    this.el.classList.toggle("paged", this.doc.layout === "paged");
-    if (this.doc.layout === "paged") {
+    this.el.classList.toggle("paged", hasSheets(this.doc));
+    if (hasSheets(this.doc)) {
       st.backgroundColor = p.dark ? "#0b0d12" : "#c9d4e6";
       st.backgroundImage = "none";
       return;
@@ -576,7 +659,7 @@ export class InkEditor {
       c.style.width = w + "px";
       c.style.height = h + "px";
     }
-    if (this.doc.layout === "paged" && this.doc.view.x === 40 && this.doc.view.y === 40 && this.doc.view.s === 1) this.resetView();
+    if (hasSheets(this.doc) && this.doc.view.x === 40 && this.doc.view.y === 40 && this.doc.view.s === 1) this.resetView();
     this.sizeStrip();
     this.renderBase();
     this.renderOver();
@@ -767,10 +850,10 @@ export class InkEditor {
     const ctx = this.stripCanvas.getContext("2d")!;
     const p = PAPERS[this.doc.paper];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = this.doc.layout === "paged" ? "#c9d4e6" : p.bg;
+    ctx.fillStyle = hasSheets(this.doc) ? "#c9d4e6" : p.bg;
     ctx.fillRect(0, 0, this.stripCanvas.width, this.stripCanvas.height);
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, -z.x * sc * dpr, -z.y * sc * dpr);
-    if (this.doc.layout !== "paged" && this.doc.bg !== "blank") {
+    if (!hasSheets(this.doc) && this.doc.bg !== "blank") {
       ctx.strokeStyle = p.line; ctx.lineWidth = 1 / sc;
       for (let y = Math.ceil(z.y / GRID) * GRID; y < z.y + z.h; y += GRID) { ctx.beginPath(); ctx.moveTo(z.x, y); ctx.lineTo(z.x + z.w, y); ctx.stroke(); }
     }
@@ -817,7 +900,7 @@ export class InkEditor {
     if (!z) return;
     if (dir === "close") return this.toggleZoom();
     let right = Infinity;
-    if (this.doc.layout === "paged") {
+    if (hasSheets(this.doc)) {
       const r = sheetRects(this.doc)[this.currentSheet()];
       right = r.x + r.w;
     }
@@ -1315,15 +1398,18 @@ export class InkEditor {
   /* ================= editing ================= */
   private snap(): Snapshot {
     const d = this.doc;
-    return { strokes: d.strokes, objects: d.objects, layers: d.layers, sheets: d.sheets };
+    return { strokes: d.strokes, objects: d.objects, layers: d.layers, sheets: d.sheets, layout: d.layout, flow: d.flow ?? "vertical" };
   }
   private restore(s: Snapshot) {
+    const relaid = s.layout !== this.doc.layout || s.flow !== this.doc.flow;
     Object.assign(this.doc, s);
+    if (relaid) { this.applyBackground(); this.bar.sync(); }
     if (!this.doc.layers.some((l) => l.id === this.doc.activeLayer)) this.doc.activeLayer = this.doc.layers[0].id;
     this.queueBase(); this.touched(); this.bar.sync();
   }
   private commit(patch: Partial<Snapshot>) {
     Object.assign(this.doc, patch);
+    if (this.doc.layout === "endless") this.doc.sheets = fitEndless(this.doc, this.doc.sheets);
     this.hist = this.hist.slice(0, this.hi + 1);
     this.hist.push(this.snap());
     if (this.hist.length > 200) this.hist.shift();

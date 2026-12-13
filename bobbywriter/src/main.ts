@@ -2,7 +2,7 @@ import "@fontsource/permanent-marker/latin-400.css";
 import "./styles.css";
 import "./ink/ink.css";
 import { deleteBlob, getBlob, loadFolders, loadNotebooks, loadNotes, purgeNote, saveFolder, saveNotebook, saveNote, storeFile, uid } from "./db";
-import { InkEditor } from "./ink/editor";
+import { InkEditor, loadPrefs } from "./ink/editor";
 import { blobIds, inkThumb, newInkDoc, normalizeInk } from "./ink/doc";
 import { importPdf } from "./ink/pdf";
 import { setSaver } from "./ink/save";
@@ -10,6 +10,7 @@ import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
 import { recognize } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
+import { askPageSetup } from "./pagesetup";
 import { openSettings, startAutoSync } from "./settings";
 import type { Folder, Note, Notebook } from "./types";
 
@@ -40,7 +41,8 @@ const liveNotebooks = () => state.notebooks.filter((b) => b.deletedAt === null);
 const active = () => state.notes.find((n) => n.id === state.activeId) ?? null;
 const folderOf = (id: string | null) => state.folders.find((f) => f.id === id);
 const notebookOf = (id: string | null) => state.notebooks.find((b) => b.id === id);
-const pageTitle = (n: Note) => n.title?.trim() || (n.kind === "ink" ? "Freeform page" : titleOf(n.body) || "Empty note");
+const INK_NAMES = { infinite: "Freeform page", paged: "Notebook page", endless: "Endless page" } as const;
+const pageTitle = (n: Note) => n.title?.trim() || (n.kind === "ink" ? INK_NAMES[n.ink?.layout ?? "infinite"] : titleOf(n.body) || "Empty note");
 const childFolders = (p: string | null) => liveFolders().filter((f) => f.parentId === p).sort((a, b) => a.name.localeCompare(b.name));
 const notebooksIn = (p: string | null) => liveNotebooks().filter((b) => b.folderId === p).sort((a, b) => a.name.localeCompare(b.name));
 const loosePages = (p: string | null) => livePages().filter((n) => n.notebookId === null && n.folderId === p);
@@ -348,6 +350,11 @@ async function newPage(kind: "text" | "ink", paged = false, init: Partial<Note> 
   return n;
 }
 
+async function newSetupPage() {
+  const ink = await askPageSetup();
+  if (ink) await newPage("ink", false, { ink });
+}
+
 function pickFile(accept: string): Promise<File | undefined> {
   return new Promise((resolve) => {
     const i = document.createElement("input");
@@ -363,7 +370,7 @@ async function importPdfPage() {
   if (!f) return;
   const sheets = await busy("Importing PDF", (say) => importPdf(f, (d, t) => say(`Page ${d} of ${t}`)));
   if (!sheets?.length) return;
-  await newPage("ink", true, { title: f.name.replace(/\.pdf$/i, ""), ink: { ...newInkDoc("paged"), sheets } });
+  await newPage("ink", true, { title: f.name.replace(/\.pdf$/i, ""), ink: { ...newInkDoc("paged", undefined, loadPrefs().flow), sheets } });
 }
 
 /** Show a small progress dialog while work runs. */
@@ -513,8 +520,8 @@ async function notebookMenu(id: string, x: number, y: number) {
 function openNew(x: number, y: number) {
   const s = state.scope;
   const items: [string, () => void | Promise<void>][] = [
-    ["✍️ Freeform page (endless canvas)", () => void newPage("ink")],
-    ["📄 Notebook page (A4 sheets)", () => void newPage("ink", true)],
+    ["✍️ Freeform page (infinite canvas)", () => void newPage("ink")],
+    ["📄 Notebook page (choose layout and format)…", newSetupPage],
     ["📝 Text note", () => void newPage("text")],
     ["📥 Import PDF to annotate", importPdfPage],
   ];

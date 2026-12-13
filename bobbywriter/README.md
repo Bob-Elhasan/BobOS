@@ -20,7 +20,11 @@ npm run build    # typecheck + production build into dist/
 ## Status (v0.3)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
-- **Pages**: Markdown text notes with checklists and RTL; **freeform pages** (endless canvas); **notebook pages** (A4, Letter, A5, landscape or square sheets with blank, ruled, grid, dots, Cornell, music staff, planner, to-do or isometric templates); **PDF import** to annotate.
+- **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
+  - **Infinite canvas**: no edges, pan anywhere.
+  - **Pages**: separate sheets, scrolling vertically or horizontally, each with its own format and template.
+  - **Endless page**: one page-wide column that grows as you write, always keeping half a page of room below. PDF export cuts it into pages of its format.
+- **Page formats**: A3, A4, A5, A6, B5, US Letter, Legal, Tabloid, Executive, index card, square, tablet 3:2 and 16:10, slide 16:9, phone, or a custom size in mm; portrait or landscape; templates blank, ruled, grid, dots, Cornell, music staff, week planner, to-do, isometric. The New page dialog remembers your last choice. **PDF import** to annotate.
 - **Ink**: 14 inks, pressure and speed response with an adjustable pressure curve, smoothing, 22 colors plus custom, a favorites bar, shapes (auto-recognize, fill, snap), stroke and pixel erasers, lasso (move, scale, copy, cut, paste, duplicate, recolor, clean up shapes, bring to front, move to layer), layers (show, hide, lock, reorder), text boxes, images, stickers, ruler (snap a pen to its edge, rotate with two fingers), zoom box for small writing, laser pointer, page lock, PNG and PDF export.
 - **Gestures**: pen hover, pen barrel or eraser end erases, circle and hold to select, hold at the end of a line to straighten it, two-finger tap undo, three-finger tap redo, pinch zoom, palm rejection.
 - **Voice**: record on any page (🎙), recordings list with seek, rename, save and delete. On ink pages playback replays the writing in time with the audio.

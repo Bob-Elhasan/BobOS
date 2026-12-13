@@ -1,5 +1,5 @@
 import { BRUSHES, brushDef, drawStroke, sampleStroke, type BrushId } from "./brushes";
-import { PAPERS, SHEET_SIZES, type Bg, type Paper } from "./doc";
+import { FORMATS, PAPERS, formatName, hasSheets, type Bg, type Paper } from "./doc";
 import { STICKERS, type InkEditor, type Tool } from "./editor";
 import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
@@ -94,6 +94,24 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
 
   const colorButtons = (current: string) =>
     PALETTE.map((c) => `<button class="c${c.toLowerCase() === current.toLowerCase() ? " on" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`).join("");
+  const pageSetupHtml = () => {
+    const p = ed.prefs;
+    const cur = ed.sheets[ed.layout === "paged" ? ed.currentSheet() : 0];
+    const groups = [...new Set(FORMATS.map((f) => f.group))];
+    const fmt = p.pageFormat;
+    return `<div class="pop-title">Page format</div>
+      <select data-fmt>${groups.map((g) => `<optgroup label="${g}">${FORMATS.filter((f) => f.group === g).map((f) =>
+        `<option value="${f.id}" ${f.id === fmt ? "selected" : ""}>${f.name}${f.id === "custom" ? "" : ` (${f.mm[0]} × ${f.mm[1]} mm)`}</option>`).join("")}</optgroup>`).join("")}</select>
+      ${fmt === "custom" ? `<div class="seg custom-mm"><label>W <input type="number" min="30" max="2000" value="${p.customMm[0]}" data-mm="0"> mm</label><label>H <input type="number" min="30" max="2000" value="${p.customMm[1]}" data-mm="1"> mm</label></div>` : ""}
+      <div class="seg"><button data-orient="p" class="${p.landscape ? "" : "on"}">▯ Portrait</button><button data-orient="l" class="${p.landscape ? "on" : ""}">▭ Landscape</button></div>
+      ${ed.layout === "paged"
+        ? `<div class="seg"><button data-act="fmt-this">Apply to this page</button><button data-act="fmt-all">Apply to all pages</button></div>
+           <div class="note">This page: ${esc(cur ? formatName(cur) : "")}. New pages use the format above.</div>
+           <div class="pop-title">Scroll</div>
+           <div class="seg"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">⇕ Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">⇔ Horizontal</button></div>`
+        : `<div class="pop-title">Paper template</div><select data-endless-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === cur?.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
+           <div class="note">The page is ${esc(cur ? formatName(cur) : "")} wide and adds room below as you write. PDF export cuts it into pages of this format.</div>`}`;
+  };
   const toggleRow = (key: string, on: boolean, label: string) => `<label class="row"><input type="checkbox" data-toggle="${key}" ${on ? "checked" : ""}> ${label}</label>`;
 
   function render(kind: string) {
@@ -153,15 +171,21 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <div class="sheet-row${i === cur ? " on" : ""}">
           <button data-sheet-act="go" data-i="${i}" class="sthumb"><canvas data-sheet="${i}"></canvas><span>${i + 1}</span></button>
           <div class="sheet-btns">
+            <small class="fmt">${esc(formatName(s))}</small>
             <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === s.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
             <div class="seg"><button data-sheet-act="up" data-i="${i}">▲</button><button data-sheet-act="down" data-i="${i}">▼</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">+</button><button data-sheet-act="del" data-i="${i}" class="danger">🗑</button></div>
           </div>
         </div>`).join("")}</div>
-        <label class="row">New page size <select data-newsize>${SHEET_SIZES.map((s) => `<option value="${s.id}">${s.name}</option>`).join("")}</select></label>`;
+        <div class="note">New pages: ${esc(FORMATS.find((f) => f.id === p.pageFormat)?.name ?? "A4")} ${p.landscape ? "landscape" : "portrait"}. Change it in ⋯ Page setup.</div>`;
     } else if (kind === "menu") {
       html = `
-        <div class="pop-title">Layout</div>
-        <div class="seg"><button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}">Infinite canvas</button><button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}">Pages (A4, PDF)</button></div>
+        <div class="pop-title">Page layout</div>
+        <div class="seg layouts">
+          <button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}"><b>∞</b> Infinite canvas<small>No edges, any direction</small></button>
+          <button data-layout="endless" class="${ed.layout === "endless" ? "on" : ""}"><b>⇣</b> Endless page<small>Page width, grows as you write</small></button>
+          <button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}"><b>▤</b> Pages<small>Separate sheets, PDF ready</small></button>
+        </div>
+        ${hasSheets(ed.document) ? pageSetupHtml() : ""}
         ${ed.layout === "infinite" ? `<div class="pop-title">Background</div><div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
         <div class="seg">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}"><i style="background:${PAPERS[id].bg}"></i>${PAPERS[id].name}</button>`).join("")}</div>
         <div class="pop-title">Input</div>
@@ -258,6 +282,11 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     else if (d.bg) { ed.setBg(d.bg as Bg); rerender(); }
     else if (d.paper) { ed.setPaper(d.paper as Paper); rerender(); }
     else if (d.layout) { ed.setLayout(d.layout as "paged"); rerender(); }
+    else if (d.orient) {
+      ed.setPref("landscape", d.orient === "l");
+      if (ed.layout === "endless") ed.setSheetFormat(-1, ed.prefs.pageFormat, ed.prefs.landscape);
+      rerender();
+    } else if (d.flow) { ed.setFlow(d.flow as "vertical"); rerender(); }
     else if (d.layerAct) {
       const id = d.id!;
       const l = ed.layers.find((x) => x.id === id)!;
@@ -278,8 +307,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       if (a === "up") ed.moveSheet(i, -1);
       else if (a === "down") ed.moveSheet(i, 1);
       else if (a === "add") {
-        const sz = pop.querySelector<HTMLSelectElement>("[data-newsize]")?.value;
-        ed.addSheet(i, (ed.sheets[i]?.template ?? "ruled") as Template, sz);
+        ed.addSheet(i, ed.sheets[i]?.template);
       } else if (a === "del" && confirm(`Delete page ${i + 1} and everything on it?`)) ed.deleteSheet(i);
       rerender();
     } else if (d.act) {
@@ -297,6 +325,8 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "lock") { ed.setLocked(!ed.locked); rerender(); }
       else if (a === "paste") { ed.paste(); closePop(); }
       else if (a === "png") void ed.exportPng();
+      else if (a === "fmt-this") { ed.setSheetFormat(ed.currentSheet(), ed.prefs.pageFormat, ed.prefs.landscape); rerender(); }
+      else if (a === "fmt-all") { ed.setSheetFormat(-1, ed.prefs.pageFormat, ed.prefs.landscape); rerender(); }
       else if (a === "pdfout") void ed.exportPdf();
       else if (a === "img") { closePop(); fileImg.click(); }
       else if (a === "pdf") { closePop(); filePdf.click(); }
@@ -307,6 +337,17 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLSelectElement;
     if (el.dataset.sheetTpl) { ed.setSheetTemplate(+el.dataset.sheetTpl, el.value as Template); rerender(); }
+    else if (el.dataset.endlessTpl !== undefined) { ed.setSheetTemplate(0, el.value as Template); ed.setPref("pageTemplate", el.value as Template); }
+    else if (el.dataset.fmt !== undefined) {
+      ed.setPref("pageFormat", el.value);
+      if (ed.layout === "endless") ed.setSheetFormat(-1, el.value, ed.prefs.landscape);
+      rerender();
+    } else if (el.dataset.mm !== undefined) {
+      const mm = ed.prefs.customMm.slice() as [number, number];
+      mm[+el.dataset.mm] = Math.min(2000, Math.max(30, +el.value || 30));
+      ed.setPref("customMm", mm);
+      if (ed.layout === "endless") ed.setSheetFormat(-1, "custom", ed.prefs.landscape);
+    }
   });
   wrap.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;

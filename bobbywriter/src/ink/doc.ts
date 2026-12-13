@@ -5,9 +5,20 @@ import { drawTemplate, type Template } from "./templates";
 
 export type Bg = "blank" | "ruled" | "grid" | "dots";
 export type Paper = "cream" | "white" | "legal" | "black";
-export type Layout = "infinite" | "paged";
+/** infinite: endless 2D canvas. paged: separate sheets. endless: one sheet-wide column that grows as you write. */
+export type Layout = "infinite" | "paged" | "endless";
+export type Flow = "vertical" | "horizontal";
 
-export interface Sheet { id: string; w: number; h: number; template: Template; /** Blob id of a PDF page render. */ pdf?: string }
+export interface Sheet {
+  id: string; w: number; h: number; template: Template;
+  /** Blob id of a PDF page render. */
+  pdf?: string;
+  /** Page format id and orientation, for the page setup UI. */
+  format?: string;
+  landscape?: boolean;
+  /** Endless layout: the format's height; the column grows in steps of this. */
+  unit?: number;
+}
 export interface Layer { id: string; name: string; visible: boolean; locked: boolean }
 export type ObjKind = "text" | "image" | "sticker";
 export interface PageObject {
@@ -31,6 +42,8 @@ export interface InkDoc {
   bg: Bg;
   paper: Paper;
   layout: Layout;
+  /** Paged layout: pages stacked top to bottom (vertical) or side by side (horizontal). */
+  flow?: Flow;
   sheets: Sheet[];
   locked: boolean;
 }
@@ -44,24 +57,63 @@ export const PAPERS: Record<Paper, { bg: string; line: string; accent: string; d
 
 export const GRID = 32;
 export const SHEET_GAP = 40;
-export const SHEET_SIZES: { id: string; name: string; w: number; h: number }[] = [
-  { id: "a4", name: "A4", w: 794, h: 1123 },
-  { id: "letter", name: "Letter", w: 816, h: 1056 },
-  { id: "a5", name: "A5", w: 559, h: 794 },
-  { id: "a4l", name: "A4 landscape", w: 1123, h: 794 },
-  { id: "square", name: "Square", w: 900, h: 900 },
+/** Page formats, portrait, in millimetres. Page units are CSS pixels (96 per inch). */
+export interface PageFormat { id: string; name: string; group: string; mm: [number, number] }
+export const FORMATS: PageFormat[] = [
+  { id: "a3", name: "A3", group: "Paper", mm: [297, 420] },
+  { id: "a4", name: "A4", group: "Paper", mm: [210, 297] },
+  { id: "a5", name: "A5", group: "Paper", mm: [148, 210] },
+  { id: "a6", name: "A6", group: "Paper", mm: [105, 148] },
+  { id: "b5", name: "B5", group: "Paper", mm: [176, 250] },
+  { id: "letter", name: "US Letter", group: "Paper", mm: [215.9, 279.4] },
+  { id: "legal", name: "US Legal", group: "Paper", mm: [215.9, 355.6] },
+  { id: "tabloid", name: "Tabloid", group: "Paper", mm: [279.4, 431.8] },
+  { id: "executive", name: "Executive", group: "Paper", mm: [184.2, 266.7] },
+  { id: "index", name: "Index card 3×5", group: "Paper", mm: [76.2, 127] },
+  { id: "square", name: "Square", group: "Paper", mm: [210, 210] },
+  { id: "tablet", name: "Tablet 3:2", group: "Screen", mm: [200, 300] },
+  { id: "wide", name: "Tablet 16:10", group: "Screen", mm: [200, 320] },
+  { id: "slide", name: "Slide 16:9", group: "Screen", mm: [190.5, 338.7] },
+  { id: "phone", name: "Phone", group: "Screen", mm: [140, 303] },
+  { id: "custom", name: "Custom", group: "Custom", mm: [210, 297] },
 ];
+export const PX_PER_MM = 96 / 25.4;
+export function sizeFor(format: string, landscape: boolean, custom?: [number, number]): { w: number; h: number } {
+  const f = FORMATS.find((x) => x.id === format) ?? FORMATS[1];
+  const [a, b] = f.id === "custom" && custom ? custom : f.mm;
+  const w = Math.round(Math.max(30, a) * PX_PER_MM), h = Math.round(Math.max(30, b) * PX_PER_MM);
+  return landscape ? { w: h, h: w } : { w, h };
+}
+export const formatName = (s: Sheet) => {
+  const f = FORMATS.find((x) => x.id === s.format);
+  if (s.pdf) return "PDF page";
+  if (!f) return `${Math.round(s.w / PX_PER_MM)} × ${Math.round((s.unit ?? s.h) / PX_PER_MM)} mm`;
+  return f.name + (s.landscape ? " landscape" : "");
+};
+/** Kept for older callers: the portrait formats as pixel sizes. */
+export const SHEET_SIZES = FORMATS.filter((f) => f.id !== "custom").map((f) => ({ id: f.id, name: f.name, ...sizeFor(f.id, false) }));
 
 const sid = () => Math.random().toString(36).slice(2, 10);
 export const DEFAULT_LAYER = "L1";
 
 export const newSheet = (w = 794, h = 1123, template: Template = "ruled"): Sheet => ({ id: sid(), w, h, template });
 
-export const newInkDoc = (layout: Layout = "infinite"): InkDoc => ({
+export interface PageSetup { format: string; landscape: boolean; template: Template; custom?: [number, number] }
+export const DEFAULT_SETUP: PageSetup = { format: "a4", landscape: false, template: "ruled" };
+/** A sheet for paged mode, or the starting column for endless mode. */
+export function sheetFrom(setup: PageSetup, endless = false): Sheet {
+  const { w, h } = sizeFor(setup.format, setup.landscape, setup.custom);
+  return { ...newSheet(w, h, setup.template), format: setup.format, landscape: setup.landscape, ...(endless ? { unit: h } : {}) };
+}
+
+export const newInkDoc = (layout: Layout = "infinite", setup: PageSetup = DEFAULT_SETUP, flow: Flow = "vertical"): InkDoc => ({
   strokes: [], objects: [], layers: [{ id: DEFAULT_LAYER, name: "Layer 1", visible: true, locked: false }],
   activeLayer: DEFAULT_LAYER, view: { x: 40, y: 40, s: 1 }, bg: "ruled", paper: "cream",
-  layout, sheets: layout === "paged" ? [newSheet()] : [], locked: false,
+  layout, flow, sheets: layout === "infinite" ? [] : [sheetFrom(setup, layout === "endless")], locked: false,
 });
+
+/** True when the page draws on sheets (paged or endless). */
+export const hasSheets = (doc: Pick<InkDoc, "layout">) => doc.layout !== "infinite";
 
 export function normalizeInk(d: Partial<InkDoc> | undefined): InkDoc {
   const base = newInkDoc(d?.layout ?? "infinite");
@@ -70,20 +122,48 @@ export function normalizeInk(d: Partial<InkDoc> | undefined): InkDoc {
   if (!doc.layers.some((l) => l.id === doc.activeLayer)) doc.activeLayer = doc.layers[0].id;
   doc.objects ??= [];
   doc.sheets ??= [];
-  if (doc.layout === "paged" && !doc.sheets.length) doc.sheets = [newSheet()];
+  doc.flow ??= "vertical";
+  if (doc.layout === "paged" && !doc.sheets.length) doc.sheets = [sheetFrom(DEFAULT_SETUP)];
+  if (doc.layout === "endless") {
+    const first = doc.sheets[0] ?? sheetFrom(DEFAULT_SETUP, true);
+    doc.sheets = fitEndless(doc, [{ ...first, unit: first.unit ?? first.h }]);
+  }
   return doc;
 }
 
 export const layerOf = (doc: InkDoc, item: { layer?: string }) => item.layer && doc.layers.some((l) => l.id === item.layer) ? item.layer : doc.layers[0].id;
 
-/** Sheet rectangles, stacked top to bottom and centered on x = 0. */
-export function sheetRects(doc: InkDoc): { sheet: Sheet; x: number; y: number; w: number; h: number }[] {
-  let y = 0;
+export interface SheetRect { sheet: Sheet; x: number; y: number; w: number; h: number }
+const horizontal = (doc: Pick<InkDoc, "layout" | "flow">) => doc.layout === "paged" && doc.flow === "horizontal";
+
+/** Sheet rectangles. Vertical: stacked top to bottom, centered on x = 0. Horizontal: side by side from x = 0, tops at y = 0. */
+export function sheetRects(doc: Pick<InkDoc, "layout" | "flow" | "sheets">): SheetRect[] {
+  let at = 0;
+  const side = horizontal(doc);
   return doc.sheets.map((sheet) => {
-    const r = { sheet, x: -sheet.w / 2, y, w: sheet.w, h: sheet.h };
-    y += sheet.h + SHEET_GAP;
+    const r = side ? { sheet, x: at, y: 0, w: sheet.w, h: sheet.h } : { sheet, x: -sheet.w / 2, y: at, w: sheet.w, h: sheet.h };
+    at += (side ? sheet.w : sheet.h) + SHEET_GAP;
     return r;
   });
+}
+
+/** Which sheet a box belongs to: the one its center falls in, counting half the gap on each side. -1 if none. */
+export function sheetIndexAt(doc: Pick<InkDoc, "layout" | "flow">, rects: SheetRect[], b: Box): number {
+  const side = horizontal(doc);
+  const c = side ? (b.x0 + b.x1) / 2 : (b.y0 + b.y1) / 2;
+  const g = SHEET_GAP / 2;
+  return rects.findIndex((r) => (side ? c >= r.x - g && c < r.x + r.w + g : c >= r.y - g && c < r.y + r.h + g));
+}
+
+/** Endless layout: grow or shrink the column so there is always at least half a page of room below the content. */
+export function fitEndless(doc: Pick<InkDoc, "strokes" | "objects">, sheets: Sheet[]): Sheet[] {
+  const col = sheets[0];
+  if (!col) return sheets;
+  const unit = col.unit ?? col.h;
+  const box = contentBox(doc);
+  const used = box ? Math.max(0, box.y1) : 0;
+  const h = Math.max(unit, Math.ceil((used + unit * 0.5) / unit) * unit);
+  return h === col.h ? sheets : [{ ...col, h, unit }, ...sheets.slice(1)];
 }
 
 const boxCache = new WeakMap<Stroke, Box>();
@@ -165,7 +245,7 @@ export interface SceneOpts {
 /** Draw the whole page: sheets (paged mode), then each visible layer's objects and strokes. */
 export function renderScene(ctx: CanvasRenderingContext2D, doc: InkDoc, o: SceneOpts) {
   const paper = PAPERS[doc.paper];
-  if (doc.layout === "paged") {
+  if (hasSheets(doc)) {
     for (const r of sheetRects(doc)) {
       if (o.vp && !boxesOverlap({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }, o.vp)) continue;
       if (o.sheetShadow !== false) { ctx.fillStyle = "rgba(20,33,61,0.35)"; ctx.fillRect(r.x + 5, r.y + 5, r.w, r.h); }
@@ -202,13 +282,14 @@ export function renderToCanvas(doc: InkDoc, w: number, h: number, margin: number
   c.height = h;
   const ctx = c.getContext("2d")!;
   const paper = PAPERS[doc.paper];
-  ctx.fillStyle = doc.layout === "paged" && !region ? "#dfe5ef" : paper.bg;
+  ctx.fillStyle = hasSheets(doc) && !region ? "#dfe5ef" : paper.bg;
   ctx.fillRect(0, 0, w, h);
   let box = region ?? null;
-  if (!box && doc.layout === "paged") {
-    const rs = sheetRects(doc);
-    const first = rs[0];
-    if (first) box = { x0: first.x, y0: first.y, x1: first.x + first.w, y1: first.y + first.h };
+  if (!box && hasSheets(doc)) {
+    const first = sheetRects(doc)[0];
+    // Endless columns get long; a preview shows their first page-height.
+    const fh = first ? Math.min(first.h, first.sheet.unit ?? first.h) : 0;
+    if (first) box = { x0: first.x, y0: first.y, x1: first.x + first.w, y1: first.y + fh };
   }
   box ??= contentBox(doc);
   if (!box) return c;
