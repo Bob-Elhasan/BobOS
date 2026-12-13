@@ -1,6 +1,12 @@
 package com.bobbywriter.app;
 
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.os.Bundle;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import androidx.activity.EdgeToEdge;
@@ -14,6 +20,30 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(InkRecognizerPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        showLastCrash();
+    }
+
+    /** If the app crashed last time, show what happened so it can be copied and reported. */
+    private void showLastCrash() {
+        File f = new File(getFilesDir(), BobbyWriterApp.CRASH_FILE);
+        if (!f.exists()) return;
+        String text;
+        try {
+            text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            text = "Could not read the crash report: " + e;
+        }
+        f.delete();
+        final String report = text;
+        new AlertDialog.Builder(this)
+            .setTitle("BobbyWriter closed unexpectedly last time")
+            .setMessage(report.length() > 4000 ? report.substring(0, 4000) + "\n…" : report)
+            .setPositiveButton("Copy report", (d, w) -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("BobbyWriter crash", report));
+            })
+            .setNegativeButton("Close", null)
+            .show();
     }
 
     // Pencil gestures that arrive as keys or stylus buttons go to PenPlugin first.

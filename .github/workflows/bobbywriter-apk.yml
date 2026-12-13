@@ -103,3 +103,42 @@ jobs:
             --notes "Built from ${{ github.sha }}. Install BobbyWriter.apk on the tablet; it updates over any earlier BobbyWriter build." \
             --target "${{ github.sha }}" \
             --latest=false
+
+  # Start the APK on an emulator without Google Play services (like a Huawei
+  # tablet) and fail if it crashes. The logcat is kept as an artifact.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: BobbyWriter-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash bobbywriter/scripts/android-smoke.sh BobbyWriter.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BobbyWriter-smoke-logcat
+          path: |
+            logcat.txt
+            crash.txt
+            smoke.png
+          if-no-files-found: ignore
