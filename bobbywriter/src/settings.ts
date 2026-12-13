@@ -1,5 +1,7 @@
 // Settings sheet: Google Drive sync, backups, app info.
-import { saveFile } from "./native";
+import { icon } from "./icons";
+import { isNative, saveFile } from "./native";
+import { openStylus } from "./stylus-ui";
 import { localStore } from "./store-adapter";
 import { AuthRequiredError, DriveClient, GoogleAuth, exportBackup, importBackup, syncNow } from "./sync";
 
@@ -54,13 +56,32 @@ export function openSettings(changed: () => void) {
       <h3>Settings</h3>
       <div class="sec">
         <h4>Google Drive sync and backup</h4>
-        <p class="hint">Notes sync through a hidden app folder in your own Google Drive, so every device you sign in on gets the same library. You need a Google Cloud OAuth client ID (see docs/SYNC.md). On the Android app, use an iOS-type client with bundle id com.bobbywriter.app.</p>
+        <p class="hint">Notes sync through a hidden app folder in your own Google Drive, so every device you sign in on gets the same library. The app can only see that folder, not the rest of your Drive.</p>
+        <details class="howto" ${clientId() ? "" : "open"}><summary>One-time setup: get a client ID (about 5 minutes)</summary>
+          <ol>
+            <li>On a computer, open <b>console.cloud.google.com</b> and create a project called BobbyWriter.</li>
+            <li>APIs and Services, Library: turn on <b>Google Drive API</b>.</li>
+            <li>OAuth consent screen: External, app name BobbyWriter, your email. Add the scope <code>drive.appdata</code> and add your own Google account under <b>Test users</b>.</li>
+            <li>Credentials, Create credentials, OAuth client ID:
+              <ul>
+                <li>${isNative() ? "<b>For this Android app:</b> type <b>iOS</b>, bundle ID <code>com.bobbywriter.app</code>." : "<b>For this web app:</b> type <b>Web application</b>, and add <code>" + location.origin + "</code> under Authorized JavaScript origins."}</li>
+                <li>${isNative() ? "For the web version, make a second one of type Web application." : "For the Android app, make a second one of type iOS with bundle ID <code>com.bobbywriter.app</code>."}</li>
+              </ul></li>
+            <li>Copy the client ID (ends in <code>apps.googleusercontent.com</code>), paste it below, then tap Sign in and sync.</li>
+          </ol>
+          <p class="hint">The client ID is not a password. Paste it on each device once.</p>
+        </details>
         <label>OAuth client ID <input data-k="client" value="${clientId()}" placeholder="1234-abc.apps.googleusercontent.com"></label>
         <label>Encryption passphrase (optional) <input data-k="pass" type="password" value="${localStorage.getItem(K.pass) ?? ""}" placeholder="Leave empty for no encryption"></label>
         <p class="hint">With a passphrase, notes are encrypted on this device before upload. Use the same passphrase on every device. If you lose it, the synced copy cannot be read.</p>
         <label class="row"><input type="checkbox" data-k="auto" ${autoOn() ? "checked" : ""}> Sync automatically every 5 minutes and when the app goes to the background</label>
         <div class="seg"><button data-a="sync" class="primary">${auth.isSignedIn() ? "Sync now" : "Sign in and sync"}</button><button data-a="signout">Sign out</button></div>
         <p class="status">${status || localStorage.getItem(K.last) || "Not synced yet"}</p>
+      </div>
+      <div class="sec">
+        <h4>Stylus</h4>
+        <p class="hint">Palm rejection, scribble to erase, the quick tools ring, teaching pencil gestures like double-tap, and Pen Lab.</p>
+        <div class="seg"><button data-a="stylus">${icon("stylus")} Stylus settings and Pen Lab</button></div>
       </div>
       <div class="sec">
         <h4>Backup file</h4>
@@ -88,6 +109,7 @@ export function openSettings(changed: () => void) {
     if (e.target === wrap || b?.classList.contains("cancel")) return wrap.remove();
     const a = b?.dataset.a;
     if (a === "sync") { draw("Syncing…"); draw(await runSync(true)); changed(); }
+    else if (a === "stylus") { wrap.remove(); openStylus(); }
     else if (a === "signout") { await auth.signOut(); draw("Signed out"); }
     else if (a === "export") {
       draw("Preparing backup…");

@@ -1,8 +1,54 @@
-// Text recognition. Handwriting goes to the browser's handwriting recognizer
-// when the device has one (Chrome on some Android and ChromeOS builds);
-// everything else, and the fallback, is Tesseract (English and Arabic).
+// Text recognition, best engine first:
+// 1. Android app: Google ML Kit Digital Ink, on the device, from the pen
+//    strokes themselves (real handwriting, English and Arabic).
+// 2. Browsers that have the Handwriting Recognition API (some Chrome builds).
+// 3. Tesseract on a picture of the page. Good for printed text, weak on handwriting.
 
+import { registerPlugin } from "@capacitor/core";
 import type { Stroke } from "../ink/brushes";
+import { splitLines } from "../ink/stylus";
+import { isNative } from "../native";
+
+export type HwLang = "en" | "ar";
+const LANG_KEY = "bobbywriter-hwlang";
+export function hwLang(): HwLang {
+  const v = localStorage.getItem(LANG_KEY);
+  if (v === "en" || v === "ar") return v;
+  return navigator.language.startsWith("ar") ? "ar" : "en";
+}
+export const setHwLang = (l: HwLang) => localStorage.setItem(LANG_KEY, l);
+
+export interface OcrResult { text: string; engine: "mlkit" | "browser" | "tesseract"; note?: string }
+
+interface InkRecognizerPlugin {
+  status(o: { lang: string }): Promise<{ downloaded: boolean }>;
+  download(o: { lang: string }): Promise<void>;
+  recognize(o: { lang: string; lines: number[][][] }): Promise<{ lines: string[] }>;
+}
+const InkRecognizer = registerPlugin<InkRecognizerPlugin>("InkRecognizer");
+
+/** Strokes as [line][stroke][x, y, t, ...] with made-up but ordered timing. */
+export function strokesForRecognizer(strokes: Stroke[]): number[][][] {
+  let t = 0;
+  return splitLines(strokes).map((line) => line.map((s) => {
+    const out: number[] = [];
+    for (let i = 0; i + 1 < s.pts.length; i += 3) { out.push(Math.round(s.pts[i] * 10) / 10, Math.round(s.pts[i + 1] * 10) / 10, t); t += 8; }
+    t += 150;
+    return out;
+  }));
+}
+
+async function mlkit(strokes: Stroke[], lang: HwLang, onProgress: (m: string) => void): Promise<string> {
+  const tag = lang === "ar" ? "ar" : "en-US";
+  const { downloaded } = await InkRecognizer.status({ lang: tag });
+  if (!downloaded) {
+    onProgress(`Downloading the ${lang === "ar" ? "Arabic" : "English"} handwriting model (one time, about 20 MB)…`);
+    await InkRecognizer.download({ lang: tag });
+  }
+  onProgress("Reading handwriting…");
+  const r = await InkRecognizer.recognize({ lang: tag, lines: strokesForRecognizer(strokes) });
+  return r.lines.map((l) => l.trim()).filter(Boolean).join("\n");
+}
 
 interface HWStroke { addPoint(p: { x: number; y: number; t: number }): void }
 interface HWDrawing { addStroke(s: HWStroke): void; getPrediction(): Promise<{ text: string }[]> }
@@ -34,11 +80,21 @@ export async function recognize(
   canvas: HTMLCanvasElement,
   strokes: Stroke[],
   onProgress: (msg: string) => void,
-): Promise<string> {
-  const lang = navigator.language.startsWith("ar") ? "ar" : "en";
+  lang: HwLang = hwLang(),
+): Promise<OcrResult> {
+  let note: string | undefined;
+  if (isNative() && strokes.length) {
+    try {
+      const text = await mlkit(strokes, lang, onProgress);
+      if (text) return { text, engine: "mlkit" };
+      note = "The handwriting reader found no words, so this is the picture reader's attempt.";
+    } catch (e) {
+      note = `Handwriting reader unavailable (${(e as Error).message}). This is the picture reader's attempt, which is weaker on handwriting.`;
+    }
+  }
   onProgress("Reading handwriting…");
   const hw = await handwriting(strokes, lang);
-  if (hw) return hw;
+  if (hw) return { text: hw, engine: "browser" };
   onProgress("Loading the text reader (first time downloads about 10 MB)…");
   const { createWorker } = await import("tesseract.js");
   const worker = await createWorker(["eng", "ara"], 1, {
@@ -46,7 +102,7 @@ export async function recognize(
   });
   try {
     const { data } = await worker.recognize(canvas);
-    return data.text.trim();
+    return { text: data.text.trim(), engine: "tesseract", note: note ?? (strokes.length && !isNative() ? "Read from a picture of the page. For real handwriting recognition, use the Android app." : undefined) };
   } finally {
     await worker.terminate();
   }

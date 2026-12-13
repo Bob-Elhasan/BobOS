@@ -16,6 +16,8 @@ import type { Template } from "./templates";
 import { buildToolbar, type Toolbar } from "./toolbar";
 import { storeFile } from "../db";
 import { icon } from "../icons";
+import { onPenSignal } from "../penbus";
+import { isScratch, normalizeStylus, scratchedIds, DEFAULT_STYLUS, type HoldTool, type PenCommand, type StylusPrefs } from "./stylus";
 
 export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "hand" | "laser";
 export interface Favorite { brush: BrushId; color: string; color2: string; size: number }
@@ -45,6 +47,8 @@ export interface Prefs {
   customMm: [number, number];
   pageTemplate: Template;
   flow: Flow;
+  /** Pencil gestures, palm rejection and the quick tools ring. */
+  stylus: StylusPrefs;
 }
 
 const PREF_KEY = "bobbywriter-ink";
@@ -53,15 +57,19 @@ const DEFAULTS: Prefs = {
   shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true,
   curve: "linear", favorites: [], sticker: "⭐", textSize: 22,
   pageFormat: "a4", landscape: false, customMm: [210, 297], pageTemplate: "ruled", flow: "vertical",
+  stylus: DEFAULT_STYLUS,
 };
 export const setupOf = (p: Pick<Prefs, "pageFormat" | "landscape" | "customMm" | "pageTemplate">): PageSetup =>
   ({ format: p.pageFormat, landscape: p.landscape, template: p.pageTemplate, custom: p.customMm });
 export function savePrefs(patch: Partial<Prefs>) {
   localStorage.setItem(PREF_KEY, JSON.stringify({ ...loadPrefs(), ...patch }));
+  dispatchEvent(new Event("bw-prefs"));
 }
 export const loadPrefs = (): Prefs => {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") };
+    const p: Prefs = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") };
+    p.stylus = normalizeStylus(p.stylus);
+    return p;
   } catch {
     return { ...DEFAULTS };
   }
@@ -89,7 +97,8 @@ type Action =
   | { kind: "rulermove"; id: number; lx: number; ly: number }
   | { kind: "rulerspin"; id: number }
   | { kind: "rulerrot"; a0: number; ang0: number; c0: Pt; r0: Pt }
-  | { kind: "zbmove"; id: number; lx: number; ly: number };
+  | { kind: "zbmove"; id: number; lx: number; ly: number }
+  | { kind: "ring"; id: number };
 
 export const STICKERS = [
   "⭐", "❤️", "✅", "❌", "⚠️", "💡", "📌", "🔥", "👍", "👎", "😀", "😂", "😍", "🤔", "😎", "🥳", "🎉", "✨", "📅", "⏰",
@@ -98,6 +107,15 @@ export const STICKERS = [
 ];
 
 let clipboard: { strokes: Stroke[]; objects: PageObject[] } = { strokes: [], objects: [] };
+/** Set once any pen touches the page; with stylus.penOnly, single fingers then stop drawing. */
+let penSeen = localStorage.getItem("bobbywriter-pen-seen") === "1";
+function markPenSeen() {
+  if (penSeen) return;
+  penSeen = true;
+  localStorage.setItem("bobbywriter-pen-seen", "1");
+}
+const HIGHLIGHT = "#ffd43b";
+
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const RULER_W = 72;
@@ -120,7 +138,19 @@ export class InkEditor {
   private R = { x: 0, y: 0, s: 1 };
   private hist: Snapshot[];
   private hi = 0;
-  private ptrs = new Map<number, { type: string; x: number; y: number; sx: number; sy: number }>();
+  private ptrs = new Map<number, { type: string; x: number; y: number; sx: number; sy: number; t0: number; size: number }>();
+  /** Touches written off as a resting palm; their later moves are ignored. */
+  private rejected = new Set<number>();
+  /** Where a one-finger pan started, so a palm that landed just before the pen can be undone. */
+  private panStart: { id: number; t: number; view: InkDoc["view"] } | null = null;
+  private ring: HTMLElement;
+  private ringItems: { label: string; run: () => void }[] = [];
+  private ringHot = -1;
+  private ringAt = { x: 0, y: 0 };
+  private prevTool: Tool = "eraser";
+  private prevPen: { brush: BrushId; color: string } | null = null;
+  private offPen: () => void;
+  private offPrefs: () => void;
   private action: Action | null = null;
   private zAction: { id: number; stroke: Stroke } | null = null;
   private sel: Sel | null = null;
@@ -130,7 +160,8 @@ export class InkEditor {
   private lastPen = 0;
   private penDown = false;
   private space = false;
-  private tempEraser = false;
+  /** Tool held by a pen button or a resting finger, active until the pen lifts. */
+  private hold: HoldTool | null = null;
   private tap: { t: number; maxN: number; moved: number; s0: number } | null = null;
   private baseQueued = false;
   private overQueued = false;
@@ -157,12 +188,18 @@ export class InkEditor {
       <div class="ink-zoom" hidden><canvas></canvas><div class="zb-btns">
         <button data-zb="left" title="Move left">${icon("left")}</button><button data-zb="right" title="Move right">${icon("right")}</button>
         <button data-zb="newline" title="Next line">${icon("enter")}</button><button data-zb="close" title="Close zoom box">${icon("close")}</button></div></div>
-      <div class="ink-selbar" hidden></div><div class="ink-toast" hidden></div>`;
+      <div class="ink-selbar" hidden></div><div class="ink-ring" hidden></div><div class="ink-toast" hidden></div>`;
     host.appendChild(this.el);
     this.stage = this.el.querySelector(".ink-stage")!;
     this.base = this.el.querySelector(".ink-base")!;
     this.over = this.el.querySelector(".ink-over")!;
     this.selbar = this.el.querySelector(".ink-selbar")!;
+    this.ring = this.el.querySelector(".ink-ring")!;
+    this.ring.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.ring.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ring]");
+      if (b) this.runRing(+b.dataset.ring!);
+    });
     this.strip = this.el.querySelector(".ink-zoom")!;
     this.stripCanvas = this.strip.querySelector("canvas")!;
     this.bctx = this.base.getContext("2d")!;
@@ -186,6 +223,14 @@ export class InkEditor {
     addEventListener("keyup", keyUp);
     this.offKeys = () => { removeEventListener("keydown", key); removeEventListener("keyup", keyUp); };
     this.offImages = onImagesReady(() => { this.queueBase(); this.renderStrip(); });
+    this.offPen = onPenSignal((s) => {
+      if (!s.down || !this.el.isConnected) return;
+      const b = this.prefs.stylus.bindings.find((x) => x.signal === s.signal);
+      if (b && b.cmd !== "none") this.runCommand(b.cmd);
+    });
+    const prefsChanged = () => { this.prefs.stylus = loadPrefs().stylus; };
+    addEventListener("bw-prefs", prefsChanged);
+    this.offPrefs = () => removeEventListener("bw-prefs", prefsChanged);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.stage);
@@ -198,6 +243,8 @@ export class InkEditor {
     this.finishText();
     this.offKeys();
     this.offImages();
+    this.offPen();
+    this.offPrefs();
     this.ro.disconnect();
     clearTimeout(this.saveTimer);
     if (this.dirty) this.onChange(this.doc);
@@ -225,11 +272,13 @@ export class InkEditor {
   setPref<K extends keyof Prefs>(k: K, v: Prefs[K]) {
     this.prefs[k] = v;
     localStorage.setItem(PREF_KEY, JSON.stringify(this.prefs));
+    if (k === "stylus") dispatchEvent(new Event("bw-prefs"));
     this.bar.sync();
     this.queueOver();
   }
   setSize(v: number) { this.setPref("sizes", { ...this.prefs.sizes, [this.prefs.brush]: v }); }
   setTool(t: Tool) {
+    if (t !== this.prefs.tool) this.prevTool = this.prefs.tool;
     if (t !== "lasso") this.deselect();
     this.finishText();
     this.setPref("tool", t);
@@ -252,6 +301,107 @@ export class InkEditor {
     this.setTool("pen");
   }
   removeFavorite(i: number) { this.setPref("favorites", this.prefs.favorites.filter((_, k) => k !== i)); }
+
+  /** Highlighter on (remembering the pen) or back to the pen it replaced. */
+  toggleHighlighter() {
+    const p = this.prefs;
+    if (p.brush === "highlighter" && p.tool === "pen") {
+      const back = this.prevPen ?? { brush: "fountain" as BrushId, color: "#14213d" };
+      p.brush = back.brush; p.color = back.color;
+      this.prevPen = null;
+      this.setTool("pen");
+      this.toast("Pen");
+      return;
+    }
+    if (p.brush !== "highlighter") this.prevPen = { brush: p.brush, color: p.color };
+    p.brush = "highlighter";
+    if (!/^#(ff|fe|fd|fc)/i.test(p.color)) p.color = HIGHLIGHT;
+    this.setTool("pen");
+    this.toast("Highlighter");
+  }
+
+  /** Run a pencil command (from a learned gesture, the ring or a key). */
+  runCommand(c: PenCommand) {
+    const p = this.prefs;
+    const say = (t: Tool) => this.toast(({ pen: "Pen", eraser: "Eraser", lasso: "Lasso", shape: "Shapes", text: "Text", sticker: "Stickers", hand: "Pan", laser: "Laser" } as Record<Tool, string>)[t]);
+    switch (c) {
+      case "toggleEraser": { const t = p.tool === "eraser" ? (this.prevTool === "eraser" ? "pen" : this.prevTool) : "eraser"; this.setTool(t); say(t); break; }
+      case "prevTool": { const t = this.prevTool === p.tool ? "pen" : this.prevTool; this.setTool(t); say(t); break; }
+      case "lasso": this.setTool("lasso"); say("lasso"); break;
+      case "hand": this.setTool("hand"); say("hand"); break;
+      case "laser": this.setTool("laser"); say("laser"); break;
+      case "highlighter": this.toggleHighlighter(); break;
+      case "undo": this.undo(); this.toast("Undo"); break;
+      case "redo": this.redo(); this.toast("Redo"); break;
+      case "nextFav": {
+        if (!p.favorites.length) { this.toast("Save a favorite pen first (the star)"); break; }
+        const cur = p.favorites.findIndex((f) => f.brush === p.brush && f.color === p.color);
+        this.useFavorite((cur + 1) % p.favorites.length);
+        this.toast(`Favorite ${((cur + 1) % p.favorites.length) + 1}`);
+        break;
+      }
+      case "ring": {
+        const h = this.hover ?? { x: this.stage.clientWidth / 2, y: this.stage.clientHeight / 2 };
+        this.openRing(h.x, h.y);
+        break;
+      }
+      case "none": break;
+    }
+  }
+
+  /* ----- quick tools ring ----- */
+  private openRing(x: number, y: number) {
+    const p = this.prefs;
+    const items: { ic: string; label: string; run: () => void; color?: string; on?: boolean }[] = [
+      { ic: "undo", label: "Undo", run: () => this.undo() },
+      { ic: "redo", label: "Redo", run: () => this.redo() },
+      { ic: "eraser", label: "Eraser", run: () => this.setTool("eraser"), on: p.tool === "eraser" },
+      { ic: "lasso", label: "Lasso", run: () => this.setTool("lasso"), on: p.tool === "lasso" },
+      { ic: "highlighter", label: "Highlighter", run: () => this.toggleHighlighter(), on: p.tool === "pen" && p.brush === "highlighter" },
+      { ic: "text", label: "Text", run: () => this.setTool("text"), on: p.tool === "text" },
+      { ic: "swap", label: "Previous tool", run: () => this.runCommand("prevTool") },
+    ];
+    p.favorites.slice(0, 3).forEach((f, i) => items.push({ ic: "", label: `${brushDef(f.brush).name}`, color: f.color, run: () => this.useFavorite(i) }));
+    if (p.tool !== "pen" || p.brush === "highlighter") items.splice(2, 0, { ic: "pen", label: "Pen", run: () => { if (p.brush === "highlighter") this.toggleHighlighter(); else this.setTool("pen"); } });
+    this.ringItems = items;
+    this.ringHot = -1;
+    const R0 = 74, n = items.length;
+    const w = this.stage.clientWidth, h = this.stage.clientHeight;
+    const cx = clamp(x, R0 + 26, w - R0 - 26), cy = clamp(y, R0 + 26, h - R0 - 26);
+    this.ringAt = { x: cx, y: cy };
+    this.ring.style.left = `${cx}px`; this.ring.style.top = `${cy}px`;
+    this.ring.innerHTML = `<div class="ring-hub">${icon("close", 16)}</div>` + items.map((it, i) => {
+      const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
+      const inner = it.color ? `<i style="background:${it.color}"></i>` : icon(it.ic, 20);
+      return `<button data-ring="${i}" title="${it.label}" class="${it.on ? "on" : ""}" style="left:${Math.cos(a) * R0}px;top:${Math.sin(a) * R0}px">${inner}</button>`;
+    }).join("");
+    this.ring.querySelector(".ring-hub")!.addEventListener("click", () => this.closeRing());
+    this.ring.hidden = false;
+    navigator.vibrate?.(12);
+  }
+  private ringPick(x: number, y: number) {
+    const dx = x - this.ringAt.x, dy = y - this.ringAt.y;
+    let hot = -1;
+    if (Math.hypot(dx, dy) > 36) {
+      const n = this.ringItems.length;
+      const a = Math.atan2(dy, dx) + Math.PI / 2;
+      hot = ((Math.round((a / (Math.PI * 2)) * n) % n) + n) % n;
+    }
+    if (hot === this.ringHot) return;
+    this.ringHot = hot;
+    this.ring.querySelectorAll<HTMLElement>("[data-ring]").forEach((b) => b.classList.toggle("hot", +b.dataset.ring! === hot));
+  }
+  private runRing(i: number) {
+    const it = this.ringItems[i];
+    this.closeRing();
+    it?.run();
+  }
+  private closeRing() {
+    this.ring.hidden = true;
+    this.ring.innerHTML = "";
+    this.ringItems = [];
+  }
+  get ringOpen() { return !this.ring.hidden; }
 
   undo() {
     if (!this.canUndo) return;
@@ -977,7 +1127,10 @@ export class InkEditor {
   }
 
   /* ================= input ================= */
-  private effectiveTool(): Tool { return this.tempEraser ? "eraser" : this.prefs.tool; }
+  private effectiveTool(): Tool {
+    const h = this.hold;
+    return h === "eraser" ? "eraser" : h === "lasso" ? "lasso" : h === "highlighter" ? "pen" : this.prefs.tool;
+  }
   private pos(e: PointerEvent) {
     const r = this.over.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -997,8 +1150,11 @@ export class InkEditor {
   }
   private newStroke(w: Pt, p: number): Stroke {
     const pr = this.prefs;
+    const hl = this.hold === "highlighter";
+    const brush: BrushId = hl ? "highlighter" : pr.brush;
+    const size = hl ? pr.sizes.highlighter ?? brushDef("highlighter").size : this.size;
     return {
-      id: uid(), brush: pr.brush, color: pr.color, color2: pr.color2, size: this.size, pts: [w.x, w.y, p],
+      id: uid(), brush, color: hl ? HIGHLIGHT : pr.color, color2: pr.color2, size, pts: [w.x, w.y, p],
       seed: (Math.random() * 2 ** 31) | 0, layer: this.doc.activeLayer, t: Date.now(),
     };
   }
@@ -1030,10 +1186,12 @@ export class InkEditor {
     const { x, y } = this.pos(e);
     const now = performance.now();
     try { this.over.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
+    if (this.ringOpen) { this.closeRing(); return; }
+    const size = Math.max(e.width || 0, e.height || 0);
     if (e.pointerType === "touch") {
-      // Palm rejection: ignore touches while the pen is down or just moved, and big contact patches.
-      if (this.penDown || now - this.lastPen < 300 || (e.width > 45 && e.height > 45)) return;
-      this.ptrs.set(e.pointerId, { type: "touch", x, y, sx: x, sy: y });
+      // Palm rejection: ignore touches while the pen is down, hovering or just lifted, and big contact patches.
+      if (this.penDown || now - this.lastPen < 350 || size > 40) { this.rejected.add(e.pointerId); return; }
+      this.ptrs.set(e.pointerId, { type: "touch", x, y, sx: x, sy: y, t0: now, size });
       const n = this.touchCount();
       if (n === 1) this.tap = { t: now, maxN: 1, moved: 0, s0: this.doc.view.s };
       else if (this.tap && now - this.tap.t < 250) this.tap.maxN = Math.max(this.tap.maxN, n);
@@ -1050,12 +1208,21 @@ export class InkEditor {
       }
       if (this.ruler && this.onRuler(x, y)) { this.action = { kind: "rulermove", id: e.pointerId, lx: x, ly: y }; return; }
       if (this.zb && this.inZoomBox(x, y)) { this.action = { kind: "zbmove", id: e.pointerId, lx: x, ly: y }; return; }
-      if (this.prefs.fingerDraws && this.prefs.tool !== "hand") this.begin(e, x, y, false);
-      else this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
+      const fingersDraw = this.prefs.fingerDraws && !(this.prefs.stylus.penOnly && penSeen);
+      if (fingersDraw && this.prefs.tool !== "hand") this.begin(e, x, y, false);
+      else {
+        this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
+        this.panStart = { id: e.pointerId, t: now, view: { ...this.doc.view } };
+      }
       return;
     }
-    if (e.pointerType === "pen") { this.penDown = true; this.lastPen = now; }
-    this.ptrs.set(e.pointerId, { type: e.pointerType, x, y, sx: x, sy: y });
+    let fingerTool: HoldTool | null = null;
+    if (e.pointerType === "pen") {
+      this.penDown = true; this.lastPen = now;
+      markPenSeen();
+      fingerTool = this.rejectTouches(x, y, now);
+    }
+    this.ptrs.set(e.pointerId, { type: e.pointerType, x, y, sx: x, sy: y, t0: now, size });
     if (e.pointerType === "mouse" && (e.button === 1 || this.space)) {
       this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
       return;
@@ -1070,8 +1237,39 @@ export class InkEditor {
       this.action = { kind: "zbmove", id: e.pointerId, lx: x, ly: y };
       return;
     }
-    this.tempEraser = e.pointerType === "pen" && ((e.buttons & 32) !== 0 || (e.buttons & 2) !== 0);
+    this.hold = null;
+    if (e.pointerType === "pen") {
+      const btn = this.prefs.stylus.penButton;
+      if (e.buttons & 32) this.hold = "eraser";
+      else if (e.buttons & 2 && btn !== "none") this.hold = btn;
+      else if (fingerTool) this.hold = fingerTool;
+    }
     this.begin(e, x, y, true);
+  }
+
+  /**
+   * The pen just touched down. Every finger already on the glass is either a
+   * deliberate "hold a finger" modifier (small, still, far from the pen) or a
+   * palm: palms are dropped, and a pan they started moments ago is undone.
+   */
+  private rejectTouches(px: number, py: number, now: number): HoldTool | null {
+    const st = this.prefs.stylus;
+    let modifier: HoldTool | null = null;
+    for (const [id, t] of this.ptrs) {
+      if (t.type !== "touch") continue;
+      const still = Math.hypot(t.x - t.sx, t.y - t.sy) < 12;
+      const far = Math.hypot(t.x - px, t.y - py) > 200;
+      if (st.fingerHold !== "none" && still && far && t.size <= 30 && now - t.t0 > 150) { modifier = st.fingerHold; continue; }
+      this.ptrs.delete(id);
+      this.rejected.add(id);
+      const ps = this.panStart;
+      if (ps && ps.id === id && now - ps.t < 500) this.setView(ps.view);
+    }
+    const a = this.action;
+    if (a && (a.kind === "pan" || a.kind === "pinch" || a.kind === "rulerrot" || ("id" in a && this.rejected.has(a.id)))) this.cancelAction();
+    this.tap = null;
+    this.panStart = null;
+    return modifier;
   }
   private inZoomBox(x: number, y: number) {
     const z = this.zb!, v = this.doc.view;
@@ -1154,13 +1352,14 @@ export class InkEditor {
   private touchCount() { return this.touches().length; }
 
   private move(e: PointerEvent) {
+    if (this.rejected.has(e.pointerId)) return;
     const known = this.ptrs.get(e.pointerId);
     const { x, y } = this.pos(e);
     if (e.pointerType === "pen") this.lastPen = performance.now();
     if (!known) {
       if (e.pointerType !== "touch") {
         this.hover = { x, y };
-        this.tempEraser = e.pointerType === "pen" && (e.buttons & 32) !== 0;
+        this.hold = e.pointerType === "pen" && (e.buttons & 32) !== 0 ? "eraser" : null;
         this.queueOver();
       }
       return;
@@ -1233,6 +1432,9 @@ export class InkEditor {
       case "rulerspin":
         if (this.ruler) { this.ruler.a = Math.atan2(y - this.ruler.cy, x - this.ruler.cx); this.queueOver(); }
         break;
+      case "ring":
+        this.ringPick(x, y);
+        break;
       case "zbmove":
         if (this.zb) {
           this.zb.x += (x - a.lx) / this.doc.view.s; this.zb.y += (y - a.ly) / this.doc.view.s;
@@ -1284,6 +1486,14 @@ export class InkEditor {
     const a = this.action;
     if (a?.kind !== "draw" || a.held) return;
     const pts = a.stroke.pts;
+    const s0 = a.screen[0];
+    const still = a.screen.every((p) => Math.hypot(p.x - s0.x, p.y - s0.y) < 7);
+    if (still && this.prefs.stylus.holdRing && this.prefs.tool === "pen" && !this.hold) {
+      this.action = { kind: "ring", id: a.id };
+      this.openRing(s0.x, s0.y);
+      this.queueOver();
+      return;
+    }
     const closed = isClosedLoop(a.screen);
     if (this.prefs.holdSelect && closed) {
       const ids = this.idsInside(this.strokePoly(a.stroke));
@@ -1318,6 +1528,8 @@ export class InkEditor {
   }
 
   private up(e: PointerEvent, cancelled: boolean) {
+    if (this.rejected.delete(e.pointerId)) return;
+    if (this.panStart?.id === e.pointerId) this.panStart = null;
     const known = this.ptrs.get(e.pointerId);
     if (e.pointerType === "pen") { this.penDown = false; this.lastPen = performance.now(); }
     if (known) this.ptrs.delete(e.pointerId);
@@ -1337,13 +1549,27 @@ export class InkEditor {
         else if (t.maxN === 3) { this.redo(); this.toast("Redo"); }
       }
     }
-    if (e.pointerType !== "touch" && !this.ptrs.size) this.tempEraser = false;
+    if (e.pointerType !== "touch" && ![...this.ptrs.values()].some((p) => p.type !== "touch")) this.hold = null;
   }
 
   private finish(a: Action) {
     this.action = null;
+    if (a.kind === "ring") {
+      if (this.ringHot >= 0) this.runRing(this.ringHot);
+      return;
+    }
     if (a.kind === "draw") {
       clearTimeout(a.timer);
+      if (!a.auto && !a.held && a.ruler == null && this.prefs.stylus.scratchOut && this.effectiveTool() === "pen" && isScratch(a.screen)) {
+        const own = this.strokePoly(a.stroke);
+        const ids = new Set(scratchedIds(own, this.doc.strokes.filter((s) => this.editable(s) && !this.hidden.has(s.id))));
+        if (ids.size) {
+          this.commit({ strokes: this.doc.strokes.filter((s) => !ids.has(s.id)) });
+          this.toast("Scratched out. Two-finger tap to undo.");
+          this.queueOver();
+          return;
+        }
+      }
       if (a.stroke.pts.length) {
         let s: Stroke = { ...a.stroke, pts: a.stroke.pts.slice() };
         if (a.auto && !a.held) s = cleanUp(recognizeShape(this.strokePoly(s)), this.template()) ?? s;
@@ -1576,6 +1802,7 @@ export class InkEditor {
       ["Cut", "cut", () => { this.copySel(); this.deleteSel(); }],
       ["Recolor with current color", "recolor", () => this.recolorSel()],
       ["Clean up into shapes", "wand", () => this.straightenSel()],
+      ["Convert handwriting to text", "translate", () => this.el.dispatchEvent(new CustomEvent("ink-ocr", { bubbles: true }))],
       ["Bring to front", "front", () => this.toFront()],
       ["Move to layer", "layers", () => this.bar.openLayersFor()],
       ["Delete", "trash", () => this.deleteSel()],

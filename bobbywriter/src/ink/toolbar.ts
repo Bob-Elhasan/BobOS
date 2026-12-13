@@ -195,6 +195,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         ${toggleRow("holdSelect", p.holdSelect, "Circle and hold to select")}
         ${toggleRow("holdLine", p.holdLine, "Hold at the end to straighten lines and shapes")}
         <label class="row">Smoothing <input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab></label>
+        <div class="seg"><button data-act="stylus">${icon("stylus")} Stylus, gestures and Pen Lab</button></div>
         <div class="pop-title">View</div>
         <div class="seg"><button data-act="zout">−</button><button data-act="zin">+</button><button data-act="z100">Reset</button><button data-act="fit">Fit</button></div>
         <div class="pop-title">Page</div>
@@ -332,6 +333,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "pdfout") void ed.exportPdf();
       else if (a === "img") { closePop(); fileImg.click(); }
       else if (a === "pdf") { closePop(); filePdf.click(); }
+      else if (a === "stylus") { closePop(); root.dispatchEvent(new CustomEvent("open-stylus", { bubbles: true })); }
       else if (a === "ocr") { closePop(); root.dispatchEvent(new CustomEvent("ink-ocr", { bubbles: true })); }
       else if (a === "clear") { if (confirm("Clear everything on this page? You can undo it.")) { ed.clearPage(); closePop(); } }
     } else if (d.toggle) ed.setPref(d.toggle as "fingerDraws", (el as HTMLInputElement).checked as never);

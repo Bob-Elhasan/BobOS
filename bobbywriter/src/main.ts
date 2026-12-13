@@ -7,11 +7,12 @@ import { importPdf } from "./ink/pdf";
 import { setSaver } from "./ink/save";
 import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
-import { recognize } from "./media/ocr";
+import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
 import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
 import { openSettings, startAutoSync } from "./settings";
+import { openStylus } from "./stylus-ui";
 import type { Folder, Note, Notebook } from "./types";
 
 type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
@@ -652,17 +653,25 @@ root.addEventListener("input", (e) => {
   if (t.dataset.seek && playing?.id === t.dataset.seek) player.currentTime = Number(t.value) / 1000;
 });
 
+root.addEventListener("open-stylus", () => openStylus());
+
 /* ---------- OCR ---------- */
 root.addEventListener("ink-ocr", async () => {
   const n = active();
   const src = ink?.ocrSource();
   if (!n || !ink || !src) return ink?.toast("Write something first");
-  const text = await busy("Recognize text", (say) => recognize(src.canvas, src.strokes, say));
-  if (text === undefined) return;
+  const read = (lang: HwLang) => busy("Convert to text", (say) => recognize(src.canvas, src.strokes, say, lang));
+  let lang = hwLang();
+  const res = await read(lang);
+  if (res === undefined) return;
   const wrap = document.createElement("div");
   wrap.className = "modal";
-  wrap.innerHTML = `<div class="sheet ocr"><h3>Recognized text</h3>
-    <textarea dir="auto" rows="8">${esc(text)}</textarea>
+  const langSeg = () => `<div class="seg langs"><span class="hint">Handwriting in</span>${(["en", "ar"] as HwLang[]).map((l) => `<button data-lang="${l}" class="${l === lang ? "on" : ""}">${l === "en" ? "English" : "العربية"}</button>`).join("")}</div>`;
+  const engineName = { mlkit: "On-device handwriting reader", browser: "Browser handwriting reader", tesseract: "Picture reader" };
+  wrap.innerHTML = `<div class="sheet ocr"><h3>Converted text</h3>
+    ${langSeg()}
+    <textarea dir="auto" rows="8">${esc(res.text)}</textarea>
+    <p class="hint engine">${engineName[res.engine]}${res.note ? `. ${esc(res.note)}` : ""}</p>
     <p class="hint">Fix anything it got wrong. Saved text makes this page findable in search.</p>
     <div class="seg"><button data-a="copy">Copy</button><button data-a="box">Insert as text box</button><button data-a="note">New text note</button><button data-a="save" class="primary">Save for search</button></div>
     <button class="cancel">Close</button></div>`;
@@ -671,6 +680,18 @@ root.addEventListener("ink-ocr", async () => {
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
     if (e.target === wrap || b?.classList.contains("cancel")) return wrap.remove();
+    if (b?.dataset.lang && b.dataset.lang !== lang) {
+      lang = b.dataset.lang as HwLang;
+      setHwLang(lang);
+      wrap.hidden = true;
+      const again = await read(lang);
+      wrap.hidden = false;
+      if (!again) return;
+      ta.value = again.text;
+      wrap.querySelector(".langs")!.outerHTML = langSeg();
+      wrap.querySelector(".engine")!.textContent = `${engineName[again.engine]}${again.note ? `. ${again.note}` : ""}`;
+      return;
+    }
     const v = ta.value.trim();
     if (!b?.dataset.a || !v) return;
     if (b.dataset.a === "copy") { await navigator.clipboard?.writeText(v).catch(() => {}); b.textContent = "Copied"; return; }

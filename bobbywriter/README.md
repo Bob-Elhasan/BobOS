@@ -17,7 +17,7 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.3)
+## Status (v0.4)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
@@ -26,11 +26,12 @@ npm run build    # typecheck + production build into dist/
   - **Endless page**: one page-wide column that grows as you write, always keeping half a page of room below. PDF export cuts it into pages of its format.
 - **Page formats**: A3, A4, A5, A6, B5, US Letter, Legal, Tabloid, Executive, index card, square, tablet 3:2 and 16:10, slide 16:9, phone, or a custom size in mm; portrait or landscape; templates blank, ruled, grid, dots, Cornell, music staff, week planner, to-do, isometric. The New page dialog remembers your last choice. **PDF import** to annotate.
 - **Ink**: 14 inks, pressure and speed response with an adjustable pressure curve, smoothing, 22 colors plus custom, a favorites bar, shapes (auto-recognize, fill, snap), stroke and pixel erasers, lasso (move, scale, copy, cut, paste, duplicate, recolor, clean up shapes, bring to front, move to layer), layers (show, hide, lock, reorder), text boxes, images, stickers, ruler (snap a pen to its edge, rotate with two fingers), zoom box for small writing, laser pointer, page lock, PNG and PDF export.
-- **Gestures**: pen hover, pen barrel or eraser end erases, circle and hold to select, hold at the end of a line to straighten it, two-finger tap undo, three-finger tap redo, pinch zoom, palm rejection.
+- **Gestures**: pen hover, pen barrel or eraser end erases, circle and hold to select, hold at the end of a line to straighten it, two-finger tap undo, three-finger tap redo, pinch zoom.
+- **Stylus** (⋯, Stylus, or Settings): palm rejection that also undoes a pan a palm started just before the pen landed, ignores big contacts and keeps one finger from drawing once a pen has been used; hold the pen still for a quick tools ring at the nib (flick toward a tool or tap it); scribble over ink to erase it; optional finger-hold temporary tool; pen side button tool. **Teach a gesture** binds a pencil gesture (double-tap, squeeze, side key) or a keyboard key to a command. **Pen Lab** shows live pressure, tilt, buttons and every native pen event, to see what a given pencil sends.
 - **Voice**: record on any page (🎙), recordings list with seek, rename, save and delete. On ink pages playback replays the writing in time with the audio.
-- **Text recognition**: ＋, Recognize text reads handwriting (the browser's handwriting API when present, otherwise Tesseract with English and Arabic). The result can be copied, inserted as a text box, turned into a note, or saved so search finds the page.
+- **Handwriting to text**: lasso some ink and tap Convert to text (or ＋, Recognize text for the whole page). The Android app uses Google ML Kit Digital Ink on the device, reading the strokes themselves, in English or Arabic (each model downloads once). Browsers use their handwriting API when present, otherwise Tesseract on a picture of the page. The result can be copied, inserted as a text box, turned into a note, or saved so search finds the page.
 - **Search** covers text notes, page titles, text boxes, recognized handwriting and recording names.
-- **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, auto sync, and a one-file backup export and import. Setup steps: `docs/SYNC.md`.
+- **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, auto sync, and a one-file backup export and import. Setup steps are inside Settings and in `docs/SYNC.md`.
 
 ## Android APK
 
@@ -38,7 +39,7 @@ The APK is the same web app wrapped with [Capacitor](https://capacitorjs.com) 9.
 
 - **How it is built**: GitHub Actions (`.github/workflows/bobbywriter-apk.yml`) runs on every push to `main` or `claude/**` that touches `bobbywriter/`, and on demand from the Actions tab. It runs the tests, builds the web app, syncs it into `android/` and runs `./gradlew assembleRelease`. Every build is signed with one fixed BobbyWriter key kept in the Actions cache, so a new APK installs as an update over the old one.
 - **Where to download**: each run attaches `BobbyWriter.apk` as a workflow artifact. Builds from `main` are also published to the GitHub release tagged `bobbywriter-latest` (open the repository's Releases page on the tablet and download `BobbyWriter.apk`). That release is never marked "latest", so the Bob OS release the tablet updates from stays untouched.
-- **Native bits**: `src/native.ts` wraps file saving (share sheet), the back button, opening links in the system browser and the `com.bobbywriter.app:` OAuth redirect. The app asks for the microphone (voice notes) when it is first used.
+- **Native bits**: `PenPlugin` (stylus keys and buttons to the web app) and `InkRecognizerPlugin` (ML Kit handwriting) live next to `MainActivity`. `src/native.ts` wraps file saving (share sheet), the back button, opening links in the system browser and the `com.bobbywriter.app:` OAuth redirect. The app asks for the microphone (voice notes) when it is first used.
 - **Local build** (needs Node 24 and the Android SDK): `npm run build && npx cap sync android && cd android && ./gradlew assembleRelease`. Without the CI key variables the release APK is signed with the debug key.
 
 ## PWA hosting

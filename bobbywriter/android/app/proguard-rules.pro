@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# BobbyWriter native plugins are found by reflection through their annotations.
+-keep @com.getcapacitor.annotation.CapacitorPlugin public class * { *; }
+-keep class com.bobbywriter.app.** { *; }
