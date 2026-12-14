@@ -3,6 +3,7 @@
 // everything the pen reports, so we can see what an M-Pencil actually sends.
 
 import { icon } from "./icons";
+import { sheet } from "./dialogs";
 import { loadPrefs, savePrefs } from "./ink/editor";
 import { COMMANDS, HOLD_TOOLS, type PenBinding, type StylusPrefs } from "./ink/stylus";
 import { isNative } from "./native";
@@ -15,11 +16,10 @@ export function openStylus() {
   const save = (patch: Partial<StylusPrefs>) => { st = { ...st, ...patch }; savePrefs({ stylus: st }); };
   let learning: ReturnType<typeof learnNext> | null = null;
 
-  const wrap = document.createElement("div");
-  wrap.className = "modal";
-  wrap.innerHTML = `<div class="sheet stylus">
-    <h3>Stylus</h3>
-    <div class="sec"><h4>Gestures</h4><div class="st-opts"></div></div>
+  const s = sheet({ title: "Stylus", sub: "Palm safety, gestures, pencil commands and Pen Lab", cls: "stylus" });
+  const wrap = s.el;
+  s.body.innerHTML = `
+    <div class="sec first"><h4>Gestures</h4><div class="st-opts"></div></div>
     <div class="sec"><h4>Pencil gestures</h4>
       <p class="hint">${isNative()
         ? "Tap Teach, then do the gesture on your pencil (double-tap, squeeze, a side button). If nothing shows up here or in Pen Lab below, your tablet keeps that gesture for itself."
@@ -30,9 +30,7 @@ export function openStylus() {
       <p class="hint">Write or hover here. Everything the pen and the system report shows up live.</p>
       <div class="lab"><canvas></canvas><div class="readout">Touch the pad with your pen</div></div>
       <ol class="log"></ol>
-    </div>
-    <button class="cancel">Close</button></div>`;
-  document.body.appendChild(wrap);
+    </div>`;
 
   const opts = wrap.querySelector<HTMLElement>(".st-opts")!;
   const binds = wrap.querySelector<HTMLElement>(".st-binds")!;
@@ -67,7 +65,6 @@ export function openStylus() {
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (e.target === wrap || b?.classList.contains("cancel")) return close();
     if (!b) return;
     if (b.dataset.del) { save({ bindings: st.bindings.filter((_, i) => i !== +b.dataset.del!) }); drawBinds(); }
     else if (b.hasAttribute("data-learn-stop")) learning?.cancel();
@@ -141,5 +138,5 @@ export function openStylus() {
     line(`${s.down ? "▼" : "▲"} ${s.label} [${s.signal}]${s.learnable ? "" : " (typing key)"}${extra}`);
   });
 
-  const close = () => { learning?.cancel(); offSig(); wrap.remove(); };
+  s.onClose(() => { learning?.cancel(); offSig(); });
 }

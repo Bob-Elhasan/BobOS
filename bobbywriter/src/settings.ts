@@ -1,5 +1,6 @@
 // Settings sheet: Google Drive sync, backups, app info.
 import { icon } from "./icons";
+import { sheet } from "./dialogs";
 import { isNative, saveFile } from "./native";
 import { openStylus } from "./stylus-ui";
 import { localStore } from "./store-adapter";
@@ -49,12 +50,12 @@ export function startAutoSync(changed: () => void) {
 }
 
 export function openSettings(changed: () => void) {
-  const wrap = document.createElement("div");
-  wrap.className = "modal";
+  const s = sheet({ title: "Settings", sub: "Sync, backup, stylus and app info", cls: "settings" });
+  const wrap = s.el;
   const draw = (status = "") => {
-    wrap.innerHTML = `<div class="sheet settings">
-      <h3>Settings</h3>
-      <div class="sec">
+    const keep = s.body.scrollTop;
+    s.body.innerHTML = `
+      <div class="sec first">
         <h4>Google Drive sync and backup</h4>
         <p class="hint">Notes sync through a hidden app folder in your own Google Drive, so every device you sign in on gets the same library. The app can only see that folder, not the rest of your Drive.</p>
         <details class="howto" ${clientId() ? "" : "open"}><summary>One-time setup: get a client ID (about 5 minutes)</summary>
@@ -92,11 +93,10 @@ export function openSettings(changed: () => void) {
       <div class="sec">
         <h4>About</h4>
         <p class="hint">BobbyWriter runs as an installable web app (PWA) and as an Android APK built by GitHub Actions. Your notes live on this device first.</p>
-      </div>
-      <button class="cancel">Close</button></div>`;
+      </div>`;
+    s.body.scrollTop = keep;
   };
   draw();
-  document.body.appendChild(wrap);
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     const k = el.dataset.k as keyof typeof K | undefined;
@@ -106,10 +106,9 @@ export function openSettings(changed: () => void) {
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (e.target === wrap || b?.classList.contains("cancel")) return wrap.remove();
     const a = b?.dataset.a;
     if (a === "sync") { draw("Syncing…"); draw(await runSync(true)); changed(); }
-    else if (a === "stylus") { wrap.remove(); openStylus(); }
+    else if (a === "stylus") { s.close(); openStylus(); }
     else if (a === "signout") { await auth.signOut(); draw("Signed out"); }
     else if (a === "export") {
       draw("Preparing backup…");

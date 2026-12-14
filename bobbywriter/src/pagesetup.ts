@@ -4,6 +4,7 @@ import { FORMATS, newInkDoc, sizeFor, type Flow, type InkDoc, type Layout } from
 import { loadPrefs, savePrefs, setupOf } from "./ink/editor";
 import { TEMPLATES, type Template } from "./ink/templates";
 import { icon } from "./icons";
+import { sheet } from "./dialogs";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const LAYOUTS: [Layout, string, string, string][] = [
@@ -17,8 +18,7 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
   const p = loadPrefs();
   const st = { layout: initial, format: p.pageFormat, landscape: p.landscape, template: p.pageTemplate as Template, flow: p.flow as Flow, mm: p.customMm.slice() as [number, number] };
   return new Promise((resolve) => {
-    const wrap = document.createElement("div");
-    wrap.className = "modal";
+    const s = sheet({ title: "New page", cls: "setup", foot: `<button data-close>Cancel</button><button class="primary" data-create>${icon("plus", 16)}<span>Create page</span></button>` });
     const preview = (id: string) => {
       const { w, h } = sizeFor(id, st.landscape, st.mm);
       const k = 44 / Math.max(w, h);
@@ -26,9 +26,8 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
     };
     const draw = () => {
       const sheets = st.layout !== "infinite";
-      const keep = wrap.querySelector(".sheet")?.scrollTop ?? 0;
-      wrap.innerHTML = `<div class="sheet setup">
-        <h3>New page</h3>
+      const keep = s.body.scrollTop;
+      s.body.innerHTML = `
         <div class="layout-pick">${LAYOUTS.map(([id, ic, name, hint]) => `<button data-layout="${id}" class="${st.layout === id ? "on" : ""}">${icon(ic, 24)}<strong>${name}</strong><small>${hint}</small></button>`).join("")}</div>
         ${sheets ? `
         <h4>Format</h4>
@@ -39,20 +38,15 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
         <select data-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === st.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
         ${st.layout === "paged" ? `<h4>Scroll</h4><div class="seg"><button data-flow="vertical" class="${st.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${st.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>` : ""}
         ` : `<p class="hint">Background and paper color are in the page's More menu.</p>`}
-        <div class="seg end"><button class="cancel">Cancel</button><button class="primary" data-create>Create</button></div>
-      </div>`;
-      const sheetEl = wrap.querySelector<HTMLElement>(".sheet")!;
-      sheetEl.scrollTop = keep;
-      // Pop in once; later redraws (every option click) must not replay the animation.
-      if (wrap.dataset.shown) sheetEl.style.animation = "none";
-      wrap.dataset.shown = "1";
+`;
+      s.body.scrollTop = keep;
     };
     draw();
-    document.body.appendChild(wrap);
-    const done = (v: InkDoc | undefined) => { wrap.remove(); resolve(v); };
-    wrap.addEventListener("click", (e) => {
+    let out: InkDoc | undefined;
+    s.onClose(() => resolve(out));
+    const done = (v: InkDoc | undefined) => { out = v; s.close(); };
+    s.el.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-      if (e.target === wrap || b?.classList.contains("cancel")) return done(undefined);
       if (!b) return;
       const d = b.dataset;
       if (d.layout) st.layout = d.layout as Layout;
@@ -65,7 +59,7 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
       } else return;
       draw();
     });
-    wrap.addEventListener("change", (e) => {
+    s.el.addEventListener("change", (e) => {
       const el = e.target as HTMLInputElement;
       if (el.dataset.tpl !== undefined) st.template = el.value as Template;
       else if (el.dataset.mm !== undefined) {

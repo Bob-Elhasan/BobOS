@@ -13,7 +13,7 @@ import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
 import { openSettings, startAutoSync } from "./settings";
 import { openStylus } from "./stylus-ui";
-import { ask, askText, tell } from "./dialogs";
+import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "./dialogs";
 import type { Folder, Note, Notebook } from "./types";
 
 type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
@@ -33,6 +33,7 @@ const state = {
 
 const COVERS = [["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"]] as const;
 const NB_COLORS = ["#3a70b8", "#e5484d", "#2fa84f", "#f5a524", "#6e56cf", "#e93d82", "#0f9d8a", "#8b5e3c"];
+const NB_COLOR_NAMES = ["Blue", "Red", "Green", "Amber", "Violet", "Pink", "Teal", "Brown"];
 const root = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -292,23 +293,6 @@ function popMenu(x: number, y: number, items: MenuItem[]) {
   setTimeout(() => addEventListener("pointerdown", off, true), 0);
 }
 
-function choose<T>(title: string, options: { label: string; value: T; indent?: number; hint?: string }[]): Promise<T | undefined> {
-  return new Promise((resolve) => {
-    const wrap = document.createElement("div");
-    wrap.className = "modal";
-    wrap.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3><div class="opts">${options
-      .map((o, i) => `<button data-i="${i}" style="padding-inline-start:${14 + (o.indent ?? 0) * 16}px">${esc(o.label)}${o.hint ? `<em>${esc(o.hint)}</em>` : ""}</button>`)
-      .join("")}</div><button class="cancel">Cancel</button></div>`;
-    document.body.appendChild(wrap);
-    const done = (v: T | undefined) => { wrap.remove(); resolve(v); };
-    wrap.addEventListener("click", (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-      if (e.target === wrap || b?.classList.contains("cancel")) return done(undefined);
-      if (b?.dataset.i) done(options[+b.dataset.i].value);
-    });
-  });
-}
-
 type Dest = { folderId: string | null; notebookId: string | null };
 async function pickDestination(opts: { notebooks: boolean; exclude?: Set<string> }): Promise<Dest | undefined> {
   const list: { label: string; value: Dest; indent: number }[] = [{ label: "Library (top level)", value: { folderId: null, notebookId: null }, indent: 0 }];
@@ -321,7 +305,7 @@ async function pickDestination(opts: { notebooks: boolean; exclude?: Set<string>
     }
   };
   walk(null, 1);
-  return choose("Move to", list);
+  return choose("Move to", list.map((o) => ({ ...o, icon: o.value.notebookId ? "notebook" : o.indent ? "folder" : "library" })));
 }
 
 /* ---------- actions ---------- */
@@ -374,23 +358,6 @@ async function importPdfPage() {
   const sheets = await busy("Importing PDF", (say) => importPdf(f, (d, t) => say(`Page ${d} of ${t}`)));
   if (!sheets?.length) return;
   await newPage("ink", true, { title: f.name.replace(/\.pdf$/i, ""), ink: { ...newInkDoc("paged", undefined, loadPrefs().flow), sheets } });
-}
-
-/** Show a small progress dialog while work runs. */
-async function busy<T>(title: string, work: (say: (m: string) => void) => Promise<T>): Promise<T | undefined> {
-  const wrap = document.createElement("div");
-  wrap.className = "modal";
-  wrap.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3><p class="status">Working…</p></div>`;
-  document.body.appendChild(wrap);
-  const status = wrap.querySelector(".status")!;
-  try {
-    return await work((m) => (status.textContent = m));
-  } catch (e) {
-    void tell(`${title} failed`, (e as Error).message);
-    return undefined;
-  } finally {
-    wrap.remove();
-  }
 }
 
 async function newNotebook() {
@@ -496,11 +463,11 @@ async function notebookMenu(id: string, x: number, y: number) {
   popMenu(x, y, [
     ["Rename", async () => { const t = await askText("Rename notebook", b.name, { ok: "Rename" }); if (t) { b.name = t; b.updatedAt = now(); await saveNotebook(b); render(); } }],
     ["Change color", async () => {
-      const c = await choose("Cover color", NB_COLORS.map((v) => ({ label: v, value: v })));
+      const c = await chooseTiles("Cover color", NB_COLORS.map((v, i) => ({ label: NB_COLOR_NAMES[i], value: v, on: v === b.color })), (v) => `<i class="sw" style="background:${v}"></i>`);
       if (c) { b.color = c; b.updatedAt = now(); await saveNotebook(b); render(); }
     }],
     ["Change cover", async () => {
-      const c = await choose<string>("Cover style", COVERS.map(([value, label]) => ({ label, value })));
+      const c = await chooseTiles<string>("Cover style", COVERS.map(([value, label]) => ({ label, value, on: value === (b.cover ?? "plain") })), (v) => `<i class="cv cover-${v}" style="--nb:${b.color}"></i>`);
       if (c) { b.cover = c; b.updatedAt = now(); await saveNotebook(b); render(); }
     }],
     ["Move…", async () => {
@@ -665,38 +632,36 @@ root.addEventListener("ink-ocr", async () => {
   let lang = hwLang();
   const res = await read(lang);
   if (res === undefined) return;
-  const wrap = document.createElement("div");
-  wrap.className = "modal";
   const langSeg = () => `<div class="seg langs"><span class="hint">Handwriting in</span>${(["en", "ar"] as HwLang[]).map((l) => `<button data-lang="${l}" class="${l === lang ? "on" : ""}">${l === "en" ? "English" : "العربية"}</button>`).join("")}</div>`;
   const engineName = { mlkit: "On-device handwriting reader", browser: "Browser handwriting reader", tesseract: "Picture reader" };
-  wrap.innerHTML = `<div class="sheet ocr"><h3>Converted text</h3>
-    ${langSeg()}
-    <textarea dir="auto" rows="8">${esc(res.text)}</textarea>
-    <p class="hint engine">${engineName[res.engine]}${res.note ? `. ${esc(res.note)}` : ""}</p>
-    <p class="hint">Fix anything it got wrong. Saved text makes this page findable in search.</p>
-    <div class="seg"><button data-a="copy">Copy</button><button data-a="box">Insert as text box</button><button data-a="note">New text note</button><button data-a="save" class="primary">Save for search</button></div>
-    <button class="cancel">Close</button></div>`;
-  document.body.appendChild(wrap);
-  const ta = wrap.querySelector("textarea")!;
-  wrap.addEventListener("click", async (e) => {
+  const s = sheet({
+    title: "Converted text",
+    sub: "Fix anything it got wrong, then pick what to do with it.",
+    cls: "ocr",
+    body: `${langSeg()}
+      <textarea dir="auto" rows="8">${esc(res.text)}</textarea>
+      <p class="hint engine">${engineName[res.engine]}${res.note ? `. ${esc(res.note)}` : ""}</p>`,
+    foot: `<button data-a="copy">${icon("copy", 16)}<span>Copy</span></button><button data-a="box">${icon("text", 16)}<span>Text box</span></button><button data-a="note">${icon("note", 16)}<span>New note</span></button><span class="grow"></span><button data-a="save" class="primary">Save for search</button>`,
+  });
+  const ta = s.body.querySelector("textarea")!;
+  s.el.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (e.target === wrap || b?.classList.contains("cancel")) return wrap.remove();
     if (b?.dataset.lang && b.dataset.lang !== lang) {
       lang = b.dataset.lang as HwLang;
       setHwLang(lang);
-      wrap.hidden = true;
+      s.wrap.hidden = true;
       const again = await read(lang);
-      wrap.hidden = false;
+      s.wrap.hidden = false;
       if (!again) return;
       ta.value = again.text;
-      wrap.querySelector(".langs")!.outerHTML = langSeg();
-      wrap.querySelector(".engine")!.textContent = `${engineName[again.engine]}${again.note ? `. ${again.note}` : ""}`;
+      s.body.querySelector(".langs")!.outerHTML = langSeg();
+      s.body.querySelector(".engine")!.textContent = `${engineName[again.engine]}${again.note ? `. ${again.note}` : ""}`;
       return;
     }
     const v = ta.value.trim();
     if (!b?.dataset.a || !v) return;
-    if (b.dataset.a === "copy") { await navigator.clipboard?.writeText(v).catch(() => {}); b.textContent = "Copied"; return; }
-    wrap.remove();
+    if (b.dataset.a === "copy") { await navigator.clipboard?.writeText(v).catch(() => {}); b.querySelector("span")!.textContent = "Copied"; return; }
+    s.close();
     if (b.dataset.a === "box") ink?.insertText(v);
     else if (b.dataset.a === "save") { await touchPage(n, { ocrText: v }); ink?.toast("Saved for search"); }
     else if (b.dataset.a === "note") {
@@ -808,8 +773,9 @@ setSaver(saveFile);
 
 /** Android back: close a dialog, then the open page, then go up a level. */
 onBackButton(() => {
-  const modal = document.querySelector(".modal, .ctx");
-  if (modal) { modal.remove(); return true; }
+  const menu = document.querySelector(".ctx");
+  if (menu) { menu.remove(); return true; }
+  if (closeTop()) return true;
   const shell = document.querySelector(".shell.drawer");
   if (shell) { shell.classList.remove("drawer"); return true; }
   if (state.activeId) { state.activeId = null; render(["list", "bar", "body"]); return true; }
