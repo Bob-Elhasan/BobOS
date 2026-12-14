@@ -5,7 +5,7 @@ import { downloadModel, modelReady, type HwLang } from "./media/ocr";
 import { indexOn, setIndexOn } from "./smart/indexer";
 import { isNative, saveFile } from "./native";
 import { openStylus } from "./stylus-ui";
-import { localStore } from "./store-adapter";
+import { LAST_SYNC_AT, localStore, takeConflicts } from "./store-adapter";
 import { AuthRequiredError, DriveClient, GoogleAuth, exportBackup, importBackup, syncNow } from "./sync";
 
 const K = { client: "bobbywriter.clientId", pass: "bobbywriter.passphrase", auto: "bobbywriter.autoSync", last: "bobbywriter.lastSync" };
@@ -17,25 +17,41 @@ let onSynced: () => void = () => {};
 const clientId = () => localStorage.getItem(K.client)?.trim() ?? "";
 const autoOn = () => localStorage.getItem(K.auto) === "1";
 
+/** What the sync pill in the sidebar shows. */
+export type SyncState = "off" | "idle" | "syncing" | "ok" | "error" | "signin";
+export const syncInfo = { state: (clientId() ? "idle" : "off") as SyncState, at: Number(localStorage.getItem(LAST_SYNC_AT) ?? 0), msg: "" };
+const announce = (state: SyncState, msg = "") => {
+  syncInfo.state = state;
+  syncInfo.msg = msg;
+  dispatchEvent(new Event("bw-sync"));
+};
+
 /** Run a sync. interactive=false never shows a sign-in window. */
 export async function runSync(interactive: boolean): Promise<string> {
   if (busy) return "A sync is already running";
   const id = clientId();
-  if (!id) return "Add your Google OAuth client ID in Settings first";
+  if (!id) { announce("off"); return "Add your Google OAuth client ID in Settings first"; }
   busy = true;
+  announce("syncing");
   try {
     auth.configure(id);
     const getToken = auth.tokenProvider();
     if (interactive) await auth.getToken(true);
     const drive = new DriveClient({ getToken });
     const r = await syncNow(localStore, { drive, passphrase: localStorage.getItem(K.pass) || undefined });
-    const msg = `Synced: ${r.pushed} up, ${r.pulled} down, ${r.blobsUp + r.blobsDown} files`;
+    const copies = takeConflicts();
+    const msg = `Synced: ${r.pushed} up, ${r.pulled} down, ${r.blobsUp + r.blobsDown} files${copies ? `. ${copies} page${copies > 1 ? "s were" : " was"} edited on two devices, so this device's version was kept as a conflict copy` : ""}`;
     localStorage.setItem(K.last, `${new Date().toLocaleString()} · ${msg}`);
-    if (r.pulled || r.blobsDown) onSynced();
+    syncInfo.at = Date.now();
+    localStorage.setItem(LAST_SYNC_AT, String(syncInfo.at));
+    if (r.pulled || r.blobsDown || copies) onSynced();
+    announce("ok", msg);
     return msg;
   } catch (e) {
-    if (e instanceof AuthRequiredError) return "Sign in to Google to sync";
-    return `Sync failed: ${(e as Error).message}`;
+    if (e instanceof AuthRequiredError) { announce("signin", "Sign in to Google to sync"); return "Sign in to Google to sync"; }
+    const msg = `Sync failed: ${(e as Error).message}`;
+    announce("error", msg);
+    return msg;
   } finally {
     busy = false;
   }
@@ -48,8 +64,21 @@ export function startAutoSync(changed: () => void) {
   if (!autoOn() || !clientId()) return;
   timer = window.setInterval(() => void runSync(false), 5 * 60_000);
   setTimeout(() => void runSync(false), 3000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && autoOn()) void runSync(false); });
+  if (!listening) {
+    listening = true;
+    // Push when the app goes to the background; pull when it comes back or the network returns.
+    document.addEventListener("visibilitychange", () => { if (autoOn() && clientId()) void runSync(false); });
+    addEventListener("online", () => { if (autoOn() && clientId()) void runSync(false); });
+    // Soon after edits stop, so another device sees them without waiting five minutes.
+    addEventListener("bw-edited", () => {
+      if (!autoOn() || !clientId()) return;
+      clearTimeout(soon);
+      soon = window.setTimeout(() => void runSync(false), 45_000);
+    });
+  }
 }
+let listening = false;
+let soon = 0;
 
 export function openSettings(changed: () => void) {
   const s = sheet({ title: "Settings", sub: "Sync, backup, stylus and app info", cls: "settings" });
@@ -77,7 +106,7 @@ export function openSettings(changed: () => void) {
         <label>OAuth client ID <input data-k="client" value="${clientId()}" placeholder="1234-abc.apps.googleusercontent.com"></label>
         <label>Encryption passphrase (optional) <input data-k="pass" type="password" value="${localStorage.getItem(K.pass) ?? ""}" placeholder="Leave empty for no encryption"></label>
         <p class="hint">With a passphrase, notes are encrypted on this device before upload. Use the same passphrase on every device. If you lose it, the synced copy cannot be read.</p>
-        <label class="row"><input type="checkbox" data-k="auto" ${autoOn() ? "checked" : ""}> Sync automatically every 5 minutes and when the app goes to the background</label>
+        <label class="row"><input type="checkbox" data-k="auto" ${autoOn() ? "checked" : ""}> Sync automatically: shortly after you stop editing, when the app opens or goes to the background, and every 5 minutes</label>
         <div class="seg"><button data-a="sync" class="primary">${auth.isSignedIn() ? "Sync now" : "Sign in and sync"}</button><button data-a="signout">Sign out</button></div>
         <p class="status">${status || localStorage.getItem(K.last) || "Not synced yet"}</p>
       </div>
@@ -127,6 +156,7 @@ export function openSettings(changed: () => void) {
     if (!k) return;
     if (k === "auto") { localStorage.setItem(K.auto, el.checked ? "1" : "0"); startAutoSync(changed); }
     else localStorage.setItem(K[k], el.value.trim());
+    if (k === "client") announce(clientId() ? "idle" : "off");
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");

@@ -11,7 +11,8 @@ import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
 import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
-import { openSettings, startAutoSync } from "./settings";
+import { openSettings, runSync, startAutoSync, syncInfo } from "./settings";
+import { fileName, pdfOf } from "./share/exporter";
 import { openStylus } from "./stylus-ui";
 import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "./dialogs";
 import type { Folder, Note, Notebook } from "./types";
@@ -40,6 +41,9 @@ const NB_COLORS = ["#3a70b8", "#e5484d", "#2fa84f", "#f5a524", "#6e56cf", "#e93d
 const NB_COLOR_NAMES = ["Blue", "Red", "Green", "Amber", "Violet", "Pink", "Teal", "Brown"];
 const root = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Save a page and let auto-sync know something changed. */
+const persist = (n: Note) => { dispatchEvent(new Event("bw-edited")); return saveNote(n); };
 
 /* ---------- queries ---------- */
 const livePages = () => state.notes.filter((n) => n.deletedAt === null);
@@ -110,6 +114,7 @@ function sidebarHtml(): string {
     .join("");
   return `
     <div class="brand"><img src="./icon-64.png" alt="" width="26" height="26"><span>BobbyWriter</span><button class="gear icon-btn" id="settings" title="Settings, sync and backup">${icon("settings")}</button></div>
+    ${syncPill()}
     ${item("Library", { kind: "folder", id: null }, folderCount0(), "library")}
     ${treeHtml(null, 1)}
     ${item("All pages", { kind: "all" }, livePages().length, "grid")}
@@ -117,6 +122,18 @@ function sidebarHtml(): string {
     <div class="label">Tags</div>
     <div class="chips">${tags || '<div class="empty-s">Type #tag inside a text note</div>'}</div>
     ${item("Trash", { kind: "trash" }, state.notes.filter((n) => n.deletedAt !== null).length, "trash")}`;
+}
+function ago(t: number): string {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : new Date(t).toLocaleDateString();
+}
+function syncPill(): string {
+  const st = syncInfo.state;
+  const text = { off: "Drive sync off", idle: syncInfo.at ? `Synced ${ago(syncInfo.at)}` : "Not synced yet", syncing: "Syncing…", ok: `Synced ${ago(syncInfo.at)}`, error: "Sync problem", signin: "Sign in to sync" }[st];
+  return `<button class="syncpill s-${st}" id="syncpill" title="${esc(syncInfo.msg || text)}">${st === "syncing" ? '<span class="spin"></span>' : `<i></i>`}${icon("cloud", 15)}<span>${esc(text)}</span></button>`;
 }
 const folderCount0 = () => childFolders(null).length + notebooksIn(null).length + loosePages(null).length;
 
@@ -289,6 +306,7 @@ function editorBarHtml(): string {
     ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">${icon("headphones")}<span>${n.audio.length}</span></button>` : ""}
     <button id="split" class="icon-btn wide-only ${state.splitId ? "on" : ""}" title="${state.splitId ? "Close split view" : "Split view: open a second page beside this one"}">${icon("split")}</button>
     <button id="focus" class="icon-btn ${state.focus ? "on" : ""}" title="Focus: hide the side panels">${icon("expand")}</button>
+    <button id="share" class="icon-btn" title="Share as PDF">${icon("share")}</button>
     <button id="move" class="icon-btn" title="Move to a notebook or folder">${icon("folder")}</button>
     <button id="pin" class="icon-btn ${n.pinned ? "on" : ""}" title="${n.pinned ? "Unpin" : "Pin"}">${icon("pin")}</button>
     ${n.kind === "text" ? `<button id="mode">${state.preview ? "Edit" : "Preview"}</button>` : ""}
@@ -343,7 +361,7 @@ function mountSplit(force = false) {
     ink2 = new InkEditor(body, normalizeInk(p.ink), (doc) => {
       p.ink = doc;
       p.updatedAt = Date.now();
-      void saveNote(p);
+      void persist(p);
       indexer.schedule(p.id);
       render(["list"]);
     });
@@ -387,11 +405,12 @@ function mountEditorBody(force = false) {
     ink = new InkEditor(host, normalizeInk(n.ink), (doc) => {
       n.ink = doc;
       n.updatedAt = Date.now();
-      void saveNote(n);
+      void persist(n);
       indexer.schedule(n.id);
       render(["list"]);
     });
     ink.audioSpans = spans(n);
+    ink.fileTitle = pageTitle(n);
     return;
   }
   ink?.destroy(); ink = null; inkFor = null;
@@ -497,7 +516,7 @@ async function newPage(kind: "text" | "ink", paged = false, init: Partial<Note> 
   state.query = ""; state.tag = null;
   state.activeId = n.id;
   state.preview = false;
-  await saveNote(n);
+  await persist(n);
   render();
   (document.getElementById("body") as HTMLTextAreaElement | null)?.focus();
   return n;
@@ -546,7 +565,7 @@ async function newFolder() {
 
 async function touchPage(n: Note, patch: Partial<Note>) {
   Object.assign(n, patch, { updatedAt: now() });
-  await saveNote(n);
+  await persist(n);
 }
 
 async function movePage(n: Note) {
@@ -566,9 +585,18 @@ async function pageMenu(id: string, x: number, y: number) {
     ["Rename", async () => { const t = await askText("Rename page", n.title ?? pageTitle(n), { ok: "Rename" }); if (t !== null) { await touchPage(n, { title: t }); render(["list", "bar"]); } }],
     [n.pinned ? "Unpin" : "Pin", async () => { await touchPage(n, { pinned: !n.pinned }); render(["list", "bar"]); }],
     ["Move…", () => movePage(n)],
+    ["Share as PDF", () => sharePdf([n], pageTitle(n)), false, "share"],
+    ...(n.kind === "text" ? [["Share as Markdown", () => saveFile(fileName(pageTitle(n), "md"), new Blob([n.body], { type: "text/markdown" })), false, "file"] as MenuItem] : []),
     ["Move to trash", () => trash(n), true],
   ]);
 }
+/** Share one PDF of these pages (a page or a whole notebook). */
+async function sharePdf(pages: Note[], title: string) {
+  if (!pages.length) return void tell("Nothing to export", "This notebook has no pages yet.");
+  const blob = await busy("Making PDF", (say) => pdfOf(pages.map((p) => ({ note: p, title: pageTitle(p) })), (i, t) => say(t > 1 ? `Page ${i} of ${t}` : "Drawing the page…")));
+  if (blob) await saveFile(fileName(title, "pdf"), blob);
+}
+
 async function trash(n: Note) {
   await touchPage(n, { deletedAt: now() });
   if (state.activeId === n.id) state.activeId = null;
@@ -616,7 +644,7 @@ async function folderMenu(id: string, x: number, y: number) {
       if (!(await ask(`Delete folder "${f.name}"?`, { message: "Its contents move up one level.", ok: "Delete folder", danger: true }))) return;
       for (const c of state.folders) if (c.parentId === f.id) { c.parentId = f.parentId; c.updatedAt = now(); await saveFolder(c); }
       for (const b of state.notebooks) if (b.folderId === f.id) { b.folderId = f.parentId; b.updatedAt = now(); await saveNotebook(b); }
-      for (const p of state.notes) if (p.folderId === f.id && p.notebookId === null) { p.folderId = f.parentId; await saveNote(p); }
+      for (const p of state.notes) if (p.folderId === f.id && p.notebookId === null) { p.folderId = f.parentId; await persist(p); }
       f.deletedAt = now(); await saveFolder(f);
       if (state.scope.kind === "folder" && state.scope.id === f.id) state.scope = { kind: "folder", id: f.parentId };
       render();
@@ -641,6 +669,7 @@ async function notebookMenu(id: string, x: number, y: number) {
       if (!d) return;
       b.folderId = d.folderId; b.updatedAt = now(); await saveNotebook(b); render();
     }],
+    ["Export as PDF", () => sharePdf(pagesOf(b.id), b.name), false, "share"],
     ["Delete notebook and its pages", async () => {
       const pages = pagesOf(b.id);
       if (!(await ask(`Delete "${b.name}"?`, { message: pages.length ? `Its ${pages.length === 1 ? "page moves" : `${pages.length} pages move`} to the trash.` : "It has no pages.", ok: "Delete notebook", danger: true }))) return;
@@ -673,6 +702,8 @@ let linkTimer: number | undefined;
 let saveTimer2: number | undefined;
 const indexer = new Indexer(() => state.notes, (n) => { if (!n.title) render(n.id === state.activeId ? ["list", "bar"] : ["list"]); });
 addEventListener("bw-reindex", () => indexer.scanAll());
+addEventListener("bw-sync", () => render(["side"]));
+setInterval(() => { if (syncInfo.at) render(["side"]); }, 60_000);
 root.addEventListener("input", (e) => {
   const t = e.target as HTMLElement;
   const n = active();
@@ -683,7 +714,7 @@ root.addEventListener("input", (e) => {
     n.body = (t as HTMLTextAreaElement).value;
     n.updatedAt = now();
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => saveNote(n), 300);
+    saveTimer = window.setTimeout(() => persist(n), 300);
     render(["list", "side"]);
     updateSuggest();
     clearTimeout(linkTimer);
@@ -694,7 +725,7 @@ root.addEventListener("input", (e) => {
     p.body = (t as HTMLTextAreaElement).value;
     p.updatedAt = now();
     clearTimeout(saveTimer2);
-    saveTimer2 = window.setTimeout(() => saveNote(p), 300);
+    saveTimer2 = window.setTimeout(() => persist(p), 300);
     render(["list", "side"]);
     const st = document.querySelector("#ed-split .sp-title");
     if (st) st.textContent = pageTitle(p);
@@ -702,7 +733,7 @@ root.addEventListener("input", (e) => {
     n.title = (t as HTMLInputElement).value;
     n.updatedAt = now();
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => saveNote(n), 300);
+    saveTimer = window.setTimeout(() => persist(n), 300);
     render(["list"]);
   }
 });
@@ -943,6 +974,9 @@ root.addEventListener("click", async (e) => {
     render(["bar"]);
     document.querySelector(".shell")!.classList.toggle("focus", state.focus);
     window.dispatchEvent(new Event("resize"));
+  } else if (el.id === "syncpill") {
+    if (syncInfo.state === "off" || syncInfo.state === "error") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll); }
+    else if (syncInfo.state !== "syncing") await runSync(true);
   } else if (el.id === "settings") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll); }
   else if (el.id === "drawer") document.querySelector(".shell")!.classList.toggle("drawer");
   else if (n && el.id === "rec") await toggleRecording(n);
@@ -950,6 +984,7 @@ root.addEventListener("click", async (e) => {
   else if (n && el.dataset.play) await play(n, el.dataset.play);
   else if (n && el.dataset.tmenu) tapeMenu(n, el.dataset.tmenu, el.getBoundingClientRect());
   else if (n && el.id === "move") await movePage(n);
+  else if (n && el.id === "share") await sharePdf([n], pageTitle(n));
   else if (n && el.id === "split") {
     if (state.splitId) { state.splitId = null; render(); window.dispatchEvent(new Event("resize")); }
     else await openSplit();

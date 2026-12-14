@@ -3,6 +3,8 @@
 
 const P: Record<string, string> = {
   split: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M12 4.5v15"/>',
+  share: '<path d="M12 15V3.5"/><path d="M7.5 8L12 3.5 16.5 8"/><path d="M5 12.5v5.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5"/>',
+  cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.4 9.6 4.5 4.5 0 0 0 7 18.5z"/>',
   // ink tools
   pen: '<path d="M4 20l1-4.2L15.8 5a2.1 2.1 0 0 1 3 3L8 18.8 4 20z"/><path d="M13.8 7l3 3"/>',
   eraser: '<path d="M20 20H9.2l-4.6-4.6a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l3.4 3.4a2 2 0 0 1 0 2.8L11 18.6"/><path d="M8.6 9.4l6 6"/>',

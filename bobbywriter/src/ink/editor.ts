@@ -9,7 +9,8 @@ import {
   straightness, unionBox, type Box, type Pt,
 } from "./geometry";
 import { onImagesReady, preloadImages } from "./images";
-import { buildPdf, canvasToJpeg } from "./pdf";
+import { buildPdf } from "./pdf";
+import { fileName, inkPages } from "../share/exporter";
 import { saveBlob } from "./save";
 import { cleanUp, shapeStroke, type ShapeKind } from "./shapes";
 import type { Template } from "./templates";
@@ -465,28 +466,13 @@ export class InkEditor {
     c.toBlob((b) => b && saveBlob("bobbywriter-page.png", b));
   }
   async exportPdf() {
-    await preloadImages(blobIds(this.doc));
-    const pages: Parameters<typeof buildPdf>[0] = [];
-    let regions: Box[];
-    if (this.doc.layout === "paged") regions = sheetRects(this.doc).map((r) => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }));
-    else if (this.doc.layout === "endless") {
-      // Cut the column into pages of the chosen format, dropping trailing blank ones.
-      const r = sheetRects(this.doc)[0];
-      const unit = r.sheet.unit ?? r.h;
-      const bottom = contentBox(this.doc)?.y1 ?? 0;
-      const n = Math.max(1, Math.ceil(Math.min(r.h, bottom + 1) / unit));
-      regions = Array.from({ length: n }, (_, i) => ({ x0: r.x, y0: i * unit, x1: r.x + r.w, y1: (i + 1) * unit }));
-    } else regions = [contentBox(this.doc)].filter((b): b is Box => !!b).map((b) => ({ x0: b.x0 - 30, y0: b.y0 - 30, x1: b.x1 + 30, y1: b.y1 + 30 }));
-    if (!regions.length) return this.toast("Nothing to export yet");
     this.toast("Making PDF…");
-    for (const r of regions) {
-      const w = r.x1 - r.x0, h = r.y1 - r.y0;
-      const sc = Math.min(2, 2400 / Math.max(w, h));
-      const c = renderToCanvas(this.doc, Math.round(w * sc), Math.round(h * sc), 0, sc, r);
-      pages.push({ jpeg: await canvasToJpeg(c), px: c.width, py: c.height, w: (w * 72) / 96, h: (h * 72) / 96 });
-    }
-    await saveBlob("bobbywriter-page.pdf", buildPdf(pages));
+    const pages = await inkPages(this.doc);
+    if (!pages.length) return this.toast("Nothing to export yet");
+    await saveBlob(this.fileTitle ? fileName(this.fileTitle, "pdf") : "bobbywriter-page.pdf", buildPdf(pages));
   }
+  /** Name used for exported files (the page title). */
+  fileTitle = "";
 
   paste() {
     if (!this.clipboardSize) return this.toast("Clipboard is empty");

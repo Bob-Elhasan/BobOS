@@ -17,7 +17,7 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.4)
+## Status (v0.5)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
@@ -30,8 +30,13 @@ npm run build    # typecheck + production build into dist/
 - **Stylus** (⋯, Stylus, or Settings): palm rejection that also undoes a pan a palm started just before the pen landed, ignores big contacts and keeps one finger from drawing once a pen has been used; hold the pen still for a quick tools ring at the nib (flick toward a tool or tap it); scribble over ink to erase it; optional finger-hold temporary tool; pen side button tool. **Teach a gesture** binds a pencil gesture (double-tap, squeeze, side key) or a keyboard key to a command. **Pen Lab** shows live pressure, tilt, buttons and every native pen event, to see what a given pencil sends.
 - **Voice**: record on any page (🎙), recordings list with seek, rename, save and delete. On ink pages playback replays the writing in time with the audio.
 - **Handwriting to text**: lasso some ink and tap Convert to text (or ＋, Recognize text for the whole page). The Android app uses Google ML Kit Digital Ink on the device, reading the strokes themselves, in English or Arabic (each model downloads once). Browsers use their handwriting API when present, otherwise Tesseract on a picture of the page. The result can be copied, inserted as a text box, turned into a note, or saved so search finds the page.
-- **Search** covers text notes, page titles, text boxes, recognized handwriting and recording names.
-- **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, auto sync, and a one-file backup export and import. Setup steps are inside Settings and in `docs/SYNC.md`.
+- **Searchable handwriting** (Android): while idle, the app reads the ink on every page with the on-device model, so search finds handwriting and untitled pages take their first written line as a title. Toggle and model downloads are in Settings.
+- **Search** covers text notes, page titles, text boxes, recognized handwriting and recording names, and shows where each match was found.
+- **Links**: type `[[` in a text note to link a page by title (with suggestions). Linked from / Links to chips sit under the page; a link to a page that does not exist yet offers to create it.
+- **Split view** (wide screens, ◫ in the page bar): a second page beside the current one, both editable; swap sides or pop it out. **Play from here**: select writing made while recording and tap ▶ to hear that moment.
+- **Share**: any page as PDF (⇪ in the page bar or the page menu), text notes as Markdown, a whole notebook as one PDF from its menu.
+- **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, and a one-file backup export and import. Auto sync runs shortly after edits, when the app opens or goes to the background, when the network returns and every 5 minutes; the sidebar pill shows its state. If one page was edited on two devices between syncs, this device's version is kept as a "conflict copy" instead of being overwritten. Setup steps are inside Settings and in `docs/SYNC.md`.
+- **Dialogs**: one sheet design everywhere (close button, Escape, backdrop, Android back), bottom sheets on phones.
 
 ## Android APK
 
