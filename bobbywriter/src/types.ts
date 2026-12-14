@@ -22,6 +22,10 @@ export interface Note {
   audio?: Recording[];
   /** Text recognized from the handwriting, used by search. */
   ocrText?: string;
+  /** Text the background handwriting index read from this page (this device only). */
+  autoText?: string;
+  /** Fingerprint of the ink that autoText was read from. */
+  autoKey?: string;
 }
 
 export interface Folder {

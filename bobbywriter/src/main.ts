@@ -15,6 +15,8 @@ import { openSettings, startAutoSync } from "./settings";
 import { openStylus } from "./stylus-ui";
 import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "./dialogs";
 import type { Folder, Note, Notebook } from "./types";
+import { completeLink, firstLine, openLinkAt, sameTitle, snippet, suggestTitles, wikiLinks } from "./smart/links";
+import { Indexer } from "./smart/indexer";
 
 type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
 
@@ -45,7 +47,8 @@ const active = () => state.notes.find((n) => n.id === state.activeId) ?? null;
 const folderOf = (id: string | null) => state.folders.find((f) => f.id === id);
 const notebookOf = (id: string | null) => state.notebooks.find((b) => b.id === id);
 const INK_NAMES = { infinite: "Freeform page", paged: "Notebook page", endless: "Endless page" } as const;
-const pageTitle = (n: Note) => n.title?.trim() || (n.kind === "ink" ? INK_NAMES[n.ink?.layout ?? "infinite"] : titleOf(n.body) || "Empty note");
+const pageTitle = (n: Note) =>
+  n.title?.trim() || (n.kind === "ink" ? firstLine(n.ocrText || n.autoText) || INK_NAMES[n.ink?.layout ?? "infinite"] : titleOf(n.body) || "Empty note");
 const childFolders = (p: string | null) => liveFolders().filter((f) => f.parentId === p).sort((a, b) => a.name.localeCompare(b.name));
 const notebooksIn = (p: string | null) => liveNotebooks().filter((b) => b.folderId === p).sort((a, b) => a.name.localeCompare(b.name));
 const loosePages = (p: string | null) => livePages().filter((n) => n.notebookId === null && n.folderId === p);
@@ -75,7 +78,7 @@ function allTags(): [string, number][] {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 const searchText = (n: Note) =>
-  [pageTitle(n), n.kind === "text" ? n.body : "", n.ocrText ?? "", ...(n.ink?.objects ?? []).map((o) => o.text ?? ""), ...(n.audio ?? []).map((a) => a.name)]
+  [pageTitle(n), n.kind === "text" ? n.body : "", n.ocrText ?? "", n.autoText ?? "", ...(n.ink?.objects ?? []).map((o) => o.text ?? ""), ...(n.audio ?? []).map((a) => a.name)]
     .join(" ")
     .toLowerCase();
 
@@ -140,10 +143,101 @@ function pageCard(n: Note, showWhere: boolean): string {
       ? `<img class="thumb" alt="" src="${inkThumb(n.id + ":" + n.updatedAt, normalizeInk(n.ink))}">`
       : `<span class="prev" dir="auto">${esc(n.body.split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim().slice(0, 110))}</span>`;
   return `<div class="card${n.id === state.activeId ? " on" : ""}" data-open="${n.id}" role="button" tabindex="0">
-      <div class="ctext"><strong dir="auto">${esc(pageTitle(n))}<span class="badges">${n.pinned ? icon("pin", 14) : ""}${n.audio?.length ? icon("mic", 14) : ""}</span></strong>${visual}
+      <div class="ctext"><strong dir="auto">${esc(pageTitle(n))}<span class="badges">${n.pinned ? icon("pin", 14) : ""}${n.audio?.length ? icon("mic", 14) : ""}</span></strong>${visual}${matchHtml(n)}
       <small>${where ? esc(where) + " · " : ""}${new Date(n.updatedAt).toLocaleDateString()}</small></div>
       <button class="dots" data-menu="page:${n.id}" title="More">${icon("more")}</button></div>`;
 }
+/** While searching, show where the words were found. */
+function matchHtml(n: Note): string {
+  const q = state.query.trim();
+  if (!q || pageTitle(n).toLowerCase().includes(q.toLowerCase())) return "";
+  const places: [string, string | undefined][] = [
+    ["", n.kind === "text" ? n.body : undefined],
+    ["In handwriting", n.ocrText],
+    ["In handwriting", n.autoText],
+    ["On the page", (n.ink?.objects ?? []).map((o) => o.text ?? "").join(" ")],
+    ["Recording", (n.audio ?? []).map((a) => a.name).join(" ")],
+  ];
+  const shown = n.kind === "text" ? n.body.split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim().slice(0, 110).toLowerCase() : "";
+  for (const [where, text] of places) {
+    if (!where && shown.includes(q.toLowerCase())) continue;
+    const m = text ? snippet(text, q) : null;
+    if (m) return `<span class="snip" dir="auto">${where ? `<b>${where}</b> ` : ""}${esc(m.before)}<mark>${esc(m.match)}</mark>${esc(m.after)}</span>`;
+  }
+  return "";
+}
+
+/* ---------- links ---------- */
+const findByTitle = (t: string) => livePages().find((p) => sameTitle(pageTitle(p), t));
+function backlinks(n: Note): Note[] {
+  const me = pageTitle(n);
+  return livePages().filter((p) => p.id !== n.id && p.kind === "text" && wikiLinks(p.body).some((t) => sameTitle(t, me))).sort(sortRecent);
+}
+function linksHtml(): string {
+  const n = active();
+  if (!n || n.deletedAt !== null) return "";
+  const from = backlinks(n);
+  const to = n.kind === "text" ? wikiLinks(n.body) : [];
+  if (!from.length && !to.length) return "";
+  const chip = (label: string, attr: string, missing = false) => `<button class="lchip${missing ? " missing" : ""}" ${attr} dir="auto">${esc(label)}</button>`;
+  return `${from.length ? `<div class="lrow"><span>${icon("enter", 15)} Linked from</span>${from.map((p) => chip(pageTitle(p), `data-open="${p.id}"`)).join("")}</div>` : ""}
+    ${to.length ? `<div class="lrow"><span>${icon("forward", 15)} Links to</span>${to.map((t) => { const p = findByTitle(t); return p ? chip(t, `data-open="${p.id}"`) : chip(t, `data-wl="${esc(t)}"`, true); }).join("")}</div>` : ""}`;
+}
+
+/** Open the page a [[link]] names, or offer to create it. */
+async function followLink(title: string) {
+  const p = findByTitle(title);
+  if (p) { state.activeId = p.id; state.preview = p.kind === "text"; render(["list", "bar", "body"]); return; }
+  if (!(await ask(`Create "${title}"?`, { message: "No page has that title yet. A new text note will start with it.", ok: "Create note" }))) return;
+  const n = await newPage("text");
+  await touchPage(n, { body: `# ${title}\n\n` });
+  render();
+  const ta = document.getElementById("body") as HTMLTextAreaElement | null;
+  if (ta) { ta.value = n.body; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+
+/* ---------- [[ autocomplete ---------- */
+function suggestBox(): HTMLElement {
+  let el = document.getElementById("suggest");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "suggest";
+    el.hidden = true;
+    document.getElementById("editor")!.appendChild(el);
+    // Keep the caret in the note while tapping a suggestion.
+    el.addEventListener("pointerdown", (e) => e.preventDefault());
+    el.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-pick]");
+      if (b) pickSuggestion(b.dataset.pick!);
+    });
+  }
+  return el;
+}
+function updateSuggest() {
+  const ta = document.getElementById("body") as HTMLTextAreaElement | null;
+  const box = suggestBox();
+  const open = ta && document.activeElement === ta ? openLinkAt(ta.value, ta.selectionStart) : null;
+  if (!open) { box.hidden = true; return; }
+  const me = active();
+  const titles = suggestTitles(livePages().filter((p) => p.id !== me?.id).map(pageTitle), open.query);
+  const q = open.query.trim();
+  const create = q && !titles.some((t) => sameTitle(t, q)) ? `<button data-pick="${esc(q)}" class="new">${icon("plus", 15)}<span>Link to new page “${esc(q)}”</span></button>` : "";
+  box.innerHTML = `<span class="lbl">Link to a page</span>${titles.map((t) => `<button data-pick="${esc(t)}">${icon("note", 15)}<span dir="auto">${esc(t)}</span></button>`).join("")}${create}`;
+  box.hidden = !titles.length && !create;
+}
+function pickSuggestion(title: string) {
+  const ta = document.getElementById("body") as HTMLTextAreaElement | null;
+  const n = active();
+  if (!ta || !n) return;
+  const open = openLinkAt(ta.value, ta.selectionStart);
+  if (!open) return;
+  const r = completeLink(ta.value, open.start, ta.selectionStart, title);
+  ta.value = r.text;
+  ta.setSelectionRange(r.caret, r.caret);
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  suggestBox().hidden = true;
+}
+
 const folderCard = (f: Folder) =>
   `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>${icon("folder")}${esc(f.name)}</strong><small>${folderCount(f.id)} items</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
 const notebookCard = (b: Notebook) =>
@@ -228,6 +322,7 @@ function mountEditorBody(force = false) {
       n.ink = doc;
       n.updatedAt = Date.now();
       void saveNote(n);
+      indexer.schedule(n.id);
       render(["list"]);
     });
     return;
@@ -246,7 +341,7 @@ function mountEditorBody(force = false) {
 type Part = "side" | "list" | "bar" | "body";
 function render(parts: Part[] = ["side", "list", "bar", "body"]) {
   if (!root.firstElementChild) {
-    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-audio"></div><div id="ed-body"></div></main></div>';
+    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-audio"></div><div id="ed-body"></div><div id="ed-links"></div></main></div>';
   }
   const shell = root.firstElementChild as HTMLElement;
   shell.classList.toggle("has-note", !!state.activeId);
@@ -269,6 +364,9 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
     const strip = document.getElementById("ed-audio")!;
     strip.innerHTML = audioHtml();
     strip.hidden = !strip.innerHTML;
+    const links = document.getElementById("ed-links")!;
+    links.innerHTML = linksHtml();
+    links.hidden = !links.innerHTML.trim();
   }
   if (has("body")) mountEditorBody();
 }
@@ -503,6 +601,9 @@ function openNew(x: number, y: number) {
 
 /* ---------- events ---------- */
 let saveTimer: number | undefined;
+let linkTimer: number | undefined;
+const indexer = new Indexer(() => state.notes, (n) => { if (!n.title) render(n.id === state.activeId ? ["list", "bar"] : ["list"]); });
+addEventListener("bw-reindex", () => indexer.scanAll());
 root.addEventListener("input", (e) => {
   const t = e.target as HTMLElement;
   const n = active();
@@ -515,6 +616,9 @@ root.addEventListener("input", (e) => {
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => saveNote(n), 300);
     render(["list", "side"]);
+    updateSuggest();
+    clearTimeout(linkTimer);
+    linkTimer = window.setTimeout(() => render(["bar"]), 600);
   } else if (t.id === "title" && n) {
     n.title = (t as HTMLInputElement).value;
     n.updatedAt = now();
@@ -694,6 +798,12 @@ function go(s: Scope) {
 
 root.addEventListener("click", async (e) => {
   const target = e.target as HTMLElement;
+  const wl = target.closest<HTMLElement>("a.wl, [data-wl]");
+  if (wl) {
+    e.preventDefault();
+    await followLink(wl.dataset.link ?? wl.dataset.wl!);
+    return;
+  }
   const menuBtn = target.closest<HTMLElement>("[data-menu]");
   if (menuBtn) {
     e.stopPropagation();
@@ -758,6 +868,15 @@ root.addEventListener("click", async (e) => {
 });
 
 root.addEventListener("keydown", (e) => {
+  const box = document.getElementById("suggest");
+  if ((e.target as HTMLElement).id === "body" && box && !box.hidden) {
+    const first = box.querySelector<HTMLElement>("[data-pick]");
+    if ((e.key === "Tab" || e.key === "Enter") && first) { e.preventDefault(); pickSuggestion(first.dataset.pick!); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); box.hidden = true; return; }
+  }
+});
+root.addEventListener("focusout", (e) => { if ((e.target as HTMLElement).id === "body") setTimeout(() => { const b = document.getElementById("suggest"); if (b) b.hidden = true; }, 0); });
+root.addEventListener("keydown", (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>("[data-open], [data-go]");
   if (el && (e.key === "Enter" || e.key === " ") && (e.target as HTMLElement) === el) { e.preventDefault(); el.click(); }
 });
@@ -788,6 +907,7 @@ onBackButton(() => {
   [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);
   render();
   startAutoSync(reloadAll);
+  setTimeout(() => indexer.scanAll(), 5000);
   if (!isNative() && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }

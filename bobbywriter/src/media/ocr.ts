@@ -38,6 +38,27 @@ export function strokesForRecognizer(strokes: Stroke[]): number[][][] {
   }));
 }
 
+const mlTag = (lang: HwLang) => (lang === "ar" ? "ar" : "en-US");
+
+/** Is the on-device handwriting model for this language ready? False off Android or on any error. */
+export async function modelReady(lang: HwLang = hwLang()): Promise<boolean> {
+  if (!isNative()) return false;
+  try { return (await InkRecognizer.status({ lang: mlTag(lang) })).downloaded; } catch { return false; }
+}
+export async function downloadModel(lang: HwLang = hwLang()): Promise<void> {
+  await InkRecognizer.download({ lang: mlTag(lang) });
+}
+/** Read groups of strokes (one per sheet) with ML Kit. The model must be downloaded. */
+export async function readGroups(groups: Stroke[][], lang: HwLang = hwLang()): Promise<string> {
+  const out: string[] = [];
+  for (const g of groups) {
+    const r = await InkRecognizer.recognize({ lang: mlTag(lang), lines: strokesForRecognizer(g) });
+    const t = r.lines.map((l) => l.trim()).filter(Boolean).join("\n");
+    if (t) out.push(t);
+  }
+  return out.join("\n\n");
+}
+
 async function mlkit(strokes: Stroke[], lang: HwLang, onProgress: (m: string) => void): Promise<string> {
   const tag = lang === "ar" ? "ar" : "en-US";
   const { downloaded } = await InkRecognizer.status({ lang: tag });

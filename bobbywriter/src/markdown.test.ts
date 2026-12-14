@@ -27,3 +27,12 @@ describe("markdown", () => {
     expect(titleOf("- [ ] buy milk")).toBe("buy milk");
   });
 });
+
+describe("wiki links in markdown", () => {
+  it("renders [[links]] safely", () => {
+    const h = renderMarkdown('See [[My #1 <idea>]] and **[[Plan]]**');
+    expect(h).toContain('<a class="wl" href="#" data-link="My #1 &lt;idea&gt;">My #1 &lt;idea&gt;</a>');
+    expect(h).toContain('<strong><a class="wl" href="#" data-link="Plan">Plan</a></strong>');
+    expect(h).not.toContain("<idea>");
+  });
+});

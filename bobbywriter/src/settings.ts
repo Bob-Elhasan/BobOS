@@ -1,6 +1,8 @@
 // Settings sheet: Google Drive sync, backups, app info.
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
+import { downloadModel, modelReady, type HwLang } from "./media/ocr";
+import { indexOn, setIndexOn } from "./smart/indexer";
 import { isNative, saveFile } from "./native";
 import { openStylus } from "./stylus-ui";
 import { localStore } from "./store-adapter";
@@ -85,6 +87,15 @@ export function openSettings(changed: () => void) {
         <div class="seg"><button data-a="stylus">${icon("stylus")} Stylus settings and Pen Lab</button></div>
       </div>
       <div class="sec">
+        <h4>Searchable handwriting</h4>
+        ${isNative() ? `
+        <p class="hint">While the app is idle, it reads your handwriting on this device so search finds it and untitled pages get a title from their first line. Nothing leaves the tablet.</p>
+        <label class="row"><input type="checkbox" data-idx ${indexOn() ? "checked" : ""}> Read my handwriting in the background</label>
+        <div class="models"><span class="hint" data-model="en">English: checking…</span><span class="hint" data-model="ar">العربية: checking…</span></div>
+        <div class="seg"><button data-dl="en">Get English model</button><button data-dl="ar">Get Arabic model</button></div>`
+        : `<p class="hint">In the Android app, handwriting is read in the background so search finds it. In the browser, use Convert to text on a selection.</p>`}
+      </div>
+      <div class="sec">
         <h4>Backup file</h4>
         <p class="hint">A single file with every page, recording, image and PDF. Import merges it: newer pages on this device are kept.</p>
         <div class="seg"><button data-a="export">Export backup</button><button data-a="import">Import backup</button></div>
@@ -95,17 +106,37 @@ export function openSettings(changed: () => void) {
         <p class="hint">BobbyWriter runs as an installable web app (PWA) and as an Android APK built by GitHub Actions. Your notes live on this device first.</p>
       </div>`;
     s.body.scrollTop = keep;
+    void models();
+  };
+  const models = async () => {
+    for (const l of ["en", "ar"] as HwLang[]) {
+      const el = s.body.querySelector(`[data-model="${l}"]`);
+      if (!el) continue;
+      const ok = await modelReady(l);
+      el.textContent = `${l === "en" ? "English" : "العربية"}: ${ok ? "ready" : "not downloaded"}`;
+      el.classList.toggle("ok", ok);
+      const b = s.body.querySelector<HTMLButtonElement>(`[data-dl="${l}"]`);
+      if (b) b.hidden = ok;
+    }
   };
   draw();
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     const k = el.dataset.k as keyof typeof K | undefined;
+    if (el.hasAttribute("data-idx")) { setIndexOn(el.checked); if (el.checked) dispatchEvent(new Event("bw-reindex")); return; }
     if (!k) return;
     if (k === "auto") { localStorage.setItem(K.auto, el.checked ? "1" : "0"); startAutoSync(changed); }
     else localStorage.setItem(K[k], el.value.trim());
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (b?.dataset.dl) {
+      const l = b.dataset.dl as HwLang;
+      (b as HTMLButtonElement).disabled = true;
+      b.textContent = "Downloading (about 20 MB)…";
+      try { await downloadModel(l); dispatchEvent(new Event("bw-reindex")); } catch (err) { b.textContent = `Failed: ${(err as Error).message}`; return; }
+      return void models();
+    }
     const a = b?.dataset.a;
     if (a === "sync") { draw("Syncing…"); draw(await runSync(true)); changed(); }
     else if (a === "stylus") { s.close(); openStylus(); }

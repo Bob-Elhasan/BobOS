@@ -5,13 +5,20 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function inline(raw: string): string {
+  // [[Page title]] links are cut out first so nothing inside them turns into a tag or emphasis.
+  const links: string[] = [];
+  raw = raw.replace(/\[\[([^\[\]\n]{1,120})\]\]/g, (_, t: string) => {
+    const title = esc(t.trim());
+    links.push(`<a class="wl" href="#" data-link="${title}">${title}</a>`);
+    return `\u0000${links.length - 1}\u0000`;
+  });
   let s = esc(raw);
   s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   s = s.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, '$1<span class="tag">#$2</span>');
-  return s;
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => links[+i]);
 }
 
 /** Render Markdown to HTML. Checklist items carry data-line for toggling. */
