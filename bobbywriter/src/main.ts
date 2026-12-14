@@ -31,6 +31,8 @@ const state = {
   preview: false,
   focus: false,
   tapes: false,
+  /** Page shown beside the active one (wide screens). */
+  splitId: null as string | null,
 };
 
 const COVERS = [["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"]] as const;
@@ -285,6 +287,7 @@ function editorBarHtml(): string {
   return `${common}${title}
     <button id="rec" class="${rec.recording ? "rec-on" : ""}" title="${rec.recording ? "Stop recording" : "Record audio"}">${rec.recording ? `${icon("stop", 16)}<span>${fmtTime(rec.elapsed)}</span>` : icon("mic")}</button>
     ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">${icon("headphones")}<span>${n.audio.length}</span></button>` : ""}
+    <button id="split" class="icon-btn wide-only ${state.splitId ? "on" : ""}" title="${state.splitId ? "Close split view" : "Split view: open a second page beside this one"}">${icon("split")}</button>
     <button id="focus" class="icon-btn ${state.focus ? "on" : ""}" title="Focus: hide the side panels">${icon("expand")}</button>
     <button id="move" class="icon-btn" title="Move to a notebook or folder">${icon("folder")}</button>
     <button id="pin" class="icon-btn ${n.pinned ? "on" : ""}" title="${n.pinned ? "Unpin" : "Pin"}">${icon("pin")}</button>
@@ -303,6 +306,69 @@ function audioHtml(): string {
       <input type="range" min="0" max="${a.duration}" value="${playing?.id === a.id ? Math.round(player.currentTime * 1000) : 0}" data-seek="${a.id}" aria-label="Position">
       <button data-tmenu="${a.id}" title="More">${icon("more")}</button></div>`)
     .join("") + (n.kind === "ink" ? '<p class="hint">Playing a recording replays the writing you did while it was recording.</p>' : "");
+}
+
+/* ---------- split view ---------- */
+let ink2: InkEditor | null = null;
+let ink2For: string | null = null;
+const splitPage = () => {
+  const p = state.splitId ? state.notes.find((x) => x.id === state.splitId) : undefined;
+  return p && p.deletedAt === null && p.id !== state.activeId ? p : null;
+};
+const spans = (n: Note): [number, number][] => (n.audio ?? []).map((a) => [a.startedAt, a.startedAt + a.duration]);
+
+function mountSplit(force = false) {
+  const host = document.getElementById("ed-split")!;
+  const p = state.activeId ? splitPage() : null;
+  if (!p) {
+    ink2?.destroy(); ink2 = null; ink2For = null;
+    host.hidden = true;
+    host.innerHTML = "";
+    return;
+  }
+  host.hidden = false;
+  if (ink2For === p.id && !force && host.firstElementChild) {
+    const t = host.querySelector(".sp-title");
+    if (t) t.textContent = pageTitle(p);
+    return;
+  }
+  ink2?.destroy(); ink2 = null;
+  ink2For = p.id;
+  host.innerHTML = `<div class="sp-bar"><strong class="sp-title" dir="auto">${esc(pageTitle(p))}</strong>
+    <button class="icon-btn" data-sp="swap" title="Swap sides">${icon("swap")}</button>
+    <button class="icon-btn" data-sp="open" title="Open this page on its own">${icon("expand")}</button>
+    <button class="icon-btn" data-sp="close" title="Close this side">${icon("close")}</button></div><div class="sp-body"></div>`;
+  const body = host.querySelector<HTMLElement>(".sp-body")!;
+  if (p.kind === "ink") {
+    ink2 = new InkEditor(body, normalizeInk(p.ink), (doc) => {
+      p.ink = doc;
+      p.updatedAt = Date.now();
+      void saveNote(p);
+      indexer.schedule(p.id);
+      render(["list"]);
+    });
+    ink2.audioSpans = spans(p);
+    // The main page stays the one keys and pencil gestures go to until the other is touched.
+    if (ink) InkEditor.focused = ink;
+  } else {
+    body.innerHTML = `<textarea id="body2" dir="auto" spellcheck="true" placeholder="Empty note"></textarea>`;
+    (body.firstElementChild as HTMLTextAreaElement).value = p.body;
+  }
+}
+
+async function openSplit() {
+  const n = active();
+  if (!n) return;
+  const pick = await choose("Open beside this page", livePages()
+    .filter((p) => p.id !== n.id)
+    .sort(sortRecent)
+    .slice(0, 40)
+    .map((p) => ({ label: pageTitle(p), value: p.id, icon: p.kind === "ink" ? "freeform" : "note", hint: p.notebookId ? notebookOf(p.notebookId)?.name : undefined })));
+  if (!pick) return;
+  state.splitId = pick;
+  render(["bar", "body"]);
+  render(["side"]);
+  window.dispatchEvent(new Event("resize"));
 }
 
 function mountEditorBody(force = false) {
@@ -325,6 +391,7 @@ function mountEditorBody(force = false) {
       indexer.schedule(n.id);
       render(["list"]);
     });
+    ink.audioSpans = spans(n);
     return;
   }
   ink?.destroy(); ink = null; inkFor = null;
@@ -341,11 +408,12 @@ function mountEditorBody(force = false) {
 type Part = "side" | "list" | "bar" | "body";
 function render(parts: Part[] = ["side", "list", "bar", "body"]) {
   if (!root.firstElementChild) {
-    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-audio"></div><div id="ed-body"></div><div id="ed-links"></div></main></div>';
+    root.innerHTML = '<div class="shell"><aside id="side"></aside><section id="list"></section><main id="editor"><div class="bar" id="ed-bar"></div><div id="ed-audio"></div><div class="ed-row"><div id="ed-body"></div><div id="ed-split" hidden></div></div><div id="ed-links"></div></main></div>';
   }
   const shell = root.firstElementChild as HTMLElement;
   shell.classList.toggle("has-note", !!state.activeId);
-  shell.classList.toggle("focus", state.focus && !!state.activeId);
+  shell.classList.toggle("focus", (state.focus || !!splitPage()) && !!state.activeId);
+  shell.classList.toggle("split", !!splitPage() && !!state.activeId);
   const has = (p: Part) => parts.includes(p);
   if (has("side")) document.getElementById("side")!.innerHTML = sidebarHtml();
   if (has("list")) {
@@ -368,7 +436,7 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
     links.innerHTML = linksHtml();
     links.hidden = !links.innerHTML.trim();
   }
-  if (has("body")) mountEditorBody();
+  if (has("body")) { mountEditorBody(); mountSplit(); }
 }
 
 /* ---------- dialogs ---------- */
@@ -602,6 +670,7 @@ function openNew(x: number, y: number) {
 /* ---------- events ---------- */
 let saveTimer: number | undefined;
 let linkTimer: number | undefined;
+let saveTimer2: number | undefined;
 const indexer = new Indexer(() => state.notes, (n) => { if (!n.title) render(n.id === state.activeId ? ["list", "bar"] : ["list"]); });
 addEventListener("bw-reindex", () => indexer.scanAll());
 root.addEventListener("input", (e) => {
@@ -619,6 +688,16 @@ root.addEventListener("input", (e) => {
     updateSuggest();
     clearTimeout(linkTimer);
     linkTimer = window.setTimeout(() => render(["bar"]), 600);
+  } else if (t.id === "body2") {
+    const p = splitPage();
+    if (!p) return;
+    p.body = (t as HTMLTextAreaElement).value;
+    p.updatedAt = now();
+    clearTimeout(saveTimer2);
+    saveTimer2 = window.setTimeout(() => saveNote(p), 300);
+    render(["list", "side"]);
+    const st = document.querySelector("#ed-split .sp-title");
+    if (st) st.textContent = pageTitle(p);
   } else if (t.id === "title" && n) {
     n.title = (t as HTMLInputElement).value;
     n.updatedAt = now();
@@ -659,6 +738,7 @@ async function toggleRecording(n: Note) {
   const id = await storeFile(blob);
   const r: Recording = { id: uid(), blob: id, name: `Recording ${new Date(startedAt).toLocaleString()}`, startedAt, duration, type: blob.type };
   await touchPage(n, { audio: [...(n.audio ?? []), r] });
+  if (ink && inkFor === n.id) ink.audioSpans = spans(n);
   state.tapes = true;
   render(["list", "bar"]);
 }
@@ -727,6 +807,19 @@ root.addEventListener("input", (e) => {
 
 root.addEventListener("open-stylus", () => openStylus());
 
+/* Tap writing, then play the recording from the moment it was written. */
+root.addEventListener("ink-playfrom", async (e) => {
+  const n = active();
+  const t = (e as CustomEvent<{ t: number }>).detail.t;
+  const r = n?.audio?.find((a) => t >= a.startedAt && t <= a.startedAt + a.duration);
+  if (!n || !r) return;
+  state.tapes = true;
+  if (playing?.id !== r.id) await play(n, r.id);
+  else if (player.paused) await player.play();
+  player.currentTime = Math.max(0, (t - r.startedAt) / 1000 - 1);
+  render(["bar"]);
+});
+
 /* ---------- OCR ---------- */
 root.addEventListener("ink-ocr", async () => {
   const n = active();
@@ -785,6 +878,7 @@ async function reloadAll() {
   if (state.activeId && (!after || after.deletedAt !== null)) state.activeId = null;
   render(["side", "list", "bar"]);
   if (!after || `${after.id}:${after.updatedAt}` !== stamp) mountEditorBody(true);
+  mountSplit(true);
 }
 
 function go(s: Scope) {
@@ -856,6 +950,18 @@ root.addEventListener("click", async (e) => {
   else if (n && el.dataset.play) await play(n, el.dataset.play);
   else if (n && el.dataset.tmenu) tapeMenu(n, el.dataset.tmenu, el.getBoundingClientRect());
   else if (n && el.id === "move") await movePage(n);
+  else if (n && el.id === "split") {
+    if (state.splitId) { state.splitId = null; render(); window.dispatchEvent(new Event("resize")); }
+    else await openSplit();
+  } else if (el.dataset.sp) {
+    const p = splitPage();
+    if (el.dataset.sp === "close" || !p) state.splitId = null;
+    else if (el.dataset.sp === "swap") [state.activeId, state.splitId] = [p.id, state.activeId];
+    else { state.activeId = p.id; state.splitId = null; }
+    state.preview = false;
+    render();
+    window.dispatchEvent(new Event("resize"));
+  }
   else if (n && el.id === "mode") {
     state.preview = !state.preview;
     render(["bar", "body"]);

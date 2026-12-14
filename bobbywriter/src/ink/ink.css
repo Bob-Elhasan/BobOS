@@ -160,3 +160,5 @@
 .ink.dark .ink-ring .ring-hub, .ink.dark .ink-ring button { background: rgba(32, 35, 42, 0.86); border-color: rgba(255, 255, 255, 0.1); color: #e6e9ef; }
 @keyframes ring-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 @media (prefers-reduced-motion: reduce) { .ink-ring .ring-hub, .ink-ring button { animation: none; } }
+.ink-selbar button[hidden] { display: none; }
+.ink-selbar button.playfrom { color: var(--accent); }

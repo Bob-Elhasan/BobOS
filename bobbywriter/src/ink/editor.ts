@@ -177,6 +177,12 @@ export class InkEditor {
   private replay: { from: number; t: number | null } | null = null;
   private lockToastAt = 0;
 
+  /** With two pages side by side, the one last touched gets keys and pencil gestures. */
+  static focused: InkEditor | null = null;
+  private get primary() { const f = InkEditor.focused; return !f || f === this || !f.el.isConnected; }
+  /** Recording time spans on this page ([start, end] ms), for "Play from here". */
+  audioSpans: [number, number][] = [];
+
   constructor(host: HTMLElement, doc: InkDoc, private onChange: (d: InkDoc) => void) {
     this.doc = doc;
     this.prefs = loadPrefs();
@@ -190,6 +196,8 @@ export class InkEditor {
         <button data-zb="newline" title="Next line">${icon("enter")}</button><button data-zb="close" title="Close zoom box">${icon("close")}</button></div></div>
       <div class="ink-selbar" hidden></div><div class="ink-ring" hidden></div><div class="ink-toast" hidden></div>`;
     host.appendChild(this.el);
+    InkEditor.focused = this;
+    this.el.addEventListener("pointerdown", () => { InkEditor.focused = this; }, true);
     this.stage = this.el.querySelector(".ink-stage")!;
     this.base = this.el.querySelector(".ink-base")!;
     this.over = this.el.querySelector(".ink-over")!;
@@ -217,14 +225,14 @@ export class InkEditor {
     o.addEventListener("contextmenu", (e) => e.preventDefault());
     this.bindStrip();
 
-    const key = (e: KeyboardEvent) => this.key(e);
+    const key = (e: KeyboardEvent) => { if (this.primary) this.key(e); };
     const keyUp = (e: KeyboardEvent) => { if (e.code === "Space") this.space = false; };
     addEventListener("keydown", key);
     addEventListener("keyup", keyUp);
     this.offKeys = () => { removeEventListener("keydown", key); removeEventListener("keyup", keyUp); };
     this.offImages = onImagesReady(() => { this.queueBase(); this.renderStrip(); });
     this.offPen = onPenSignal((s) => {
-      if (!s.down || !this.el.isConnected) return;
+      if (!s.down || !this.el.isConnected || !this.primary) return;
       const b = this.prefs.stylus.bindings.find((x) => x.signal === s.signal);
       if (b && b.cmd !== "none") this.runCommand(b.cmd);
     });
@@ -240,6 +248,7 @@ export class InkEditor {
   }
 
   destroy() {
+    if (InkEditor.focused === this) InkEditor.focused = null;
     this.finishText();
     this.offKeys();
     this.offImages();
@@ -1803,6 +1812,7 @@ export class InkEditor {
       ["Recolor with current color", "recolor", () => this.recolorSel()],
       ["Clean up into shapes", "wand", () => this.straightenSel()],
       ["Convert handwriting to text", "translate", () => this.el.dispatchEvent(new CustomEvent("ink-ocr", { bubbles: true }))],
+      ["Play the recording from when this was written", "play", () => { const t = this.selTime(); if (t !== null) this.el.dispatchEvent(new CustomEvent("ink-playfrom", { bubbles: true, detail: { t } })); }],
       ["Bring to front", "front", () => this.toFront()],
       ["Move to layer", "layers", () => this.bar.openLayersFor()],
       ["Delete", "trash", () => this.deleteSel()],
@@ -1813,13 +1823,26 @@ export class InkEditor {
       b.title = title; b.innerHTML = icon(label, 19);
       if (label === "trash") b.className = "danger";
       if (label === "check") b.className = "done";
+      if (label === "play") b.className = "playfrom";
       b.addEventListener("pointerdown", (e) => e.stopPropagation());
       b.addEventListener("click", fn);
       this.selbar.appendChild(b);
     }
   }
+  /** Earliest drawing time of the selected strokes that a recording covers, or null. */
+  private selTime(): number | null {
+    if (!this.sel || !this.audioSpans.length) return null;
+    let best: number | null = null;
+    for (const s of this.doc.strokes) {
+      if (!this.sel.ids.has(s.id) || s.t === undefined) continue;
+      if (this.audioSpans.some(([a, b]) => s.t! >= a && s.t! <= b) && (best === null || s.t < best)) best = s.t;
+    }
+    return best;
+  }
   private placeSelbar(b: Box) {
     const bar = this.selbar;
+    const pf = bar.querySelector<HTMLElement>(".playfrom");
+    if (pf) pf.hidden = this.selTime() === null;
     bar.hidden = false;
     const w = this.stage.clientWidth;
     const bw = bar.offsetWidth || 320;

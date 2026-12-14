@@ -2,6 +2,7 @@
 // icon(name) returns inline SVG markup.
 
 const P: Record<string, string> = {
+  split: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><path d="M12 4.5v15"/>',
   // ink tools
   pen: '<path d="M4 20l1-4.2L15.8 5a2.1 2.1 0 0 1 3 3L8 18.8 4 20z"/><path d="M13.8 7l3 3"/>',
   eraser: '<path d="M20 20H9.2l-4.6-4.6a2 2 0 0 1 0-2.8l8.6-8.6a2 2 0 0 1 2.8 0l3.4 3.4a2 2 0 0 1 0 2.8L11 18.6"/><path d="M8.6 9.4l6 6"/>',
