@@ -1,6 +1,7 @@
 // Connects the sync module to IndexedDB.
 import { getBlob, listBlobIds, loadFolders, loadNotebooks, loadNotes, putBlob, saveFolder, saveNote, saveNotebook, uid } from "./db";
 import { conflictCopy } from "./sync/conflict";
+import { spaceKey } from "./spaces";
 import type { Kind, LocalStore, SyncRecord } from "./sync";
 import type { Folder, Note, Notebook } from "./types";
 
@@ -19,7 +20,7 @@ export const localStore: LocalStore = {
     if (kind === "notes") {
       const incoming = rec as unknown as Note;
       const local = (await loadNotes()).find((n) => n.id === incoming.id);
-      const copy = conflictCopy(local, incoming, Number(localStorage.getItem(LAST_SYNC_AT) ?? 0), uid(), Date.now());
+      const copy = conflictCopy(local, incoming, Number(localStorage.getItem(spaceKey(LAST_SYNC_AT)) ?? 0), uid(), Date.now());
       if (copy) { await saveNote(copy); conflicts++; }
       // This device's handwriting index stays valid if the ink did not change.
       if (local?.autoKey && !incoming.autoKey) Object.assign(incoming, { autoText: local.autoText, autoKey: local.autoKey });

@@ -17,7 +17,7 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.5)
+## Status (v0.6)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
@@ -35,6 +35,7 @@ npm run build    # typecheck + production build into dist/
 - **Links**: type `[[` in a text note to link a page by title (with suggestions). Linked from / Links to chips sit under the page; a link to a page that does not exist yet offers to create it.
 - **Split view** (wide screens, ◫ in the page bar): a second page beside the current one, both editable; swap sides or pop it out. **Play from here**: select writing made while recording and tap ▶ to hear that moment.
 - **Share**: any page as PDF (⇪ in the page bar or the page menu), text notes as Markdown, a whole notebook as one PDF from its menu.
+- **Spaces**: separate libraries on one device (Personal and Lynkrs to start; add, rename or delete more in Settings), each with its own pages, folders, notebooks, sync settings and Google account, so each syncs to a different Drive. Switch from the top of the side panel. ⋯ on a page, Move to <space>, carries it over with its images, PDF pages and recordings. Notes from before spaces existed are in Personal.
 - **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, and a one-file backup export and import. Auto sync runs shortly after edits, when the app opens or goes to the background, when the network returns and every 5 minutes; the sidebar pill shows its state. If one page was edited on two devices between syncs, this device's version is kept as a "conflict copy" instead of being overwritten. Setup steps are inside Settings and in `docs/SYNC.md`.
 - **Dialogs**: one sheet design everywhere (close button, Escape, backdrop, Android back), bottom sheets on phones.
 

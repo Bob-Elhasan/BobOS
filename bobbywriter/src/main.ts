@@ -1,6 +1,7 @@
 import "./styles.css";
 import "./ink/ink.css";
-import { deleteBlob, getBlob, loadFolders, loadNotebooks, loadNotes, purgeNote, saveFolder, saveNotebook, saveNote, storeFile, uid } from "./db";
+import { deleteBlob, dropSpaceDb, getBlob, loadFolders, loadNotebooks, loadNotes, purgeNote, putBlobIn, saveFolder, saveNoteIn, saveNotebook, saveNote, storeFile, uid, useSpaceDb } from "./db";
+import { activeSpace, addSpace, listSpaces, removeSpace, setActiveSpace, updateSpace, type Space } from "./spaces";
 import { InkEditor, loadPrefs } from "./ink/editor";
 import { blobIds, inkThumb, newInkDoc, normalizeInk } from "./ink/doc";
 import { importPdf } from "./ink/pdf";
@@ -11,7 +12,7 @@ import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
 import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
-import { openSettings, runSync, startAutoSync, syncInfo } from "./settings";
+import { accountOf, openSettings, resetSyncInfo, runSync, startAutoSync, syncInfo, whenSyncIdle, type SpaceHooks } from "./settings";
 import { fileName, pdfOf } from "./share/exporter";
 import { openStylus } from "./stylus-ui";
 import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "./dialogs";
@@ -47,6 +48,8 @@ const persist = (n: Note) => { dispatchEvent(new Event("bw-edited")); return sav
 
 /* ---------- queries ---------- */
 const livePages = () => state.notes.filter((n) => n.deletedAt === null);
+/** The trash: deleted pages, not the stubs left by pages moved to another space. */
+const trashed = () => state.notes.filter((n) => n.deletedAt !== null && !n.movedOut);
 const liveFolders = () => state.folders.filter((f) => f.deletedAt === null);
 const liveNotebooks = () => state.notebooks.filter((b) => b.deletedAt === null);
 const active = () => state.notes.find((n) => n.id === state.activeId) ?? null;
@@ -114,6 +117,7 @@ function sidebarHtml(): string {
     .join("");
   return `
     <div class="brand"><img src="./icon-64.png" alt="" width="26" height="26"><span>BobbyWriter</span><button class="gear icon-btn" id="settings" title="Settings, sync and backup">${icon("settings")}</button></div>
+    ${spaceSwitch()}
     ${syncPill()}
     ${item("Library", { kind: "folder", id: null }, folderCount0(), "library")}
     ${treeHtml(null, 1)}
@@ -121,7 +125,7 @@ function sidebarHtml(): string {
     ${item("Pinned", { kind: "pinned" }, livePages().filter((n) => n.pinned).length, "pin")}
     <div class="label">Tags</div>
     <div class="chips">${tags || '<div class="empty-s">Type #tag inside a text note</div>'}</div>
-    ${item("Trash", { kind: "trash" }, state.notes.filter((n) => n.deletedAt !== null).length, "trash")}`;
+    ${item("Trash", { kind: "trash" }, trashed().length, "trash")}`;
 }
 function ago(t: number): string {
   const m = Math.round((Date.now() - t) / 60000);
@@ -129,6 +133,11 @@ function ago(t: number): string {
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return h < 24 ? `${h} h ago` : new Date(t).toLocaleDateString();
+}
+function spaceSwitch(): string {
+  const cur = activeSpace();
+  return `<div class="spaces" role="tablist" aria-label="Spaces">${listSpaces().map((sp) =>
+    `<button class="space${sp.id === cur.id ? " on" : ""}" role="tab" aria-selected="${sp.id === cur.id}" data-space="${sp.id}" style="--sp:${sp.color}" title="${esc(accountOf(sp.id) || sp.name)}"><i></i><span dir="auto">${esc(sp.name)}</span></button>`).join("")}</div>`;
 }
 function syncPill(): string {
   const st = syncInfo.state;
@@ -271,7 +280,7 @@ function listHtml(): string {
     flat = livePages().filter((n) => (!q || searchText(n).includes(q)) && (!state.tag || (n.kind === "text" && extractTags(n.body).includes(state.tag)))).sort(sortRecent);
   } else if (s.kind === "all") flat = livePages().sort(sortRecent);
   else if (s.kind === "pinned") flat = livePages().filter((n) => n.pinned).sort(sortRecent);
-  else if (s.kind === "trash") flat = state.notes.filter((n) => n.deletedAt !== null).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+  else if (s.kind === "trash") flat = trashed().sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   if (flat) cards = flat.map((n) => pageCard(n, true)).join("");
   else if (s.kind === "notebook") cards = pagesOf(s.id).map((n) => pageCard(n, false)).join("");
   else if (s.kind === "folder") {
@@ -585,11 +594,71 @@ async function pageMenu(id: string, x: number, y: number) {
     ["Rename", async () => { const t = await askText("Rename page", n.title ?? pageTitle(n), { ok: "Rename" }); if (t !== null) { await touchPage(n, { title: t }); render(["list", "bar"]); } }],
     [n.pinned ? "Unpin" : "Pin", async () => { await touchPage(n, { pinned: !n.pinned }); render(["list", "bar"]); }],
     ["Move…", () => movePage(n)],
+    ...listSpaces().filter((sp) => sp.id !== activeSpace().id).map((sp): MenuItem => [`Move to ${sp.name}`, () => moveToSpace(n, sp)]),
     ["Share as PDF", () => sharePdf([n], pageTitle(n)), false, "share"],
     ...(n.kind === "text" ? [["Share as Markdown", () => saveFile(fileName(pageTitle(n), "md"), new Blob([n.body], { type: "text/markdown" })), false, "file"] as MenuItem] : []),
     ["Move to trash", () => trash(n), true],
   ]);
 }
+/* ---------- spaces ---------- */
+/** Save anything still waiting on a timer, so it lands in the space it belongs to. */
+async function flushEdits() {
+  clearTimeout(saveTimer);
+  clearTimeout(saveTimer2);
+  ink?.destroy(); ink = null; inkFor = null;
+  ink2?.destroy(); ink2 = null; ink2For = null;
+  const a = active(), b = splitPage();
+  if (a && a.kind === "text") await saveNote(a);
+  if (b && b.kind === "text") await saveNote(b);
+  await new Promise((r) => setTimeout(r, 120));
+}
+
+async function switchSpace(id: string) {
+  if (id === activeSpace().id) return;
+  if (rec.recording) return void tell("Stop the recording first", "It is saved to the page you are on, in this space.");
+  await whenSyncIdle();
+  await flushEdits();
+  stopPlayback();
+  document.querySelector(".shell")?.classList.remove("drawer");
+  setActiveSpace(id);
+  useSpaceDb(id);
+  Object.assign(state, { activeId: null, splitId: null, scope: { kind: "folder", id: null }, tag: null, query: "", preview: false, tapes: false });
+  [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);
+  resetSyncInfo();
+  render();
+  startAutoSync(reloadAll);
+  setTimeout(() => indexer.scanAll(), 1500);
+}
+
+const spaceHooks: SpaceHooks = {
+  switchTo: switchSpace,
+  async add(name) { const sp = addSpace(name); await switchSpace(sp.id); },
+  rename(id, name) { updateSpace(id, { name }); render(["side"]); },
+  async remove(id) {
+    if (activeSpace().id === id) await switchSpace("personal");
+    await dropSpaceDb(id);
+    removeSpace(id);
+    render(["side"]);
+  },
+};
+
+/** Move a page (with its images, PDF pages and recordings) to another space. */
+async function moveToSpace(n: Note, sp: Space) {
+  if (state.activeId === n.id) await flushEdits();
+  const ids = [...(n.ink ? blobIds(normalizeInk(n.ink)) : []), ...(n.audio ?? []).map((a) => a.blob)];
+  for (const id of ids) {
+    const b = await getBlob(id);
+    if (b) await putBlobIn(sp.id, b);
+  }
+  await saveNoteIn(sp.id, { ...n, folderId: null, notebookId: null, updatedAt: now(), movedOut: undefined });
+  // A stub stays here so this space's Drive copy is removed on the next sync.
+  await touchPage(n, { deletedAt: now(), movedOut: true });
+  if (state.activeId === n.id) state.activeId = null;
+  if (state.splitId === n.id) state.splitId = null;
+  render();
+  await tell(`Moved to ${sp.name}`, `"${pageTitle(n)}" is now at the top level of ${sp.name}.`);
+}
+
 /** Share one PDF of these pages (a page or a whole notebook). */
 async function sharePdf(pages: Note[], title: string) {
   if (!pages.length) return void tell("Nothing to export", "This notebook has no pages yet.");
@@ -961,7 +1030,7 @@ root.addEventListener("click", async (e) => {
     openNew(r.left, r.bottom + 6);
   } else if (el.id === "empty-trash") {
     if (!(await ask("Empty the trash?", { message: "Everything in it is deleted forever.", ok: "Empty trash", danger: true }))) return;
-    const gone = state.notes.filter((x) => x.deletedAt !== null);
+    const gone = trashed();
     state.notes = state.notes.filter((x) => x.deletedAt === null);
     for (const p of gone) { await purgeNote(p.id); await dropBlobs(p); }
     state.activeId = null;
@@ -975,9 +1044,10 @@ root.addEventListener("click", async (e) => {
     document.querySelector(".shell")!.classList.toggle("focus", state.focus);
     window.dispatchEvent(new Event("resize"));
   } else if (el.id === "syncpill") {
-    if (syncInfo.state === "off" || syncInfo.state === "error") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll); }
+    if (syncInfo.state === "off" || syncInfo.state === "error") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll, spaceHooks); }
     else if (syncInfo.state !== "syncing") await runSync(true);
-  } else if (el.id === "settings") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll); }
+  } else if (el.id === "settings") { document.querySelector(".shell")!.classList.remove("drawer"); openSettings(reloadAll, spaceHooks); }
+  else if (el.dataset.space) await switchSpace(el.dataset.space);
   else if (el.id === "drawer") document.querySelector(".shell")!.classList.toggle("drawer");
   else if (n && el.id === "rec") await toggleRecording(n);
   else if (n && el.id === "tapes") { state.tapes = !state.tapes; render(["bar"]); }

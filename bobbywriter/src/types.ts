@@ -26,6 +26,8 @@ export interface Note {
   autoText?: string;
   /** Fingerprint of the ink that autoText was read from. */
   autoKey?: string;
+  /** Set on the tombstone left behind when a page moves to another space (kept out of the trash). */
+  movedOut?: boolean;
 }
 
 export interface Folder {

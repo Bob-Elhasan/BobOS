@@ -1,15 +1,32 @@
 import type { Folder, Note, Notebook } from "./types";
+import { activeSpace, dbNameOf } from "./spaces";
 
 // Local-first store on IndexedDB. Deletes are tombstones (deletedAt) so a
 // later sync step can propagate them instead of resurrecting old data.
 
-const DB_NAME = "bobbywriter";
+// Each space has its own database; the app works on the active one.
 type Store = "notes" | "folders" | "notebooks" | "blobs";
-let dbp: Promise<IDBDatabase> | null = null;
+const conns = new Map<string, Promise<IDBDatabase>>();
+let current: string | null = null; // resolved on first use, so importing this module touches no storage
+const cur = () => (current ??= dbNameOf(activeSpace().id));
 
-function open(): Promise<IDBDatabase> {
-  dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 3);
+/** Point the store at another space's database. */
+export function useSpaceDb(spaceId: string) { current = dbNameOf(spaceId); }
+
+/** Delete a space's database for good. */
+export async function dropSpaceDb(spaceId: string): Promise<void> {
+  const name = dbNameOf(spaceId);
+  const c = conns.get(name);
+  conns.delete(name);
+  if (c) (await c).close();
+  await new Promise<void>((resolve) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
+}
+
+function open(name = cur()): Promise<IDBDatabase> {
+  let p = conns.get(name);
+  if (p) return p;
+  p = new Promise((resolve, reject) => {
+    const req = indexedDB.open(name, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const s of ["notes", "folders", "notebooks", "blobs"] as Store[]) {
@@ -19,11 +36,12 @@ function open(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  return dbp;
+  conns.set(name, p);
+  return p;
 }
 
-async function tx<T>(store: Store, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open();
+async function tx<T>(store: Store, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>, name = cur()): Promise<T> {
+  const db = await open(name);
   return new Promise((resolve, reject) => {
     const r = run(db.transaction(store, mode).objectStore(store));
     r.onsuccess = () => resolve(r.result);
@@ -59,3 +77,7 @@ export async function storeFile(data: Blob): Promise<string> {
 }
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+
+/** Write into another space's database (moving pages between spaces). */
+export const saveNoteIn = (spaceId: string, n: Note) => tx("notes", "readwrite", (s) => s.put(n), dbNameOf(spaceId));
+export const putBlobIn = (spaceId: string, b: StoredBlob) => tx("blobs", "readwrite", (s) => s.put(b), dbNameOf(spaceId));

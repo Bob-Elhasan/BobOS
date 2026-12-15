@@ -440,3 +440,17 @@ button.danger-solid:hover { filter: brightness(1.06); }
 .syncpill.s-syncing { color: var(--accent); background: var(--accent-soft); }
 .syncpill.s-error i, .syncpill.s-signin i { background: var(--danger); }
 .syncpill.s-error, .syncpill.s-signin { color: var(--danger); background: rgba(196, 50, 63, 0.08); }
+
+/* ---------- spaces ---------- */
+.spaces { display: flex; gap: 4px; margin: 0 10px 10px; padding: 3px; border-radius: 12px; background: var(--fill); }
+.space { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 10px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--dim); transition: background .15s, color .15s, box-shadow .15s; }
+.space i { width: 8px; height: 8px; border-radius: 50%; background: var(--sp); flex: none; opacity: .55; }
+.space span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space.on { background: var(--surface, #fff); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.space.on i { opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp) 22%, transparent); }
+.space-list { display: flex; flex-direction: column; gap: 6px; }
+.space-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--fill); }
+.space-row > i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.space-row.on { outline: 2px solid var(--accent-ring); }
+.space-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.space-row small { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

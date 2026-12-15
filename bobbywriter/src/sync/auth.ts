@@ -69,9 +69,14 @@ export class GoogleAuth {
   private listening = false;
   private pending: { state: string; resolve: (url: string) => void; reject: (e: Error) => void } | null = null;
   private readonly fetchFn: typeof fetch;
+  private readonly SESSION_KEY: string;
+  private readonly REFRESH_KEY: string;
 
-  constructor(opts: { fetch?: typeof fetch } = {}) {
+  /** keySuffix keeps each space's tokens apart (one Google account per space). */
+  constructor(opts: { fetch?: typeof fetch; keySuffix?: string } = {}) {
     this.fetchFn = opts.fetch ?? ((...a) => globalThis.fetch(...a));
+    this.SESSION_KEY = SESSION_KEY + (opts.keySuffix ?? "");
+    this.REFRESH_KEY = REFRESH_KEY + (opts.keySuffix ?? "");
   }
 
   configure(clientId: string): void {
@@ -80,7 +85,7 @@ export class GoogleAuth {
 
   /** True when a usable access token or (native) a refresh token is held. */
   isSignedIn(): boolean {
-    return this.validCached() !== null || (isNative() && !!storage("local")?.getItem(REFRESH_KEY));
+    return this.validCached() !== null || (isNative() && !!storage("local")?.getItem(this.REFRESH_KEY));
   }
 
   /**
@@ -105,9 +110,9 @@ export class GoogleAuth {
 
   async signOut(): Promise<void> {
     const token = this.cached?.accessToken;
-    const refresh = storage("local")?.getItem(REFRESH_KEY);
+    const refresh = storage("local")?.getItem(this.REFRESH_KEY);
     this.forget();
-    storage("local")?.removeItem(REFRESH_KEY);
+    storage("local")?.removeItem(this.REFRESH_KEY);
     // Best-effort revocation; signing out locally must not depend on it.
     const revoke = refresh ?? token;
     if (revoke) {
@@ -121,7 +126,7 @@ export class GoogleAuth {
 
   private validCached(): CachedToken | null {
     if (!this.cached) {
-      const raw = storage("session")?.getItem(SESSION_KEY);
+      const raw = storage("session")?.getItem(this.SESSION_KEY);
       if (raw) {
         try {
           this.cached = JSON.parse(raw) as CachedToken;
@@ -137,13 +142,13 @@ export class GoogleAuth {
   private remember(r: TokenJson): string {
     if (!r.access_token) throw new Error(r.error_description || r.error || "Google sign-in returned no access token");
     this.cached = { accessToken: r.access_token, expiresAt: Date.now() + Number(r.expires_in ?? 3600) * 1000 };
-    storage("session")?.setItem(SESSION_KEY, JSON.stringify(this.cached));
+    storage("session")?.setItem(this.SESSION_KEY, JSON.stringify(this.cached));
     return r.access_token;
   }
 
   private forget(): void {
     this.cached = null;
-    storage("session")?.removeItem(SESSION_KEY);
+    storage("session")?.removeItem(this.SESSION_KEY);
   }
 
   private async fetchToken(interactive: boolean): Promise<string> {
@@ -166,7 +171,8 @@ export class GoogleAuth {
         callback: resolve,
         error_callback: (e) => reject(new Error(e.message || `Google sign-in failed (${e.type ?? "unknown"})`)),
       });
-      client.requestAccessToken({ prompt: "" });
+      // Always let the user pick: each space signs in with its own account.
+      client.requestAccessToken({ prompt: "select_account" });
     });
     return this.remember(resp);
   }
@@ -190,11 +196,11 @@ export class GoogleAuth {
   // ---- native (Authorization Code + PKCE) ----
 
   private async nativeToken(interactive: boolean): Promise<string> {
-    const refresh = storage("local")?.getItem(REFRESH_KEY);
+    const refresh = storage("local")?.getItem(this.REFRESH_KEY);
     if (refresh) {
       const r = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refresh, client_id: this.clientId });
       if (r.access_token) return this.remember(r);
-      if (r.error === "invalid_grant") storage("local")?.removeItem(REFRESH_KEY); // revoked or expired
+      if (r.error === "invalid_grant") storage("local")?.removeItem(this.REFRESH_KEY); // revoked or expired
       else throw new Error(`Google token refresh failed: ${r.error_description || r.error || "unknown error"}`);
     }
     if (!interactive) throw new AuthRequiredError();
@@ -210,6 +216,7 @@ export class GoogleAuth {
       code_challenge: challenge,
       code_challenge_method: "S256",
       state,
+      prompt: "select_account",
     })}`;
 
     const redirect = await this.awaitRedirect(state, () => openExternal(url));
@@ -225,7 +232,7 @@ export class GoogleAuth {
       client_id: this.clientId,
       redirect_uri: NATIVE_REDIRECT_URI,
     });
-    if (r.refresh_token) storage("local")?.setItem(REFRESH_KEY, r.refresh_token);
+    if (r.refresh_token) storage("local")?.setItem(this.REFRESH_KEY, r.refresh_token);
     return this.remember(r);
   }
 

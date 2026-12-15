@@ -55,6 +55,8 @@ export class Indexer {
         let text = "";
         try { text = await readGroups(strokeGroups(doc), lang); } catch { continue; }
         // The page may have changed while we read it; keep the text only if not.
+        // Switched spaces meanwhile: this page is not in the open library any more.
+        if (!this.pages().includes(n)) continue;
         if (inkKey(normalizeInk(n.ink)) !== key) { this.queue.add(id); continue; }
         n.autoText = text;
         n.autoKey = key;
