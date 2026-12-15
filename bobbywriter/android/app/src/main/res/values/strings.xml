@@ -4,4 +4,8 @@
     <string name="title_activity_main">NoteBob</string>
     <string name="package_name">com.bobbywriter.app</string>
     <string name="custom_url_scheme">com.bobbywriter.app</string>
+    <string name="shortcut_quick_short">Quick note</string>
+    <string name="shortcut_quick_long">New quick note</string>
+    <string name="shortcut_task_short">New task</string>
+    <string name="shortcut_task_long">Add a task</string>
 </resources>

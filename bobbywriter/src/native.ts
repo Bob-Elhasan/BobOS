@@ -92,3 +92,10 @@ export function onAppUrl(handler: (url: string) => void): void {
     }),
   );
 }
+
+/** The deep link the app was cold-started with, if any. */
+export async function launchUrl(): Promise<string | null> {
+  if (!isNative()) return null;
+  const { App } = await import("@capacitor/app");
+  return (await App.getLaunchUrl())?.url ?? null;
+}

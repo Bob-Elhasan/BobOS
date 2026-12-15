@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
         f.delete();
         final String report = text;
         new AlertDialog.Builder(this)
-            .setTitle("BobbyWriter closed unexpectedly last time")
+            .setTitle("NoteBob closed unexpectedly last time")
             .setMessage(report.length() > 4000 ? report.substring(0, 4000) + "\n…" : report)
             .setPositiveButton("Copy report", (d, w) -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

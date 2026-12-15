@@ -2,7 +2,7 @@
 // Choices are remembered as the defaults for next time.
 import { FORMATS, newInkDoc, sizeFor, type Flow, type InkDoc, type Layout } from "./ink/doc";
 import { loadPrefs, savePrefs, setupOf } from "./ink/editor";
-import { TEMPLATES, type Template } from "./ink/templates";
+import { templateOptions, type Template } from "./ink/templates";
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
 
@@ -35,7 +35,7 @@ export function askPageSetup(initial: Layout = "paged"): Promise<InkDoc | undefi
         ${st.format === "custom" ? `<div class="seg custom-mm"><label>Width <input type="number" min="30" max="2000" value="${st.mm[0]}" data-mm="0"> mm</label><label>Height <input type="number" min="30" max="2000" value="${st.mm[1]}" data-mm="1"> mm</label></div>` : ""}
         <div class="seg"><button data-orient="p" class="${st.landscape ? "" : "on"}">${icon("portrait")} Portrait</button><button data-orient="l" class="${st.landscape ? "on" : ""}">${icon("landscape")} Landscape</button></div>
         <h4>Paper</h4>
-        <select data-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === st.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
+        <select data-tpl>${templateOptions(st.template)}</select>
         ${st.layout === "paged" ? `<h4>Scroll</h4><div class="seg"><button data-flow="vertical" class="${st.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${st.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>` : ""}
         ` : `<p class="hint">Background and paper color are in the page's More menu.</p>`}
 `;

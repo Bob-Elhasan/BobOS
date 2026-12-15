@@ -23,6 +23,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Long-press the app icon: Quick note, New task -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+
+            <!-- Shortcut links: notebob://quick, notebob://task -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="notebob" />
+            </intent-filter>
+
             <!-- OAuth sign-in returns here: com.bobbywriter.app:/oauth2redirect -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

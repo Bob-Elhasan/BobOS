@@ -20,7 +20,7 @@ import { icon } from "../icons";
 import { onPenSignal } from "../penbus";
 import { isScratch, normalizeStylus, scratchedIds, DEFAULT_STYLUS, type HoldTool, type PenCommand, type StylusPrefs } from "./stylus";
 
-export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "hand" | "laser";
+export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "check" | "hand" | "laser";
 export interface Favorite { brush: BrushId; color: string; color2: string; size: number }
 
 export interface Prefs {
@@ -38,6 +38,8 @@ export interface Prefs {
   stabilizer: number;
   holdSelect: boolean;
   holdLine: boolean;
+  /** A small square drawn with the pen becomes a checkbox. */
+  squareCheck: boolean;
   curve: "soft" | "linear" | "firm";
   favorites: Favorite[];
   sticker: string;
@@ -55,7 +57,7 @@ export interface Prefs {
 const PREF_KEY = "bobbywriter-ink";
 const DEFAULTS: Prefs = {
   tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22, eraserMode: "stroke",
-  shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true,
+  shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true, squareCheck: true,
   curve: "linear", favorites: [], sticker: "⭐", textSize: 22,
   pageFormat: "a4", landscape: false, customMm: [210, 297], pageTemplate: "ruled", flow: "vertical",
   stylus: DEFAULT_STYLUS,
@@ -99,7 +101,8 @@ type Action =
   | { kind: "rulerspin"; id: number }
   | { kind: "rulerrot"; a0: number; ang0: number; c0: Pt; r0: Pt }
   | { kind: "zbmove"; id: number; lx: number; ly: number }
-  | { kind: "ring"; id: number };
+  | { kind: "ring"; id: number }
+  | { kind: "check"; id: number; obj: string; sx: number; sy: number; moved: number };
 
 export const STICKERS = [
   "⭐", "❤️", "✅", "❌", "⚠️", "💡", "📌", "🔥", "👍", "👎", "😀", "😂", "😍", "🤔", "😎", "🥳", "🎉", "✨", "📅", "⏰",
@@ -1167,6 +1170,22 @@ export class InkEditor {
     const l = this.doc.layers.find((x) => x.id === layerOf(this.doc, item));
     return !!l && l.visible && !l.locked;
   }
+  /** A small, roughly square closed stroke becomes a checkbox. */
+  private checkFrom(s: Stroke): PageObject | null {
+    if (brushDef(s.brush).fixedColor || s.brush === "highlighter") return null;
+    const r = recognizeShape(this.strokePoly(s));
+    if (!r || r.kind !== "rect") return null;
+    const w = r.box.x1 - r.box.x0, h = r.box.y1 - r.box.y0;
+    if (w < 12 || h < 12 || w > 64 || h > 64 || w / h > 1.4 || h / w > 1.4) return null;
+    const size = Math.max(18, Math.round((w + h) / 2));
+    const cx = (r.box.x0 + r.box.x1) / 2, cy = (r.box.y0 + r.box.y1) / 2;
+    return { id: uid(), kind: "check", x: cx - size / 2, y: cy - size / 2, w: size, h: size, color: s.color, checked: false, layer: s.layer ?? this.doc.activeLayer, t: Date.now() };
+  }
+  toggleCheck(id: string) {
+    this.commit({ objects: this.doc.objects.map((o) => (o.id === id ? { ...o, checked: !o.checked } : o)) });
+    navigator.vibrate?.(8);
+  }
+
   private objectAt(w: Pt, kind?: PageObject["kind"]): PageObject | null {
     for (let i = this.doc.objects.length - 1; i >= 0; i--) {
       const o = this.doc.objects[i];
@@ -1204,7 +1223,9 @@ export class InkEditor {
       if (this.ruler && this.onRuler(x, y)) { this.action = { kind: "rulermove", id: e.pointerId, lx: x, ly: y }; return; }
       if (this.zb && this.inZoomBox(x, y)) { this.action = { kind: "zbmove", id: e.pointerId, lx: x, ly: y }; return; }
       const fingersDraw = this.prefs.fingerDraws && !(this.prefs.stylus.penOnly && penSeen);
-      if (fingersDraw && this.prefs.tool !== "hand") this.begin(e, x, y, false);
+      const cb = this.doc.locked ? null : this.objectAt(this.world(x, y), "check");
+      if (cb) this.action = { kind: "check", id: e.pointerId, obj: cb.id, sx: x, sy: y, moved: 0 };
+      else if (fingersDraw && this.prefs.tool !== "hand") this.begin(e, x, y, false);
       else {
         this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
         this.panStart = { id: e.pointerId, t: now, view: { ...this.doc.view } };
@@ -1294,6 +1315,10 @@ export class InkEditor {
       }
       this.deselect();
     }
+    if (tool !== "eraser" && tool !== "lasso" && tool !== "laser") {
+      const cb = this.objectAt(w, "check");
+      if (cb) { this.action = { kind: "check", id: e.pointerId, obj: cb.id, sx, sy, moved: 0 }; return; }
+    }
     if (tool === "pen" || (tool === "shape" && this.prefs.shape === "auto")) {
       let ruler: number | null = null;
       let start = w;
@@ -1329,6 +1354,12 @@ export class InkEditor {
       const size = 64;
       const o: PageObject = { id: uid(), kind: "sticker", x: w.x - size / 2, y: w.y - size / 2, w: size, h: size, text: this.prefs.sticker, layer: this.doc.activeLayer, t: Date.now() };
       this.commit({ objects: [...this.doc.objects, o] });
+    } else if (tool === "check") {
+      const size = 28;
+      const p = this.snapPt(w);
+      const o: PageObject = { id: uid(), kind: "check", x: p.x - size / 2, y: p.y - size / 2, w: size, h: size, color: this.prefs.color, checked: false, layer: this.doc.activeLayer, t: Date.now() };
+      this.commit({ objects: [...this.doc.objects, o] });
+      navigator.vibrate?.(8);
     } else if (tool === "laser") {
       this.action = { kind: "laser", id: e.pointerId };
       this.trail.push({ x: sx, y: sy, t: performance.now() });
@@ -1363,6 +1394,7 @@ export class InkEditor {
     known.x = x; known.y = y;
     const a = this.action;
     if (!a) return;
+    if (a.kind === "check") { a.moved = Math.max(a.moved, Math.hypot(x - a.sx, y - a.sy)); return; }
     if (a.kind === "pinch" || a.kind === "rulerrot") {
       const [p, q] = this.touches();
       if (!p || !q) return;
@@ -1553,6 +1585,10 @@ export class InkEditor {
       if (this.ringHot >= 0) this.runRing(this.ringHot);
       return;
     }
+    if (a.kind === "check") {
+      if (a.moved < 12) this.toggleCheck(a.obj);
+      return;
+    }
     if (a.kind === "draw") {
       clearTimeout(a.timer);
       if (!a.auto && !a.held && a.ruler == null && this.prefs.stylus.scratchOut && this.effectiveTool() === "pen" && isScratch(a.screen)) {
@@ -1568,7 +1604,9 @@ export class InkEditor {
       if (a.stroke.pts.length) {
         let s: Stroke = { ...a.stroke, pts: a.stroke.pts.slice() };
         if (a.auto && !a.held) s = cleanUp(recognizeShape(this.strokePoly(s)), this.template()) ?? s;
-        this.commit({ strokes: [...this.doc.strokes, s] });
+        const cb = a.ruler == null && (this.prefs.squareCheck || a.auto || a.held) && this.effectiveTool() !== "eraser" ? this.checkFrom(s) : null;
+        if (cb) { this.commit({ objects: [...this.doc.objects, cb] }); navigator.vibrate?.(10); }
+        else this.commit({ strokes: [...this.doc.strokes, s] });
       }
     } else if (a.kind === "erase") {
       this.hidden.clear();
@@ -1610,7 +1648,7 @@ export class InkEditor {
     else if ((e.key === "Delete" || e.key === "Backspace") && this.sel) this.deleteSel();
     else if (e.key === "Escape") { this.deselect(); this.bar.closePop(); }
     else if (!mod) {
-      const m: Record<string, Tool> = { p: "pen", e: "eraser", l: "lasso", s: "shape", h: "hand", t: "text" };
+      const m: Record<string, Tool> = { p: "pen", e: "eraser", l: "lasso", s: "shape", h: "hand", t: "text", c: "check" };
       if (m[k]) this.setTool(m[k]);
       else if (k === "r") this.toggleRuler();
       else if (k === "z") this.toggleZoom();
@@ -1762,7 +1800,7 @@ export class InkEditor {
     const ids = this.sel.ids, c = this.prefs.color;
     this.commit({
       strokes: this.doc.strokes.map((s) => (ids.has(s.id) && !brushDef(s.brush).fixedColor ? { ...s, color: c } : s)),
-      objects: this.doc.objects.map((o) => (ids.has(o.id) && o.kind === "text" ? { ...o, color: c } : o)),
+      objects: this.doc.objects.map((o) => (ids.has(o.id) && (o.kind === "text" || o.kind === "check") ? { ...o, color: c } : o)),
     });
   }
   private toFront() {

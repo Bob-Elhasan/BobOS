@@ -36,6 +36,9 @@ export interface Folder {
   parentId: string | null;
   updatedAt: number;
   deletedAt: number | null;
+  /** Folder cover: a color and a texture shared with notebook covers. */
+  color?: string;
+  cover?: string;
 }
 
 export interface Notebook {

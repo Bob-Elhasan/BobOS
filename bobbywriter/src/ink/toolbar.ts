@@ -5,7 +5,7 @@ import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
 import { ask, askText } from "../dialogs";
 import { icon } from "../icons";
-import { TEMPLATES, type Template } from "./templates";
+import { templateOptions, type Template } from "./templates";
 
 export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void }
 
@@ -16,7 +16,7 @@ export const PALETTE = [
 
 const TOOLS: [Tool, string, string][] = [
   ["pen", "pen", "Pen"], ["eraser", "eraser", "Eraser"], ["lasso", "lasso", "Lasso"], ["shape", "shapes", "Shapes"],
-  ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
+  ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["check", "checkbox", "Checkbox"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
 ];
 const BGS: [Bg, string][] = [["blank", "Blank"], ["ruled", "Ruled"], ["grid", "Grid"], ["dots", "Dots"]];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -69,7 +69,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     const b = brushDef(p.brush);
     sw.style.background = b.fixedColor ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"
       : b.two ? `linear-gradient(135deg, ${p.color} 50%, ${p.color2} 50%)` : p.color;
-    const showSize = !["hand", "lasso", "sticker", "laser"].includes(p.tool);
+    const showSize = !["hand", "lasso", "sticker", "laser", "check"].includes(p.tool);
     size.hidden = !showSize;
     wrap.querySelector<HTMLElement>(".size-val")!.hidden = !showSize;
     if (p.tool === "eraser") { size.min = "6"; size.max = "90"; size.step = "1"; size.value = String(p.eraser); }
@@ -111,7 +111,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
            <div class="note">This page: ${esc(cur ? formatName(cur) : "")}. New pages use the format above.</div>
            <div class="pop-title">Scroll</div>
            <div class="seg"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>`
-        : `<div class="pop-title">Paper template</div><select data-endless-tpl>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === cur?.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
+        : `<div class="pop-title">Paper template</div><select data-endless-tpl>${templateOptions(cur?.template)}</select>
            <div class="note">The page is ${esc(cur ? formatName(cur) : "")} wide and adds room below as you write. PDF export cuts it into pages of this format.</div>`}`;
   };
   const toggleRow = (key: string, on: boolean, label: string) => `<label class="row"><input type="checkbox" data-toggle="${key}" ${on ? "checked" : ""}> ${label}</label>`;
@@ -174,7 +174,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
           <button data-sheet-act="go" data-i="${i}" class="sthumb"><canvas data-sheet="${i}"></canvas><span>${i + 1}</span></button>
           <div class="sheet-btns">
             <small class="fmt">${esc(formatName(s))}</small>
-            <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${TEMPLATES.map((t) => `<option value="${t.id}" ${t.id === s.template ? "selected" : ""}>${t.name}</option>`).join("")}</select>
+            <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${templateOptions(s.template)}</select>
             <div class="seg"><button data-sheet-act="up" data-i="${i}" title="Move up">${icon("up", 16)}</button><button data-sheet-act="down" data-i="${i}" title="Move down">${icon("down", 16)}</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">${icon("plus", 16)}</button><button data-sheet-act="del" data-i="${i}" class="danger" title="Delete page">${icon("trash", 16)}</button></div>
           </div>
         </div>`).join("")}</div>
@@ -190,11 +190,12 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         ${hasSheets(ed.document) ? pageSetupHtml() : ""}
         ${ed.layout === "infinite" ? `<div class="pop-title">Background</div><div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
         <div class="pop-title">Paper</div>
-        <div class="seg">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}"><i style="background:${PAPERS[id].bg}"></i>${PAPERS[id].name}</button>`).join("")}</div>
+        <div class="papers">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}" title="${PAPERS[id].name}" aria-label="${PAPERS[id].name} paper"><i style="background:${PAPERS[id].bg}"></i><span>${PAPERS[id].name}</span></button>`).join("")}</div>
         <div class="pop-title">Input</div>
         ${toggleRow("fingerDraws", p.fingerDraws, "Finger draws (off: finger pans, pen draws)")}
         ${toggleRow("holdSelect", p.holdSelect, "Circle and hold to select")}
         ${toggleRow("holdLine", p.holdLine, "Hold at the end to straighten lines and shapes")}
+        ${toggleRow("squareCheck", p.squareCheck, "Draw a small square to make a checkbox")}
         <label class="row">Smoothing <input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab></label>
         <div class="seg"><button data-act="stylus">${icon("stylus")} Stylus, gestures and Pen Lab</button></div>
         <div class="pop-title">View</div>

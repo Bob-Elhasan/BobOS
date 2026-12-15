@@ -9,7 +9,8 @@ import { setSaver } from "./ink/save";
 import { extractTags, renderMarkdown, titleOf } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
 import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
-import { isNative, onBackButton, saveFile } from "./native";
+import { isNative, launchUrl, onAppUrl, onBackButton, saveFile } from "./native";
+import { parseQuickLink, quickKind, quickTitle, QUICK_FOLDER, type QuickAction, type QuickKind } from "./quick";
 import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
 import { accountOf, openSettings, resetSyncInfo, runSync, startAutoSync, syncInfo, whenSyncIdle, type SpaceHooks } from "./settings";
@@ -42,9 +43,13 @@ const state = {
   splitId: null as string | null,
 };
 
-const COVERS = [["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"]] as const;
-const NB_COLORS = ["#3a70b8", "#e5484d", "#2fa84f", "#f5a524", "#6e56cf", "#e93d82", "#0f9d8a", "#8b5e3c"];
-const NB_COLOR_NAMES = ["Blue", "Red", "Green", "Amber", "Violet", "Pink", "Teal", "Brown"];
+const COVERS = [
+  ["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"],
+  ["canvas", "Canvas"], ["marble", "Marble"], ["waves", "Waves"], ["carbon", "Carbon"], ["glow", "Gradient"], ["chevron", "Chevron"],
+  ["terrazzo", "Terrazzo"], ["kraft", "Kraft fiber"],
+] as const;
+const NB_COLORS = ["#3a70b8", "#e5484d", "#2fa84f", "#f5a524", "#6e56cf", "#e93d82", "#0f9d8a", "#8b5e3c", "#1e3a66", "#3b3f46", "#6f8f5a", "#c8a27a", "#f07a5a", "#9aa7b8"];
+const NB_COLOR_NAMES = ["Blue", "Red", "Green", "Amber", "Violet", "Pink", "Teal", "Brown", "Navy", "Graphite", "Sage", "Kraft", "Coral", "Steel"];
 const root = document.getElementById("app")!;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -104,7 +109,7 @@ function treeHtml(parent: string | null, depth: number): string {
   let out = "";
   for (const f of childFolders(parent)) {
     const s: Scope = { kind: "folder", id: f.id };
-    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span>${icon("folder")}${esc(f.name)}</span><em>${folderCount(f.id)}</em></button>`;
+    out += `<button class="nav${sameScope(s) && !state.tag ? " on" : ""}" ${pad} data-scope='${esc(JSON.stringify(s))}'><span${f.color ? ` class="fcol" style="--nb:${f.color}"` : ""}>${icon("folder")}${esc(f.name)}</span><em>${folderCount(f.id)}</em></button>`;
     out += treeHtml(f.id, depth + 1);
   }
   for (const b of notebooksIn(parent)) {
@@ -460,8 +465,11 @@ function pickSuggestion(title: string) {
   suggestBox().hidden = true;
 }
 
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const folderCard = (f: Folder) =>
-  `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>${icon("folder")}${esc(f.name)}</strong><small>${folderCount(f.id)} items</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
+  f.color
+    ? `<div class="card folder covered cover-${f.cover ?? "plain"}" style="--nb:${f.color}" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="fcover" aria-hidden="true"><span class="cover"></span></div><div class="ctext"><strong>${esc(f.name)}</strong><small>${plural(folderCount(f.id), "item")}</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`
+    : `<div class="card folder" data-go='${esc(JSON.stringify({ kind: "folder", id: f.id }))}' role="button" tabindex="0"><div class="ctext"><strong>${icon("folder")}${esc(f.name)}</strong><small>${plural(folderCount(f.id), "item")}</small></div><button class="dots" data-menu="folder:${f.id}">⋯</button></div>`;
 const notebookCard = (b: Notebook) =>
   `<div class="card notebook cover-${b.cover ?? "plain"}" style="--nb:${b.color}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' role="button" tabindex="0"><div class="cover"></div><div class="ctext"><strong>${esc(b.name)}</strong><small>${pagesOf(b.id).length} pages</small></div><button class="dots" data-menu="notebook:${b.id}">⋯</button></div>`;
 
@@ -488,7 +496,7 @@ function listHtml(): string {
       <button id="drawer" class="mob icon-btn" title="Menu">${icon("menu")}</button>
       ${up && !flat ? `<button id="up" class="icon-btn" title="Up one level" data-go='${esc(JSON.stringify(up))}'>${icon("back")}</button>` : ""}
       <input id="search" type="search" dir="auto" placeholder="Search all pages" value="${esc(state.query)}" />
-      ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : `<button class="primary" id="new" title="New (Ctrl+N)">${icon("plus", 16)}<span>New</span></button>`}
+      ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : `<button class="icon-btn quickbtn" id="quicknote" title="Quick note (Ctrl+Shift+N)" aria-label="Quick note">${icon("quick", 18)}</button><button class="primary" id="new" title="New (Ctrl+N)">${icon("plus", 16)}<span>New</span></button>`}
     </div>
     <div class="crumb"><strong>${esc(scopeTitle())}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>
     <div class="cards">${cards || '<div class="empty">Nothing here yet.<br>Tap + New to start.</div>'}</div>`;
@@ -768,6 +776,39 @@ async function newNotebook() {
   state.scope = { kind: "notebook", id: b.id };
   render();
 }
+/* ---------- quick capture ---------- */
+async function quickFolder(): Promise<Folder> {
+  const found = state.folders.find((f) => !f.deletedAt && f.parentId === null && f.name === QUICK_FOLDER);
+  if (found) return found;
+  const f: Folder = { id: uid(), name: QUICK_FOLDER, parentId: null, updatedAt: now(), deletedAt: null, color: "#f5a524", cover: "glow" };
+  state.folders.push(f);
+  await saveFolder(f);
+  return f;
+}
+async function quickNote(as: QuickKind = quickKind()) {
+  const f = await quickFolder();
+  document.querySelector(".shell")?.classList.remove("drawer");
+  state.scope = { kind: "folder", id: f.id };
+  if (as === "text") {
+    await newPage("text", false, { body: `# ${quickTitle()}\n\n`, folderId: f.id, notebookId: null });
+    const ta = document.getElementById("body") as HTMLTextAreaElement | null;
+    ta?.setSelectionRange(ta.value.length, ta.value.length);
+  } else {
+    await newPage("ink", false, { ink: newInkDoc("infinite"), folderId: f.id, notebookId: null });
+  }
+}
+function quickTask() {
+  document.querySelector(".shell")?.classList.remove("drawer");
+  state.activeId = null;
+  go({ kind: "tasks", view: "today" });
+  requestAnimationFrame(() => document.getElementById("qadd")?.focus());
+}
+async function runQuick(a: QuickAction | null) {
+  if (!a) return;
+  if (a.kind === "task") quickTask();
+  else await quickNote(a.as);
+}
+
 async function newFolder() {
   const name = await askText("New folder", "", { placeholder: "Folder name" });
   if (!name) return;
@@ -910,6 +951,15 @@ async function folderMenu(id: string, x: number, y: number) {
   if (!f) return;
   popMenu(x, y, [
     ["Rename", async () => { const t = await askText("Rename folder", f.name, { ok: "Rename" }); if (t) { f.name = t; f.updatedAt = now(); await saveFolder(f); render(); } }],
+    ["Cover…", async () => {
+      const c = await chooseTiles<string>("Folder color", [{ label: "None", value: "none", on: !f.color }, ...NB_COLORS.map((v, i) => ({ label: NB_COLOR_NAMES[i], value: v, on: v === f.color }))], (v) => (v === "none" ? `<i class="sw none"></i>` : `<i class="sw" style="background:${v}"></i>`));
+      if (!c) return;
+      if (c === "none") { delete f.color; delete f.cover; f.updatedAt = now(); await saveFolder(f); render(); return; }
+      f.color = c;
+      const t = await chooseTiles<string>("Folder texture", COVERS.map(([value, label]) => ({ label, value, on: value === (f.cover ?? "plain") })), (v) => `<i class="fv cover-${v}" style="--nb:${c}"><span class="cover"></span></i>`);
+      if (t) f.cover = t;
+      f.updatedAt = now(); await saveFolder(f); render();
+    }, false, "cover"],
     ["Move…", async () => {
       const d = await pickDestination({ notebooks: false, exclude: descendants(f.id) });
       if (!d) return;
@@ -1259,6 +1309,8 @@ root.addEventListener("click", async (e) => {
     state.activeId = el.dataset.open;
     state.preview = false;
     render(["list", "bar", "body"]);
+  } else if (el.id === "quicknote") {
+    void quickNote();
   } else if (el.id === "new") {
     const r = el.getBoundingClientRect();
     openNew(r.left, r.bottom + 6);
@@ -1329,7 +1381,8 @@ root.addEventListener("keydown", (e) => {
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
     e.preventDefault();
-    void newPage("text");
+    if (e.shiftKey) void quickNote();
+    else void newPage("text");
   }
 });
 
@@ -1357,6 +1410,13 @@ watchSystemTheme();
   startAutoSync(reloadAll);
   refreshReminders();
   setTimeout(() => indexer.scanAll(), 5000);
+  // Launcher (Android) and PWA shortcuts: Quick note, New task.
+  onAppUrl((url) => void runQuick(parseQuickLink(url)));
+  const startLink = (await launchUrl().catch(() => null)) ?? (/[?&](quick|task)=/.test(location.search) ? location.href : null);
+  if (startLink) {
+    await runQuick(parseQuickLink(startLink));
+    if (location.search) history.replaceState(null, "", location.pathname);
+  }
   if (!isNative() && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }

@@ -17,7 +17,14 @@ sleep 2
 adb shell input stylus tap 540 900 || true
 adb shell input stylus swipe 200 800 800 820 500 || true
 adb shell input keyevent 131 || true   # F1, goes through the pen key bridge
-sleep 8
+sleep 3
+# Launcher shortcut links: Quick note (opens a page), then New task.
+adb shell am start -W -a android.intent.action.VIEW -d "notebob://quick" "$PKG" || true
+sleep 4
+adb shell screencap -p /sdcard/quick.png && adb pull /sdcard/quick.png quick.png || true
+adb shell am start -W -a android.intent.action.VIEW -d "notebob://task" "$PKG" || true
+sleep 4
+adb shell cmd shortcut get-shortcuts --flags 2 "$PKG" 2>/dev/null | grep -o "id=[a-z_]*" | sort -u || true
 adb shell screencap -p /sdcard/smoke.png && adb pull /sdcard/smoke.png smoke.png || true
 # Handwriting self-test: download the English model and read one stroke.
 for i in $(seq 1 45); do

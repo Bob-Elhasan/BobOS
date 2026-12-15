@@ -1,10 +1,10 @@
-import { drawStroke, type Stroke } from "./brushes";
+import { drawStroke, paperColor, type Stroke } from "./brushes";
 import { bboxOf, boxesOverlap, unionBox, type Box } from "./geometry";
 import { imageFor } from "./images";
 import { drawTemplate, type Template } from "./templates";
 
 export type Bg = "blank" | "ruled" | "grid" | "dots";
-export type Paper = "cream" | "white" | "legal" | "black";
+export type Paper = "cream" | "white" | "legal" | "gray" | "kraft" | "mint" | "blush" | "sky" | "lavender" | "black" | "slate" | "navy" | "forest";
 /** infinite: endless 2D canvas. paged: separate sheets. endless: one sheet-wide column that grows as you write. */
 export type Layout = "infinite" | "paged" | "endless";
 export type Flow = "vertical" | "horizontal";
@@ -20,7 +20,7 @@ export interface Sheet {
   unit?: number;
 }
 export interface Layer { id: string; name: string; visible: boolean; locked: boolean }
-export type ObjKind = "text" | "image" | "sticker";
+export type ObjKind = "text" | "image" | "sticker" | "check";
 export interface PageObject {
   id: string;
   kind: ObjKind;
@@ -31,6 +31,8 @@ export interface PageObject {
   font?: number;
   blob?: string;
   t?: number;
+  /** Checkbox state. */
+  checked?: boolean;
 }
 
 export interface InkDoc {
@@ -52,7 +54,16 @@ export const PAPERS: Record<Paper, { bg: string; line: string; accent: string; d
   cream: { bg: "#fbf8f0", line: "rgba(30,58,102,0.17)", accent: "rgba(179,38,58,0.45)", dark: false, name: "Cream" },
   white: { bg: "#ffffff", line: "rgba(30,58,102,0.16)", accent: "rgba(179,38,58,0.4)", dark: false, name: "White" },
   legal: { bg: "#fff4a8", line: "rgba(160,70,50,0.25)", accent: "rgba(179,38,58,0.5)", dark: false, name: "Legal" },
+  gray: { bg: "#f1f2f4", line: "rgba(40,48,64,0.16)", accent: "rgba(58,112,184,0.45)", dark: false, name: "Fog" },
+  kraft: { bg: "#e4d3b3", line: "rgba(96,64,28,0.22)", accent: "rgba(150,40,30,0.45)", dark: false, name: "Kraft" },
+  mint: { bg: "#eaf6ef", line: "rgba(30,96,70,0.18)", accent: "rgba(30,120,90,0.45)", dark: false, name: "Mint" },
+  blush: { bg: "#fbecec", line: "rgba(120,50,60,0.17)", accent: "rgba(190,60,90,0.45)", dark: false, name: "Blush" },
+  sky: { bg: "#e9f2fc", line: "rgba(30,70,130,0.17)", accent: "rgba(40,100,200,0.45)", dark: false, name: "Sky" },
+  lavender: { bg: "#f1edfa", line: "rgba(80,60,140,0.17)", accent: "rgba(120,80,200,0.45)", dark: false, name: "Lavender" },
   black: { bg: "#14161b", line: "rgba(255,255,255,0.13)", accent: "rgba(143,182,255,0.5)", dark: true, name: "Black" },
+  slate: { bg: "#232a33", line: "rgba(255,255,255,0.12)", accent: "rgba(120,200,255,0.45)", dark: true, name: "Slate" },
+  navy: { bg: "#101c33", line: "rgba(160,190,255,0.15)", accent: "rgba(255,200,120,0.45)", dark: true, name: "Navy" },
+  forest: { bg: "#14241d", line: "rgba(190,240,210,0.13)", accent: "rgba(255,210,140,0.42)", dark: true, name: "Chalkboard" },
 };
 
 export const GRID = 32;
@@ -205,11 +216,37 @@ export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: num
 
 export const textFont = (size: number) => `${size}px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Naskh Arabic", sans-serif`;
 
+/** A hand-sized checkbox: rounded square, filled with a check mark when ticked. */
+export function drawCheck(ctx: CanvasRenderingContext2D, o: PageObject, dark: boolean) {
+  const col = paperColor(o.color ?? (dark ? "#e9ecf2" : "#14213d"), dark);
+  const s = Math.min(o.w, o.h), x = o.x + (o.w - s) / 2, y = o.y + (o.h - s) / 2, r = s * 0.22;
+  ctx.save();
+  ctx.lineWidth = Math.max(1.6, s * 0.08);
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.roundRect(x, y, s, s, r);
+  if (o.checked) {
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = dark ? "#14161b" : "#ffffff";
+    ctx.lineWidth = Math.max(2, s * 0.13);
+    ctx.beginPath();
+    ctx.moveTo(x + s * 0.26, y + s * 0.53);
+    ctx.lineTo(x + s * 0.43, y + s * 0.7);
+    ctx.lineTo(x + s * 0.75, y + s * 0.32);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = col; ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawObject(ctx: CanvasRenderingContext2D, o: PageObject, dark: boolean) {
   if (o.kind === "image") {
     const img = o.blob ? imageFor(o.blob) : undefined;
     if (img) ctx.drawImage(img, o.x, o.y, o.w, o.h);
     else { ctx.fillStyle = "rgba(58,112,184,0.12)"; ctx.fillRect(o.x, o.y, o.w, o.h); }
+  } else if (o.kind === "check") {
+    drawCheck(ctx, o, dark);
   } else if (o.kind === "sticker") {
     ctx.save();
     ctx.font = textFont(o.h * 0.82);

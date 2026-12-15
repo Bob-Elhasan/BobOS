@@ -2,6 +2,7 @@
 // Sync settings and the Google sign-in belong to the active space; only the
 // OAuth client ID is shared by all spaces.
 import { allDayAt, remindersOn, setAllDayAt, setRemindersOn } from "./tasks/reminders";
+import { quickKind, setQuickKind, type QuickKind } from "./quick";
 import { darkPaper, setDarkPaper, setThemePref, themePref, type ThemePref } from "./theme";
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
@@ -183,6 +184,14 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
         <p class="status">${status || get(K.last) || "Not synced yet"}</p>
       </div>
       <div class="sec">
+        <h4>Quick notes</h4>
+        <p class="hint">The ${"\u26a1"} button next to New, Ctrl+Shift+N, or long-press the app icon for Quick note and New task. Quick notes land in the Quick Notes folder.</p>
+        <div class="seg quickkind">
+          <button data-quickkind="ink" class="${quickKind() === "ink" ? "on" : ""}">Handwriting page</button>
+          <button data-quickkind="text" class="${quickKind() === "text" ? "on" : ""}">Text note</button>
+        </div>
+      </div>
+      <div class="sec">
         <h4>Tasks</h4>
         <p class="hint">Any <code>- [ ]</code> line in a text note is a task. Add dates and priorities from the Tasks view, or type them: <code>@2026-12-20T15:00</code>, <code>!1</code> to <code>!3</code>, <code>*weekly</code>.</p>
         <label class="row"><input type="checkbox" data-remind ${remindersOn() ? "checked" : ""}> Reminders for ${esc(sp.name)} tasks</label>
@@ -242,6 +251,11 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (b?.dataset.quickkind) {
+      setQuickKind(b.dataset.quickkind as QuickKind);
+      wrap.querySelectorAll("[data-quickkind]").forEach((x) => x.classList.toggle("on", x === b));
+      return;
+    }
     if (b?.dataset.dl) {
       const l = b.dataset.dl as HwLang;
       (b as HTMLButtonElement).disabled = true;
