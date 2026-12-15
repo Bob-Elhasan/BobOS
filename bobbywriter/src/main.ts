@@ -6,7 +6,7 @@ import { InkEditor, loadPrefs } from "./ink/editor";
 import { blobIds, inkThumb, newInkDoc, normalizeInk } from "./ink/doc";
 import { importPdf } from "./ink/pdf";
 import { setSaver } from "./ink/save";
-import { extractTags, renderMarkdown, titleOf, toggleTask } from "./markdown";
+import { extractTags, renderMarkdown, titleOf } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
 import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
 import { isNative, onBackButton, saveFile } from "./native";
@@ -19,8 +19,13 @@ import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "
 import type { Folder, Note, Notebook } from "./types";
 import { completeLink, firstLine, openLinkAt, sameTitle, snippet, suggestTitles, wikiLinks } from "./smart/links";
 import { Indexer } from "./smart/indexer";
+import { applyTheme, darkPaper, isDark, watchSystemTheme } from "./theme";
+import { completeTask, formatFields, parseQuick, removeTask, tasksIn, updateTask, ymd, type Quick, type Repeat, type TaskFields } from "./tasks/parse";
+import { listHtml as tasksListHtml, quickChips, sheetHtml as taskSheetHtml, grouped, type ListedTask, type TaskView } from "./tasks/view";
+import { onReminderTap, schedule as scheduleReminders, upcoming } from "./tasks/reminders";
+import { addMinutes, clock, focusState, leftMs, startFocus, stopFocus, tickFocus, togglePause } from "./tasks/focus";
 
-type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
+type Scope = { kind: "tasks"; view: TaskView } | { kind: "all" } | { kind: "pinned" } | { kind: "folder"; id: string | null } | { kind: "notebook"; id: string } | { kind: "trash" };
 
 const state = {
   notes: [] as Note[],
@@ -116,13 +121,15 @@ function sidebarHtml(): string {
     .map(([t, c]) => `<button class="chip${state.tag === t ? " on" : ""}" data-tag="${esc(t)}">#${esc(t)} <em>${c}</em></button>`)
     .join("");
   return `
-    <div class="brand"><img src="./icon-64.png" alt="" width="26" height="26"><span>BobbyWriter</span><button class="gear icon-btn" id="settings" title="Settings, sync and backup">${icon("settings")}</button></div>
+    <div class="brand"><img src="./logo-128.png" alt="" width="30" height="30"><span>Note<b>Bob</b></span><button class="gear icon-btn" id="settings" title="Settings, sync and backup">${icon("settings")}</button></div>
     ${spaceSwitch()}
     ${syncPill()}
+    ${focusPill()}
     ${item("Library", { kind: "folder", id: null }, folderCount0(), "library")}
     ${treeHtml(null, 1)}
     ${item("All pages", { kind: "all" }, livePages().length, "grid")}
     ${item("Pinned", { kind: "pinned" }, livePages().filter((n) => n.pinned).length, "pin")}
+    ${tasksNav()}
     <div class="label">Tags</div>
     <div class="chips">${tags || '<div class="empty-s">Type #tag inside a text note</div>'}</div>
     ${item("Trash", { kind: "trash" }, trashed().length, "trash")}`;
@@ -139,6 +146,192 @@ function spaceSwitch(): string {
   return `<div class="spaces" role="tablist" aria-label="Spaces">${listSpaces().map((sp) =>
     `<button class="space${sp.id === cur.id ? " on" : ""}" role="tab" aria-selected="${sp.id === cur.id}" data-space="${sp.id}" style="--sp:${sp.color}" title="${esc(accountOf(sp.id) || sp.name)}"><i></i><span dir="auto">${esc(sp.name)}</span></button>`).join("")}</div>`;
 }
+/* ---------- tasks ---------- */
+const today = () => ymd(new Date());
+function allTasks(): ListedTask[] {
+  return livePages().filter((n) => n.kind === "text").flatMap((n) => tasksIn(n.id, n.body).map((t) => ({ ...t, noteTitle: pageTitle(n) })));
+}
+function tasksNav(): string {
+  const due = grouped(allTasks(), "today", today()).reduce((k, [, l]) => k + l.length, 0);
+  const on = state.scope.kind === "tasks" && !state.tag;
+  return `<button class="nav${on ? " on" : ""}" data-scope='${esc(JSON.stringify({ kind: "tasks", view: "today" }))}'><span>${icon("tasks")}Tasks</span><em class="${due ? "due" : ""}">${due}</em></button>`;
+}
+let quick: Quick | null = null;
+function tasksPanel(view: TaskView): string {
+  return `
+    <div class="bar">
+      <button id="drawer" class="mob icon-btn" title="Menu">${icon("menu")}</button>
+      <input id="search" type="search" dir="auto" placeholder="Search all pages" value="${esc(state.query)}" />
+    </div>
+    <div class="crumb"><strong>Tasks</strong><span>From checklists in your text notes</span></div>
+    ${tasksListHtml(allTasks(), view, today(), quick)}`;
+}
+const findTask = (key: string) => {
+  const [id, line] = key.split(":");
+  const n = state.notes.find((x) => x.id === id);
+  const t = n ? tasksIn(n.id, n.body).find((x) => x.line === +line) : undefined;
+  return n && t ? { n, t: { ...t, noteTitle: pageTitle(n) } as ListedTask } : null;
+};
+const INBOX = "Inbox";
+async function inboxNote(): Promise<Note> {
+  const found = livePages().find((n) => n.kind === "text" && /^#\s+Inbox\s*$/m.test(n.body.split("\n")[0] ?? ""));
+  if (found) return found;
+  const t = now();
+  const n: Note = { id: uid(), kind: "text", body: `# ${INBOX}\n`, folderId: null, notebookId: null, pinned: false, createdAt: t, updatedAt: t, deletedAt: null };
+  state.notes.push(n);
+  await persist(n);
+  return n;
+}
+async function addQuickTask(text: string) {
+  const q = parseQuick(text, today());
+  if (!q.title && !q.found.length) return;
+  const view = state.scope.kind === "tasks" ? state.scope.view : "all";
+  if (!q.due && view === "today") q.due = today();      // like TickTick: adding in Today means today
+  const n = await inboxNote();
+  const body = n.body.replace(/\n*$/, "\n");
+  await touchPage(n, { body: `${body}- [ ] ${formatFields({ ...q, title: q.title || "Untitled task" })}\n` });
+  render(["side", "list"]);
+  const box = document.getElementById("qadd") as HTMLInputElement | null;
+  quick = box?.value.trim() ? parseQuick(box.value, today()) : null;
+  const chips = document.getElementById("qchips");
+  if (chips) chips.innerHTML = quick ? quickChips(quick, today()) : "";
+  box?.focus();
+  const fresh = document.querySelector<HTMLElement>(".trow:last-of-type");
+  fresh?.classList.add("fresh");
+}
+async function checkTask(key: string, row?: HTMLElement | null) {
+  const f = findTask(key);
+  if (!f) return;
+  const finishing = !f.t.done && !f.t.repeat;
+  if (row && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    row.classList.add(f.t.done ? "undoing" : "completing");
+    await new Promise((r) => setTimeout(r, finishing ? 380 : 220));
+  }
+  await touchPage(f.n, { body: completeTask(f.n.body, f.t.line, today()) });
+  render(state.activeId === f.n.id ? ["side", "list", "body"] : ["side", "list"]);
+  if (finishing && navigator.vibrate) navigator.vibrate(8);
+}
+function openTaskSheet(key: string) {
+  const f = findTask(key);
+  if (!f) return;
+  const { n, t } = f;
+  const sh = sheet({
+    title: t.done ? "Completed task" : "Task", cls: "tasksheet", body: `<form>${taskSheetHtml(t, today())}</form>`,
+    foot: `<button type="button" class="danger" data-a="del">${icon("trash", 16)}Delete</button><span class="grow"></span>
+      <button type="button" data-a="focus">${icon("timer", 16)}Focus</button><button type="button" data-a="open">${icon("note", 16)}Open page</button><button type="button" class="primary" data-a="save">Done</button>`,
+  });
+  const form = sh.body.querySelector("form")!;
+  const val = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
+  let prio = t.prio;
+  const syncDates = () => {
+    const due = val("due");
+    (form.elements.namedItem("time") as HTMLInputElement).disabled = !due;
+    form.querySelectorAll<HTMLElement>("[data-due]").forEach((b) => b.classList.toggle("on", b.dataset.due === due));
+    (form.querySelector("[data-notime]") as HTMLElement).hidden = !val("time");
+  };
+  form.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (!b) return;
+    if (b.dataset.due !== undefined) { (form.elements.namedItem("due") as HTMLInputElement).value = b.dataset.due; if (!b.dataset.due) (form.elements.namedItem("time") as HTMLInputElement).value = ""; syncDates(); }
+    else if (b.dataset.prio) { prio = +b.dataset.prio as TaskFields["prio"]; form.querySelectorAll("[data-prio]").forEach((x) => x.classList.toggle("on", x === b)); }
+    else if (b.hasAttribute("data-notime")) { (form.elements.namedItem("time") as HTMLInputElement).value = ""; syncDates(); }
+  });
+  form.addEventListener("input", syncDates);
+  form.addEventListener("submit", (e) => { e.preventDefault(); void save(true); });
+  const save = async (closeAfter: boolean) => {
+    const cur = findTask(key);                      // the note may have changed while the sheet was open
+    if (!cur || cur.t.title !== t.title) return void sh.close();
+    const due = val("due") || undefined;
+    const patch: Partial<TaskFields> = { title: val("title").trim() || t.title, due, time: due ? val("time") || undefined : undefined, prio, repeat: (val("repeat") || undefined) as Repeat | undefined };
+    const body = updateTask(cur.n.body, cur.t.line, patch);
+    if (body !== cur.n.body) { await touchPage(cur.n, { body }); render(state.activeId === n.id ? ["side", "list", "body"] : ["side", "list"]); }
+    if (closeAfter) sh.close();
+  };
+  sh.foot.addEventListener("click", async (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLElement>("[data-a]")?.dataset.a;
+    if (a === "save") await save(true);
+    else if (a === "open") { await save(true); state.activeId = n.id; state.preview = true; render(["list", "bar", "body"]); }
+    else if (a === "focus") { await save(true); startFocus(val("title") || t.title, n.id); render(["side"]); openFocusSheet(); }
+    else if (a === "del") {
+      const cur = findTask(key);
+      if (!cur || !(await ask("Delete this task?", { message: `"${cur.t.title}" is removed from ${cur.t.noteTitle}.`, ok: "Delete", danger: true }))) return;
+      await touchPage(cur.n, { body: removeTask(cur.n.body, cur.t.line) });
+      sh.close();
+      render(state.activeId === n.id ? ["side", "list", "body"] : ["side", "list"]);
+    }
+  });
+}
+
+/* ---------- focus timer ---------- */
+function focusPill(): string {
+  const f = focusState();
+  if (!f) return "";
+  return `<button class="focuspill ${f.phase}${f.paused !== undefined ? " paused" : ""}" id="focuspill" title="Focus timer">${icon("timer", 15)}<b data-fclock>${clock(leftMs(f))}</b><span dir="auto">${f.phase === "break" ? "Break" : esc(f.label)}</span></button>`;
+}
+function openFocusSheet() {
+  const f0 = focusState();
+  if (!f0) return;
+  const sh = sheet({ title: "Focus", cls: "small focussheet", body: `<div class="fring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="track"/><circle cx="60" cy="60" r="54" class="prog" pathLength="100"/></svg><div class="fmid"><b data-fclock></b><span data-flabel dir="auto"></span></div></div>`,
+    foot: `<button type="button" data-f="stop" class="danger">Stop</button><span class="grow"></span><button type="button" data-f="plus">+5 min</button><button type="button" class="primary" data-f="pause"></button>` });
+  const paint = () => {
+    const f = focusState();
+    if (!f) return void sh.close();
+    const left = leftMs(f);
+    sh.el.querySelector<HTMLElement>("[data-fclock]")!.textContent = clock(left);
+    sh.el.querySelector<HTMLElement>("[data-flabel]")!.textContent = f.phase === "break" ? "Break" : f.label;
+    sh.el.querySelector<SVGCircleElement>(".prog")!.style.strokeDashoffset = String(100 - (left / f.len) * 100);
+    sh.el.classList.toggle("brk", f.phase === "break");
+    sh.foot.querySelector<HTMLElement>("[data-f=pause]")!.textContent = f.paused !== undefined ? "Resume" : "Pause";
+  };
+  paint();
+  const iv = setInterval(paint, 500);
+  sh.onClose(() => clearInterval(iv));
+  sh.foot.addEventListener("click", (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLElement>("[data-f]")?.dataset.f;
+    if (a === "stop") { stopFocus(); sh.close(); }
+    else if (a === "plus") addMinutes(5);
+    else if (a === "pause") togglePause();
+    paint();
+    render(["side"]);
+  });
+}
+setInterval(() => {
+  const ended = tickFocus();
+  if (ended) {
+    render(["side"]);
+    void tell(ended === "focus-done" ? "Nice work. Take 5." : "Break over", ended === "focus-done" ? "A 5 minute break has started." : "Pick the next task when you're ready.");
+    if (navigator.vibrate) navigator.vibrate([12, 80, 12]);
+    return;
+  }
+  const f = focusState();
+  const el = document.querySelector<HTMLElement>("#focuspill [data-fclock]");
+  if (f && el) el.textContent = clock(leftMs(f));
+}, 1000);
+addEventListener("bw-focus", () => render(["side"]));
+
+/* ---------- reminders ---------- */
+let remindTimer: number | undefined;
+function refreshReminders() {
+  clearTimeout(remindTimer);
+  remindTimer = window.setTimeout(async () => {
+    const here = activeSpace().id;
+    const lists = await Promise.all(listSpaces().map(async (sp) => {
+      const notes = sp.id === here ? state.notes : await loadNotes(sp.id).catch(() => [] as Note[]);
+      return notes.filter((n) => n.deletedAt === null && n.kind === "text")
+        .flatMap((n) => tasksIn(n.id, n.body).map((t) => ({ ...t, noteTitle: pageTitle(n), space: sp.id })));
+    }));
+    await scheduleReminders(upcoming(lists.flat()));
+  }, 1500);
+}
+addEventListener("bw-edited", refreshReminders);
+void onReminderTap(async (noteId, space) => {
+  if (space && space !== activeSpace().id) await switchSpace(space);
+  if (!state.notes.some((n) => n.id === noteId)) return;
+  state.activeId = noteId;
+  state.preview = true;
+  render(["list", "bar", "body"]);
+});
+
 function syncPill(): string {
   const st = syncInfo.state;
   const text = { off: "Drive sync off", idle: syncInfo.at ? `Synced ${ago(syncInfo.at)}` : "Not synced yet", syncing: "Syncing…", ok: `Synced ${ago(syncInfo.at)}`, error: "Sync problem", signin: "Sign in to sync" }[st];
@@ -151,6 +344,7 @@ function scopeTitle(): string {
   const s = state.scope;
   if (state.query.trim()) return "Search";
   if (state.tag) return `#${state.tag}`;
+  if (s.kind === "tasks") return "Tasks";
   if (s.kind === "all") return "All pages";
   if (s.kind === "pinned") return "Pinned";
   if (s.kind === "trash") return "Trash";
@@ -161,7 +355,7 @@ function parentScope(): Scope | null {
   const s = state.scope;
   if (s.kind === "folder") return s.id ? { kind: "folder", id: folderOf(s.id)?.parentId ?? null } : null;
   if (s.kind === "notebook") return { kind: "folder", id: notebookOf(s.id)?.folderId ?? null };
-  return s.kind === "all" || s.kind === "pinned" || s.kind === "trash" ? { kind: "folder", id: null } : null;
+  return s.kind === "all" || s.kind === "pinned" || s.kind === "trash" || s.kind === "tasks" ? { kind: "folder", id: null } : null;
 }
 
 function pageCard(n: Note, showWhere: boolean): string {
@@ -274,6 +468,7 @@ const notebookCard = (b: Notebook) =>
 function listHtml(): string {
   const q = state.query.trim().toLowerCase();
   const s = state.scope;
+  if (s.kind === "tasks" && !q && !state.tag) return tasksPanel(s.view);
   let cards = "";
   let flat: Note[] | null = null;
   if (q || state.tag) {
@@ -446,11 +641,19 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
   if (has("side")) document.getElementById("side")!.innerHTML = sidebarHtml();
   if (has("list")) {
     const searching = document.activeElement?.id === "search";
+    // Keep the quick-add box exactly as it is (text, caret, focus) across re-renders.
+    const qa = document.getElementById("qadd") as HTMLInputElement | null;
+    const qaKeep = qa ? { v: qa.value, a: qa.selectionStart, b: qa.selectionEnd, f: document.activeElement === qa } : null;
     document.getElementById("list")!.innerHTML = listHtml();
     if (searching) {
       const s = document.getElementById("search") as HTMLInputElement;
       s.focus();
       s.setSelectionRange(s.value.length, s.value.length);
+    }
+    const qa2 = document.getElementById("qadd") as HTMLInputElement | null;
+    if (qa2 && qaKeep) {
+      qa2.value = qaKeep.v;
+      if (qaKeep.f) { qa2.focus(); qa2.setSelectionRange(qaKeep.a, qaKeep.b); }
     }
   }
   if (has("bar")) {
@@ -521,6 +724,8 @@ async function newPage(kind: "text" | "ink", paged = false, init: Partial<Note> 
     ...init,
   };
   if (s.kind === "trash") { state.scope = { kind: "folder", id: null }; }
+  // While the app is dark, new ink pages start on black paper (a setting in Appearance).
+  if (n.ink && n.ink.paper === "cream" && !n.ink.sheets.some((sh) => sh.pdf) && isDark() && darkPaper()) n.ink = { ...n.ink, paper: "black" };
   state.notes.push(n);
   state.query = ""; state.tag = null;
   state.activeId = n.id;
@@ -627,6 +832,7 @@ async function switchSpace(id: string) {
   resetSyncInfo();
   render();
   startAutoSync(reloadAll);
+  refreshReminders();
   setTimeout(() => indexer.scanAll(), 1500);
 }
 
@@ -776,6 +982,13 @@ setInterval(() => { if (syncInfo.at) render(["side"]); }, 60_000);
 root.addEventListener("input", (e) => {
   const t = e.target as HTMLElement;
   const n = active();
+  if (t.id === "qadd") {
+    const v = (t as HTMLInputElement).value;
+    quick = v.trim() ? parseQuick(v, today()) : null;
+    const chips = document.getElementById("qchips");
+    if (chips) chips.innerHTML = quick ? quickChips(quick, today()) : "";
+    return;
+  }
   if (t.id === "search") {
     state.query = (t as HTMLInputElement).value;
     render(["list"]);
@@ -807,11 +1020,22 @@ root.addEventListener("input", (e) => {
   }
 });
 
+root.addEventListener("submit", async (e) => {
+  const f = e.target as HTMLFormElement;
+  if (!f.classList.contains("qadd")) return;
+  e.preventDefault();
+  const box = f.querySelector<HTMLInputElement>("#qadd")!;
+  const v = box.value;
+  box.value = "";
+  await addQuickTask(v);
+});
+
 root.addEventListener("change", async (e) => {
   const t = e.target as HTMLInputElement;
   const n = active();
   if (t instanceof HTMLInputElement && t.type === "checkbox" && n && t.dataset.line) {
-    await touchPage(n, { body: toggleTask(n.body, Number(t.dataset.line)) });
+    await touchPage(n, { body: completeTask(n.body, Number(t.dataset.line), today()) });
+    render(["side"]);
     render(["list", "body"]);
   }
 });
@@ -977,6 +1201,7 @@ async function reloadAll() {
   const after = active();
   if (state.activeId && (!after || after.deletedAt !== null)) state.activeId = null;
   render(["side", "list", "bar"]);
+  refreshReminders();
   if (!after || `${after.id}:${after.updatedAt}` !== stamp) mountEditorBody(true);
   mountSplit(true);
 }
@@ -998,6 +1223,15 @@ root.addEventListener("click", async (e) => {
     await followLink(wl.dataset.link ?? wl.dataset.wl!);
     return;
   }
+  const tcheck = target.closest<HTMLElement>("[data-tcheck]");
+  if (tcheck) { e.stopPropagation(); await checkTask(tcheck.dataset.tcheck!, tcheck.closest<HTMLElement>(".trow")); return; }
+  const tview = target.closest<HTMLElement>("[data-tview]");
+  if (tview) { state.scope = { kind: "tasks", view: tview.dataset.tview as TaskView }; render(["list", "side"]); return; }
+  const trow = target.closest<HTMLElement>("[data-task]");
+  if (trow) { openTaskSheet(trow.dataset.task!); return; }
+  const tline = target.closest<HTMLElement>(".md [data-tline]");
+  if (tline && state.activeId && !(target instanceof HTMLInputElement)) { openTaskSheet(`${state.activeId}:${tline.dataset.tline}`); return; }
+  if (target.closest("#focuspill")) { openFocusSheet(); return; }
   const menuBtn = target.closest<HTMLElement>("[data-menu]");
   if (menuBtn) {
     e.stopPropagation();
@@ -1114,10 +1348,14 @@ onBackButton(() => {
   return false;
 });
 
+applyTheme();
+watchSystemTheme();
+
 (async () => {
   [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);
   render();
   startAutoSync(reloadAll);
+  refreshReminders();
   setTimeout(() => indexer.scanAll(), 5000);
   if (!isNative() && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});

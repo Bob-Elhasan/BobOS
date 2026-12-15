@@ -34,13 +34,13 @@ export async function importBackup(store: LocalStore, file: Blob): Promise<{ rec
   try {
     parsed = JSON.parse(await file.text()) as Partial<BackupFile>;
   } catch {
-    throw new Error("This file is not a BobbyWriter backup (not valid JSON).");
+    throw new Error("This file is not a NoteBob backup (not valid JSON).");
   }
   if (parsed?.format !== BACKUP_FORMAT || typeof parsed.version !== "number") {
-    throw new Error("This file is not a BobbyWriter backup.");
+    throw new Error("This file is not a NoteBob backup.");
   }
   if (parsed.version > BACKUP_VERSION) {
-    throw new Error("This backup was made by a newer BobbyWriter; please update the app first.");
+    throw new Error("This backup was made by a newer NoteBob; please update the app first.");
   }
 
   // Validate everything before writing anything.

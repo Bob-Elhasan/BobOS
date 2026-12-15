@@ -49,8 +49,8 @@ async function tx<T>(store: Store, mode: IDBTransactionMode, run: (s: IDBObjectS
   });
 }
 
-export async function loadNotes(): Promise<Note[]> {
-  const all = await tx<Partial<Note>[]>("notes", "readonly", (s) => s.getAll());
+export async function loadNotes(spaceId?: string): Promise<Note[]> {
+  const all = await tx<Partial<Note>[]>("notes", "readonly", (s) => s.getAll(), spaceId ? dbNameOf(spaceId) : undefined);
   // Notes saved before notebooks and ink pages existed lack these fields.
   return all.map((n) => ({ kind: "text", body: "", notebookId: null, folderId: null, pinned: false, deletedAt: null, ...n }) as Note);
 }

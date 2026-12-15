@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "com.bobbywriter.app",
-  appName: "BobbyWriter",
+  appName: "NoteBob",
   webDir: "dist",
   backgroundColor: "#3a70b8",
   android: {

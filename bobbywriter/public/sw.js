@@ -1,5 +1,5 @@
 // Offline shell: cache-first for same-origin GETs, refreshed in the background.
-const CACHE = "bobbywriter-v1";
+const CACHE = "bobbywriter-v2"; // v2: NoteBob icons
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icon-192.png"])));
   self.skipWaiting();

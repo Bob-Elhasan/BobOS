@@ -9,7 +9,7 @@ import type { Note } from "../types";
 export type PdfPage = Parameters<typeof buildPdf>[0][number];
 
 /** File-safe version of a title. */
-export const fileName = (title: string, ext: string) => `${(title.trim() || "BobbyWriter").replace(/[\\/:*?"<>|#\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)}.${ext}`;
+export const fileName = (title: string, ext: string) => `${(title.trim() || "NoteBob").replace(/[\\/:*?"<>|#\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)}.${ext}`;
 
 /** The regions of an ink page that become PDF pages. */
 export function inkRegions(doc: InkDoc): Box[] {

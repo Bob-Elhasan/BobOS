@@ -28,12 +28,13 @@
 
     <!-- Launch theme (Android 12+ system splash and older devices alike). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/bobbywriter_blue</item>
+        <item name="windowSplashScreenBackground">@color/notebob_paper</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:windowBackground">@drawable/splash</item>
         <item name="android:background">@drawable/splash</item>
-        <item name="android:statusBarColor">@color/bobbywriter_blue</item>
-        <item name="android:navigationBarColor">@color/bobbywriter_blue</item>
+        <item name="android:statusBarColor">@color/notebob_paper</item>
+        <item name="android:navigationBarColor">@color/notebob_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

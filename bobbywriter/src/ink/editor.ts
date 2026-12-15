@@ -775,7 +775,7 @@ export class InkEditor {
     this.el.classList.toggle("dark", p.dark);
     this.el.classList.toggle("paged", hasSheets(this.doc));
     if (hasSheets(this.doc)) {
-      st.backgroundColor = p.dark ? "#101216" : "#e7e9ee";
+      st.backgroundColor = p.dark ? "var(--desk-dark, #101216)" : "var(--desk, #e7e9ee)";
       st.backgroundImage = "none";
       return;
     }

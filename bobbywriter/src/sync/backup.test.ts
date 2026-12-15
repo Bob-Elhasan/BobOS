@@ -38,8 +38,8 @@ describe("backup", () => {
 
   it("rejects files that are not backups", async () => {
     const s = new MemoryStore();
-    await expect(importBackup(s, new Blob(["nope"]))).rejects.toThrow(/not a BobbyWriter backup/);
-    await expect(importBackup(s, new Blob(['{"format":"x"}']))).rejects.toThrow(/not a BobbyWriter backup/);
+    await expect(importBackup(s, new Blob(["nope"]))).rejects.toThrow(/not a NoteBob backup/);
+    await expect(importBackup(s, new Blob(['{"format":"x"}']))).rejects.toThrow(/not a NoteBob backup/);
     expect(s.puts).toBe(0);
   });
 });

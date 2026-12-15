@@ -1,6 +1,6 @@
 {
-  "name": "BobbyWriter",
-  "short_name": "BobbyWriter",
+  "name": "NoteBob",
+  "short_name": "NoteBob",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#eef0f3",

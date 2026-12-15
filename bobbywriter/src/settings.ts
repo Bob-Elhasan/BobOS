@@ -1,6 +1,8 @@
 // Settings sheet: spaces, Google Drive sync, backups, app info.
 // Sync settings and the Google sign-in belong to the active space; only the
 // OAuth client ID is shared by all spaces.
+import { allDayAt, remindersOn, setAllDayAt, setRemindersOn } from "./tasks/reminders";
+import { darkPaper, setDarkPaper, setThemePref, themePref, type ThemePref } from "./theme";
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
 import { downloadModel, modelReady, type HwLang } from "./media/ocr";
@@ -119,6 +121,8 @@ const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 let soon = 0;
 
 /** Space actions the app handles (switching reloads the library). */
+const THEMES: [ThemePref, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"], ["black", "Black"]];
+
 export interface SpaceHooks { switchTo(id: string): Promise<void>; add(name: string): Promise<void>; rename(id: string, name: string): void; remove(id: string): Promise<void> }
 
 export function openSettings(changed: () => void, spaces: SpaceHooks) {
@@ -145,13 +149,21 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
         <div class="seg"><button data-a="addspace">${icon("plus", 16)}<span>Add a space</span></button></div>
       </div>
       <div class="sec">
+        <h4>Appearance</h4>
+        <div class="themes" role="radiogroup" aria-label="Theme">${THEMES.map(([id, label]) => `
+          <button role="radio" aria-checked="${themePref() === id}" class="theme-opt${themePref() === id ? " on" : ""}" data-theme-pick="${id}">
+            <span class="tprev tp-${id}"><i></i><i></i><i></i></span><b>${label}</b></button>`).join("")}</div>
+        <p class="hint">System follows the tablet's light or dark setting. Black uses true black, which saves battery on OLED screens.</p>
+        <label class="row"><input type="checkbox" data-darkpaper ${darkPaper() ? "checked" : ""}> New ink pages use black paper while the app is dark</label>
+      </div>
+      <div class="sec">
         <h4>Google Drive for <span class="sp-name" style="color:${sp.color}">${esc(sp.name)}</span></h4>
         <p class="hint">${esc(sp.name)} syncs through a hidden app folder in ${accountOf() ? `<b>${esc(accountOf())}</b>` : "the Google account you sign in with here"}, so every device that opens this space with that account gets the same notes. The app can only see that folder, not the rest of the Drive.</p>
         <details class="howto" ${clientId() ? "" : "open"}><summary>One-time setup: get a client ID (about 5 minutes)</summary>
           <ol>
-            <li>On a computer, open <b>console.cloud.google.com</b> and create a project called BobbyWriter.</li>
+            <li>On a computer, open <b>console.cloud.google.com</b> and create a project (any name, e.g. NoteBob).</li>
             <li>APIs and Services, Library: turn on <b>Google Drive API</b>.</li>
-            <li>OAuth consent screen: External, app name BobbyWriter, your email. Add the scope <code>drive.appdata</code>, and under <b>Test users</b> add <b>every</b> Google account you will sync with (for example your personal and your work account).</li>
+            <li>OAuth consent screen: External, app name NoteBob, your email. Add the scope <code>drive.appdata</code>, and under <b>Test users</b> add <b>every</b> Google account you will sync with (for example your personal and your work account).</li>
             <li>Credentials, Create credentials, OAuth client ID:
               <ul>
                 <li>${isNative() ? "<b>For this Android app:</b> type <b>iOS</b>, bundle ID <code>com.bobbywriter.app</code>." : "<b>For this web app:</b> type <b>Web application</b>, and add <code>" + location.origin + "</code> under Authorized JavaScript origins."}</li>
@@ -169,6 +181,13 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
         <div class="seg"><button data-a="sync" class="primary">${signedIn ? "Sync now" : `Sign in to ${esc(sp.name)} and sync`}</button>${signedIn || accountOf() ? `<button data-a="signout">Sign out${accountOf() ? ` of ${esc(accountOf())}` : ""}</button>` : ""}</div>
         <p class="hint">${signedIn ? "" : "Google asks which account to use. Pick the one this space belongs to."}</p>
         <p class="status">${status || get(K.last) || "Not synced yet"}</p>
+      </div>
+      <div class="sec">
+        <h4>Tasks</h4>
+        <p class="hint">Any <code>- [ ]</code> line in a text note is a task. Add dates and priorities from the Tasks view, or type them: <code>@2026-12-20T15:00</code>, <code>!1</code> to <code>!3</code>, <code>*weekly</code>.</p>
+        <label class="row"><input type="checkbox" data-remind ${remindersOn() ? "checked" : ""}> Reminders for ${esc(sp.name)} tasks</label>
+        <label class="row inline">Remind me about tasks without a time at <input type="time" data-allday value="${allDayAt()}"></label>
+        <p class="hint">${isNative() ? "Reminders are system notifications, so they arrive with the app closed." : "In the browser, reminders only arrive while this tab is open. The Android app delivers them with the app closed."}</p>
       </div>
       <div class="sec">
         <h4>Stylus</h4>
@@ -192,7 +211,7 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
       </div>
       <div class="sec">
         <h4>About</h4>
-        <p class="hint">BobbyWriter runs as an installable web app (PWA) and as an Android APK built by GitHub Actions. Your notes live on this device first.</p>
+        <p class="hint">NoteBob runs as an installable web app (PWA) and as an Android APK built by GitHub Actions. Your notes live on this device first.</p>
       </div>`;
     s.body.scrollTop = keep;
     void models();
@@ -212,6 +231,9 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     const k = el.dataset.k;
+    if (el.hasAttribute("data-remind")) { setRemindersOn(el.checked); dispatchEvent(new Event("bw-edited")); return; }
+    if (el.hasAttribute("data-allday")) { if (el.value) setAllDayAt(el.value); dispatchEvent(new Event("bw-edited")); return; }
+    if (el.hasAttribute("data-darkpaper")) { setDarkPaper(el.checked); return; }
     if (el.hasAttribute("data-idx")) { setIndexOn(el.checked); if (el.checked) dispatchEvent(new Event("bw-reindex")); return; }
     if (!k) return;
     if (k === "auto") { set(K.auto, el.checked ? "1" : "0"); startAutoSync(changed); }
@@ -227,6 +249,7 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
       try { await downloadModel(l); dispatchEvent(new Event("bw-reindex")); } catch (err) { b.textContent = `Failed: ${(err as Error).message}`; return; }
       return void models();
     }
+    if (b?.dataset.themePick) { setThemePref(b.dataset.themePick as ThemePref); return draw(); }
     if (b?.dataset.sw) { await spaces.switchTo(b.dataset.sw); return draw(); }
     if (b?.dataset.ren) {
       const sp = listSpaces().find((x) => x.id === b.dataset.ren);

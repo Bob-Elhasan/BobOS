@@ -1,6 +1,6 @@
-# BobbyWriter
+# NoteBob
 
-A note taking app, separate from Bob OS. One web codebase ships as:
+A note taking app, separate from Bob OS (formerly BobbyWriter; the folder, package ID `com.bobbywriter.app` and storage keys keep the old name so existing installs update in place). One web codebase ships as:
 
 - **PWA**: installable from any browser, works offline.
 - **Android APK**: the same app wrapped with Capacitor (see "Android APK" below).
@@ -17,7 +17,7 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.6)
+## Status (v0.7)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
@@ -35,6 +35,8 @@ npm run build    # typecheck + production build into dist/
 - **Links**: type `[[` in a text note to link a page by title (with suggestions). Linked from / Links to chips sit under the page; a link to a page that does not exist yet offers to create it.
 - **Split view** (wide screens, ◫ in the page bar): a second page beside the current one, both editable; swap sides or pop it out. **Play from here**: select writing made while recording and tap ▶ to hear that moment.
 - **Share**: any page as PDF (⇪ in the page bar or the page menu), text notes as Markdown, a whole notebook as one PDF from its menu.
+- **Tasks** (sidebar, Tasks): every `- [ ]` line in a text note is a task. Today, Upcoming, All and Done views, grouped Overdue / Today / Tomorrow / Next 7 days / Later / No date. A quick-add box reads plain language as you type ("Send brief tomorrow 3pm !!", "Gym every day 7am", "Pitch next monday !high", Arabic بكرة / النهارده) and files the task in an Inbox note. Tap a task for date, time, priority (flag colors), repeat (daily, weekdays, weekly, monthly, yearly; checking one off moves it to the next date) and delete. In notes the details are plain tokens (`@2026-12-20T15:00 !3 *weekly`) shown as chips in preview. **Reminders** are system notifications on Android (they arrive with the app closed), per space, with a morning time for date-only tasks. **Focus timer**: 25 minute focus then a 5 minute break, from any task; it shows in the sidebar and survives closing the app.
+- **Appearance**: System, Light, Dark or Black (true black for OLED), following the tablet by default and easing between themes. New ink pages start on black paper while the app is dark, and near-black ink shows light on dark paper. Sheets materialize, press feedback lands on touch, phone sheets can be pulled down to dismiss (they follow the finger and a flick throws them), and the app honors reduced motion, reduced transparency and increased contrast.
 - **Spaces**: separate libraries on one device (Personal and Lynkrs to start; add, rename or delete more in Settings), each with its own pages, folders, notebooks, sync settings and Google account, so each syncs to a different Drive. Switch from the top of the side panel. ⋯ on a page, Move to <space>, carries it over with its images, PDF pages and recordings. Notes from before spaces existed are in Personal.
 - **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, and a one-file backup export and import. Auto sync runs shortly after edits, when the app opens or goes to the background, when the network returns and every 5 minutes; the sidebar pill shows its state. If one page was edited on two devices between syncs, this device's version is kept as a "conflict copy" instead of being overwritten. Setup steps are inside Settings and in `docs/SYNC.md`.
 - **Dialogs**: one sheet design everywhere (close button, Escape, backdrop, Android back), bottom sheets on phones.

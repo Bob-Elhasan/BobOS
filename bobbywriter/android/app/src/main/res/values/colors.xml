@@ -6,4 +6,6 @@
     <color name="colorPrimary">#3A70B8</color>
     <color name="colorPrimaryDark">#3A70B8</color>
     <color name="colorAccent">#1E3A66</color>
+    <!-- NoteBob paper: behind the logo on the start screen, so the blue notepad stands out. -->
+    <color name="notebob_paper">#EEF1F6</color>
 </resources>

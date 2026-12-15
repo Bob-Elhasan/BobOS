@@ -4,6 +4,7 @@
 // same ways out (Escape, a tap on the backdrop, Android back). On phones
 // sheets rise from the bottom edge.
 import { icon } from "./icons";
+import { Tracker, project, reducedMotion, rubberband, spring } from "./motion";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -51,6 +52,64 @@ export interface SheetOpts {
   sub?: string;
 }
 
+/**
+ * Phones: pull a sheet down by its header to dismiss it. It follows the finger
+ * 1:1, resists when pulled up, and on release a flick is projected forward: if it
+ * would land past a third of the sheet it closes at the finger's speed,
+ * otherwise it springs back. It can be grabbed again mid-flight.
+ */
+function dragToDismiss(wrap: HTMLElement, el: HTMLElement, close: () => void): () => void {
+  const ac = new AbortController();
+  const sig = { signal: ac.signal };
+  const head = el.querySelector<HTMLElement>(".sh-head")!;
+  let y = 0, start = 0, base = 0, id = -1, live = false, stop: (() => void) | null = null;
+  const tr = new Tracker();
+  const phone = () => matchMedia("(max-width: 600px)").matches;
+  const set = (v: number) => {
+    y = v;
+    el.style.transform = v ? `translateY(${v}px)` : "";
+    wrap.style.setProperty("--scrim-k", String(Math.max(0, 1 - v / (el.offsetHeight || 1))));
+  };
+  el.addEventListener("pointerdown", (e) => {
+    if (!phone() || e.button > 0 || !(e.target as HTMLElement).closest(".sh-head") && e.clientY - el.getBoundingClientRect().top > 24) return;
+    if ((e.target as HTMLElement).closest("button, input, select, textarea")) return;
+    stop?.(); stop = null;                       // grab it mid-flight, from where it is now
+    id = e.pointerId; start = e.clientY; base = y; live = false;
+    tr.reset(); tr.add(e.clientY);
+  });
+  addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const d = e.clientY - start;
+    if (!live && Math.abs(d) < 8) return;        // a little hysteresis before it counts as a drag
+    if (!live) { live = true; head.setPointerCapture?.(e.pointerId); el.style.animation = "none"; el.classList.add("dragging"); }
+    tr.add(e.clientY);
+    const raw = base + d;
+    set(raw < 0 ? rubberband(raw, el.offsetHeight) : raw);
+  }, sig);
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== id) return;
+    id = -1;
+    if (!live) return;
+    live = false;
+    el.classList.remove("dragging");
+    tr.add(e.clientY); // a pause before letting go means no flick
+    const v = tr.velocity();
+    const h = el.offsetHeight;
+    const lands = y + project(v);
+    if (lands > h / 3 && v > -200) {
+      wrap.classList.add("dragged");
+      if (reducedMotion()) return close();
+      stop = spring(y, h + 20, Math.max(v, 600), { response: 0.3, damping: 1 }, set, () => {});
+      close();
+    } else {
+      stop = reducedMotion() ? (set(0), null) : spring(y, 0, v, { response: 0.32, damping: 0.86 }, set, () => { stop = null; });
+    }
+  };
+  addEventListener("pointerup", end, sig);
+  addEventListener("pointercancel", end, sig);
+  return () => ac.abort();
+}
+
 export function sheet(o: SheetOpts): Sheet {
   document.querySelectorAll(".ctx").forEach((m) => m.remove());
   const dismissable = o.dismissable ?? true;
@@ -78,7 +137,11 @@ export function sheet(o: SheetOpts): Sheet {
     prevFocus?.focus?.({ preventScroll: true });
   };
   stack.push({ wrap, close, dismissable });
-  wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap && dismissable) close(); });
+  // Backdrop: dismiss on release, and only if the press also started there.
+  let downOnBackdrop = false;
+  wrap.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === wrap; });
+  wrap.addEventListener("pointerup", (e) => { if (downOnBackdrop && e.target === wrap && dismissable) close(); downOnBackdrop = false; });
+  if (dismissable) hooks.push(dragToDismiss(wrap, el, close));
   wrap.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("[data-close]")) close(); });
   return {
     wrap, el,

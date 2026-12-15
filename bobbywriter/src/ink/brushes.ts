@@ -178,7 +178,18 @@ function dots(
   ctx.globalAlpha = 1;
 }
 
+/** On dark paper, near-black ink shows as near-white so it stays readable (the stored color is unchanged). */
+export function paperColor(c: string, dark: boolean): string {
+  if (!dark) return c;
+  const m = /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return c;
+  const v = parseInt(m[1], 16);
+  const lum = (0.2126 * (v >> 16) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255;
+  return lum < 0.16 ? "#e9ecf2" : c;
+}
+
 export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, o: DrawOpts) {
+  if (o.dark) { const c = paperColor(s.color, true); if (c !== s.color) s = { ...s, color: c }; }
   const { pts, size } = s;
   const n = pts.length / 3;
   if (n === 0) return;

@@ -12,12 +12,12 @@
   border: 1px solid rgba(255, 255, 255, 0.75);
   box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.06), 0 18px 44px -14px rgba(15, 23, 42, 0.3);
 }
-.ink.dark .ink-bar, .ink.dark .ink-pop, .ink.dark .ink-selbar, .ink.dark .ink-zoom {
+.ink.dark .ink-bar, .ink.dark .ink-pop, .ink.dark .ink-selbar, .ink.dark .ink-zoom, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-bar, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-selbar, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-zoom {
   background: rgba(28, 31, 38, 0.78); border-color: rgba(255, 255, 255, 0.08); color: #e6e9ef;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 18px 44px -14px rgba(0, 0, 0, 0.6);
 }
-.ink.dark .ink-bar button, .ink.dark .ink-pop button, .ink.dark .ink-selbar button { color: #e6e9ef; }
-.ink.dark .ink-pop button:not(.on):not(.c), .ink.dark .ink-pop select { background-color: rgba(255, 255, 255, 0.07); color: #e6e9ef; }
+.ink.dark .ink-bar button, .ink.dark .ink-pop button, .ink.dark .ink-selbar button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-bar button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-selbar button { color: #e6e9ef; }
+.ink.dark .ink-pop button:not(.on):not(.c), .ink.dark .ink-pop select, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop button:not(.on):not(.c), :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop select { background-color: rgba(255, 255, 255, 0.07); color: #e6e9ef; }
 
 .ink-ui { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; padding: 0 12px; }
 .ink-ui > * { pointer-events: auto; }
@@ -157,8 +157,19 @@
 .ink-ring button i { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .ink-ring button.on { color: var(--accent); background: rgba(236, 242, 251, 0.95); }
 .ink-ring button.hot, .ink-ring button:hover { background: var(--accent); color: #fff; transform: translate(-50%, -50%) scale(1.1); }
-.ink.dark .ink-ring .ring-hub, .ink.dark .ink-ring button { background: rgba(32, 35, 42, 0.86); border-color: rgba(255, 255, 255, 0.1); color: #e6e9ef; }
+.ink.dark .ink-ring .ring-hub, .ink.dark .ink-ring button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-ring .ring-hub, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-ring button { background: rgba(32, 35, 42, 0.86); border-color: rgba(255, 255, 255, 0.1); color: #e6e9ef; }
 @keyframes ring-in { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 @media (prefers-reduced-motion: reduce) { .ink-ring .ring-hub, .ink-ring button { animation: none; } }
 .ink-selbar button[hidden] { display: none; }
 .ink-selbar button.playfrom { color: var(--accent); }
+
+/* App dark theme: chrome follows the theme whatever the paper. */
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-bar .sep { background: rgba(255, 255, 255, 0.1); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-bar button:hover, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-selbar button:hover, :root:is([data-theme="dark"],[data-theme="black"]) .ink .layer button:hover { background: rgba(255, 255, 255, 0.08); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .brush:hover, :root:is([data-theme="dark"],[data-theme="black"]) .ink .stickers button:hover { background: rgba(255, 255, 255, 0.06); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .brush canvas { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .zb-btns button { background: rgba(40, 43, 50, 0.9); color: #e6e9ef; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-ring button.on { background: rgba(91, 147, 230, 0.25); color: #cfe0ff; }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .swatch-btn .sw { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 0 0 2px #1a1d23, 0 0 0 3px rgba(255, 255, 255, 0.18); }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .palette .c.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 0 0 2px #1a1d23, 0 0 0 4px var(--accent); }
+:root:is([data-theme="dark"],[data-theme="black"]) .custom-mm input { background: var(--surface); color: var(--ink); }

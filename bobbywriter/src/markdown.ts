@@ -1,6 +1,9 @@
 // Small, safe Markdown renderer. Everything is escaped first, then a fixed set
 // of constructs is turned into tags, so note content can never inject HTML.
 
+import { parseFields, ymd } from "./tasks/parse";
+import { metaHtml } from "./tasks/view";
+
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -85,8 +88,11 @@ export function renderMarkdown(src: string): string {
       }
       if (task) {
         const done = task[1] !== " ";
+        // Due date, priority and repeat tokens show as chips; tapping the text opens the task's details.
+        const f = parseFields(task[2]);
+        const meta = f.due || f.prio || f.repeat ? `<span class="tmeta">${metaHtml({ ...f, done }, ymd(new Date()))}</span>` : "";
         out.push(
-          `<li class="task${done ? " done" : ""}" dir="auto"><input type="checkbox" data-line="${i}"${done ? " checked" : ""}> <span>${inline(task[2])}</span></li>`,
+          `<li class="task${done ? " done" : ""} p${f.prio}" dir="auto"><input type="checkbox" data-line="${i}"${done ? " checked" : ""}> <span class="ttxt" data-tline="${i}">${inline(f.title)}${meta}</span></li>`,
         );
       } else out.push(`<li dir="auto">${inline((ul || ol)![1])}</li>`);
       return;
