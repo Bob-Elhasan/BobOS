@@ -11,6 +11,8 @@ const P: Record<string, string> = {
   lasso: '<ellipse cx="12.5" cy="9.5" rx="8" ry="5.5" stroke-dasharray="3.2 2.4"/><path d="M7.5 13.8c-1.6 1.7-1.2 5.2 2.4 5.2"/>',
   shapes: '<rect x="3.5" y="11.5" width="9" height="9" rx="1.5"/><circle cx="16" cy="8" r="4.5"/>',
   text: '<path d="M5 7V4.5h14V7"/><path d="M12 4.5v15"/><path d="M9 19.5h6"/>',
+  sticky: '<path d="M5 4.5h14a.5.5 0 0 1 .5.5v9.5l-5 5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5z"/><path d="M14.5 19.5v-4.5a.5.5 0 0 1 .5-.5h4.5"/>',
+  tabs: '<path d="M3.5 8.5h17v10a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 8.5V6A1.5 1.5 0 0 1 5 4.5h4l1.5 4M10.5 8.5 12 4.5h4l1.5 4"/>',
   checkbox: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>',
   quick: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>',
   cover: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M7 15.5l3-3 2.5 2.5 2-2 2.5 2.5"/>',

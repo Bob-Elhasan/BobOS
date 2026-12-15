@@ -6,15 +6,18 @@ export const QUICK_FOLDER = "Quick Notes";
 export const quickKind = (): QuickKind => (localStorage.getItem(KIND_KEY) === "text" ? "text" : "ink");
 export const setQuickKind = (k: QuickKind) => localStorage.setItem(KIND_KEY, k);
 
-export type QuickAction = { kind: "note"; as?: QuickKind } | { kind: "task" };
+export type QuickAction = { kind: "note"; as?: QuickKind } | { kind: "task" } | { kind: "tasks" };
 
 /**
  * Read a shortcut link: notebob://quick, notebob://quick/text, notebob://task
  * (Android launcher shortcuts) or ?quick=ink / ?task=1 (PWA shortcuts).
  */
 export function parseQuickLink(url: string): QuickAction | null {
-  const m = /^notebob:\/\/(quick|task)(?:\/(ink|text))?/i.exec(url.trim());
-  if (m) return m[1].toLowerCase() === "task" ? { kind: "task" } : { kind: "note", as: m[2]?.toLowerCase() as QuickKind | undefined };
+  const m = /^notebob:\/\/(quick|tasks|task)(?:\/(ink|text))?/i.exec(url.trim());
+  if (m) {
+    const k = m[1].toLowerCase();
+    return k === "task" ? { kind: "task" } : k === "tasks" ? { kind: "tasks" } : { kind: "note", as: m[2]?.toLowerCase() as QuickKind | undefined };
+  }
   try {
     const q = new URL(url, "http://x/").searchParams;
     if (q.has("task")) return { kind: "task" };

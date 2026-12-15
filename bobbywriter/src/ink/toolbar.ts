@@ -1,11 +1,12 @@
 import { BRUSHES, brushDef, drawStroke, sampleStroke, type BrushId } from "./brushes";
-import { FORMATS, PAPERS, formatName, hasSheets, type Bg, type Paper } from "./doc";
+import { FORMATS, PAPERS, STICKY_COLORS, formatName, hasSheets, type Bg, type Paper } from "./doc";
 import { STICKERS, type InkEditor, type Tool } from "./editor";
 import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
 import { ask, askText } from "../dialogs";
 import { icon } from "../icons";
 import { templateOptions, type Template } from "./templates";
+import { makeDockable } from "./dock";
 
 export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void }
 
@@ -16,7 +17,7 @@ export const PALETTE = [
 
 const TOOLS: [Tool, string, string][] = [
   ["pen", "pen", "Pen"], ["eraser", "eraser", "Eraser"], ["lasso", "lasso", "Lasso"], ["shape", "shapes", "Shapes"],
-  ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["check", "checkbox", "Checkbox"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
+  ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["sticky", "sticky", "Sticky note"], ["check", "checkbox", "Checkbox"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
 ];
 const BGS: [Bg, string][] = [["blank", "Blank"], ["ruled", "Ruled"], ["grid", "Grid"], ["dots", "Dots"]];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -27,6 +28,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   wrap.innerHTML = `
     <div class="ink-pop" hidden></div>
     <div class="ink-bar">
+      <button class="ink-grip" title="Drag to move the toolbar. Double-tap to send it home." aria-label="Move toolbar"><i></i></button>
       <div class="ink-group tools">${TOOLS.map(([t, ic, l]) => `<button data-tool="${t}" title="${l}"><span class="ic">${icon(ic, 20)}</span><span class="lbl">${l}</span></button>`).join("")}</div>
       <div class="ink-group">
         <button data-pop="color" class="swatch-btn" title="Color"><span class="sw"></span></button>
@@ -52,6 +54,29 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   const pop = wrap.querySelector<HTMLElement>(".ink-pop")!;
   const bar = wrap.querySelector<HTMLElement>(".ink-bar")!;
   const size = wrap.querySelector<HTMLInputElement>(".size")!;
+  /** Popovers open on the side of the bar that faces the page. */
+  const placePop = () => {
+    if (pop.hidden) return;
+    const W = wrap.clientWidth, H = wrap.clientHeight, g = 10, m = 12;
+    const b = { x: bar.offsetLeft, y: bar.offsetTop, w: bar.offsetWidth, h: bar.offsetHeight };
+    const t = new DOMMatrixReadOnly(getComputedStyle(bar).transform);
+    b.x += t.m41; b.y += t.m42;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    const edge = docker?.dock().edge ?? "bottom";
+    let x: number, y: number;
+    if (edge === "left" || edge === "right") {
+      x = edge === "left" ? b.x + b.w + g : b.x - pw - g;
+      y = Math.min(Math.max(m, b.y + b.h / 2 - ph / 2), Math.max(m, H - ph - m));
+    } else {
+      x = Math.min(Math.max(m, b.x + b.w / 2 - pw / 2), Math.max(m, W - pw - m));
+      y = edge === "top" ? b.y + b.h + g : b.y - ph - g;
+    }
+    pop.style.left = `${x}px`; pop.style.top = `${y}px`;
+    pop.style.maxHeight = `${Math.max(160, edge === "top" ? H - y - m : edge === "bottom" ? b.y - g - m : H - 2 * m)}px`;
+    pop.dataset.edge = edge;
+  };
+  let docker: ReturnType<typeof makeDockable> | null = null;
+  docker = makeDockable(wrap, bar, wrap.querySelector<HTMLElement>(".ink-grip")!, placePop);
   const fileImg = wrap.querySelector<HTMLInputElement>(".file-img")!;
   const filePdf = wrap.querySelector<HTMLInputElement>(".file-pdf")!;
   let open: string | null = null;
@@ -69,7 +94,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     const b = brushDef(p.brush);
     sw.style.background = b.fixedColor ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)"
       : b.two ? `linear-gradient(135deg, ${p.color} 50%, ${p.color2} 50%)` : p.color;
-    const showSize = !["hand", "lasso", "sticker", "laser", "check"].includes(p.tool);
+    const showSize = !["hand", "lasso", "sticker", "laser", "check", "sticky"].includes(p.tool);
     size.hidden = !showSize;
     wrap.querySelector<HTMLElement>(".size-val")!.hidden = !showSize;
     if (p.tool === "eraser") { size.min = "6"; size.max = "90"; size.step = "1"; size.value = String(p.eraser); }
@@ -148,6 +173,9 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     } else if (kind === "stickers") {
       html = `<div class="pop-title">Stickers</div><div class="stickers">${STICKERS.map((s) => `<button data-sticker="${s}" class="${s === p.sticker ? "on" : ""}">${s}</button>`).join("")}</div>
         <div class="note">Tap the page to place. Select with the lasso to move or resize.</div>`;
+    } else if (kind === "stickies") {
+      html = `<div class="pop-title">Sticky note color</div><div class="sticky-colors">${STICKY_COLORS.map((c) => `<button data-stickycol="${c.id}" class="${c.id === p.sticky ? "on" : ""}" title="${c.name}" aria-label="${c.name}"><i style="background:${c.fill};--edge:${c.edge}"></i></button>`).join("")}</div>
+        <div class="note">Tap the page to add a note and type, or write on it with the pen. The lasso moves a note with its ink.</div>`;
     } else if (kind === "insert") {
       html = `<div class="pop-title">Insert</div>
         <div class="seg"><button data-act="img">${icon("image")} Image</button><button data-act="pdf">${icon("file")} PDF pages</button><button data-act="ocr">${icon("scan")} Recognize text</button></div>
@@ -210,7 +238,8 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     }
     pop.innerHTML = html;
     pop.hidden = false;
-    pop.style.bottom = `${bar.offsetHeight + 18}px`;
+    placePop();
+    requestAnimationFrame(placePop);
     if (kind === "brushes") {
       pop.querySelectorAll<HTMLCanvasElement>("canvas[data-prev]").forEach((c) => {
         const id = c.dataset.prev as BrushId;
@@ -268,6 +297,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       if (t === "pen") was ? toggle("brushes") : closePop();
       else if (t === "shape") toggle("shapes");
       else if (t === "sticker") toggle("stickers");
+      else if (t === "sticky") toggle("stickies");
       else if (t === "eraser") was ? toggle("eraser") : closePop();
       else closePop();
     } else if (d.pop) toggle(d.pop);
@@ -283,6 +313,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       render("color");
     } else if (d.shape) { ed.setPref("shape", d.shape as never); ed.setPref("tool", "shape"); rerender(); }
     else if (d.emode) { ed.setPref("eraserMode", d.emode as "stroke"); rerender(); }
+    else if (d.stickycol) { ed.setPref("sticky", d.stickycol); ed.setPref("tool", "sticky"); closePop(); }
     else if (d.sticker) { ed.setPref("sticker", d.sticker); ed.setPref("tool", "sticker"); closePop(); }
     else if (d.bg) { ed.setBg(d.bg as Bg); rerender(); }
     else if (d.paper) { ed.setPaper(d.paper as Paper); rerender(); }

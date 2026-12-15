@@ -20,7 +20,7 @@ export interface Sheet {
   unit?: number;
 }
 export interface Layer { id: string; name: string; visible: boolean; locked: boolean }
-export type ObjKind = "text" | "image" | "sticker" | "check";
+export type ObjKind = "text" | "image" | "sticker" | "check" | "sticky";
 export interface PageObject {
   id: string;
   kind: ObjKind;
@@ -216,6 +216,60 @@ export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: num
 
 export const textFont = (size: number) => `${size}px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Naskh Arabic", sans-serif`;
 
+export const STICKY_COLORS: { id: string; name: string; fill: string; edge: string }[] = [
+  { id: "yellow", name: "Lemon", fill: "#ffe680", edge: "#f0c83c" },
+  { id: "pink", name: "Rose", fill: "#ffc4d6", edge: "#f294b2" },
+  { id: "blue", name: "Sky", fill: "#c2e2ff", edge: "#8cc0f2" },
+  { id: "green", name: "Mint", fill: "#c9efc4", edge: "#93d38b" },
+  { id: "orange", name: "Peach", fill: "#ffd3ad", edge: "#f5a96a" },
+  { id: "violet", name: "Lilac", fill: "#ded3ff", edge: "#b9a4f5" },
+];
+export const stickyColor = (id?: string) => STICKY_COLORS.find((c) => c.id === id) ?? STICKY_COLORS[0];
+export const STICKY_PAD = 14;
+export const STICKY_INK = "#2a2a2e";
+
+/** A paper sticky note: stays paper-colored on dark pages, like the real thing. */
+export function drawSticky(ctx: CanvasRenderingContext2D, o: PageObject) {
+  const c = stickyColor(o.color);
+  const fold = Math.min(o.w, o.h) * 0.12;
+  ctx.save();
+  ctx.shadowColor = "rgba(15,23,42,0.18)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
+  ctx.beginPath();
+  ctx.moveTo(o.x + 3, o.y);
+  ctx.lineTo(o.x + o.w - 3, o.y);
+  ctx.quadraticCurveTo(o.x + o.w, o.y, o.x + o.w, o.y + 3);
+  ctx.lineTo(o.x + o.w, o.y + o.h - fold);
+  ctx.lineTo(o.x + o.w - fold, o.y + o.h);
+  ctx.lineTo(o.x + 3, o.y + o.h);
+  ctx.quadraticCurveTo(o.x, o.y + o.h, o.x, o.y + o.h - 3);
+  ctx.lineTo(o.x, o.y + 3);
+  ctx.quadraticCurveTo(o.x, o.y, o.x + 3, o.y);
+  ctx.closePath();
+  ctx.fillStyle = c.fill; ctx.fill();
+  ctx.shadowColor = "transparent";
+  // Adhesive strip: a slightly deeper band across the top.
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = c.edge; ctx.globalAlpha = 0.28; ctx.fillRect(o.x, o.y, o.w, Math.min(18, o.h * 0.12));
+  ctx.restore();
+  // Folded corner.
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w, o.y + o.h - fold); ctx.lineTo(o.x + o.w - fold, o.y + o.h - fold); ctx.lineTo(o.x + o.w - fold, o.y + o.h); ctx.closePath();
+  ctx.fillStyle = c.edge; ctx.fill();
+  if (o.text) {
+    const f = o.font ?? 18;
+    ctx.font = textFont(f);
+    ctx.fillStyle = STICKY_INK;
+    ctx.textBaseline = "top";
+    const rtl = /[\u0590-\u08ff]/.test(o.text);
+    ctx.direction = rtl ? "rtl" : "ltr";
+    ctx.textAlign = rtl ? "right" : "left";
+    const lines = wrapText(ctx, o.text, o.w - STICKY_PAD * 2);
+    const max = Math.floor((o.h - STICKY_PAD * 2) / (f * 1.35));
+    lines.slice(0, Math.max(1, max)).forEach((l, i) => ctx.fillText(l, rtl ? o.x + o.w - STICKY_PAD : o.x + STICKY_PAD, o.y + STICKY_PAD + i * f * 1.35));
+  }
+  ctx.restore();
+}
+
 /** A hand-sized checkbox: rounded square, filled with a check mark when ticked. */
 export function drawCheck(ctx: CanvasRenderingContext2D, o: PageObject, dark: boolean) {
   const col = paperColor(o.color ?? (dark ? "#e9ecf2" : "#14213d"), dark);
@@ -247,6 +301,8 @@ export function drawObject(ctx: CanvasRenderingContext2D, o: PageObject, dark: b
     else { ctx.fillStyle = "rgba(58,112,184,0.12)"; ctx.fillRect(o.x, o.y, o.w, o.h); }
   } else if (o.kind === "check") {
     drawCheck(ctx, o, dark);
+  } else if (o.kind === "sticky") {
+    drawSticky(ctx, o);
   } else if (o.kind === "sticker") {
     ctx.save();
     ctx.font = textFont(o.h * 0.82);

@@ -10,6 +10,8 @@ import { extractTags, renderMarkdown, titleOf } from "./markdown";
 import { Recorder, fmtTime, type Recording } from "./media/audio";
 import { hwLang, recognize, setHwLang, type HwLang } from "./media/ocr";
 import { isNative, launchUrl, onAppUrl, onBackButton, saveFile } from "./native";
+import { enableTabDrag, syncIndicator } from "./tabs";
+import { pushWidget } from "./widget";
 import { parseQuickLink, quickKind, quickTitle, QUICK_FOLDER, type QuickAction, type QuickKind } from "./quick";
 import { icon } from "./icons";
 import { askPageSetup } from "./pagesetup";
@@ -69,7 +71,7 @@ const INK_NAMES = { infinite: "Freeform page", paged: "Notebook page", endless: 
 const pageTitle = (n: Note) =>
   n.title?.trim() || (n.kind === "ink" ? firstLine(n.ocrText || n.autoText) || INK_NAMES[n.ink?.layout ?? "infinite"] : titleOf(n.body) || "Empty note");
 const childFolders = (p: string | null) => liveFolders().filter((f) => f.parentId === p).sort((a, b) => a.name.localeCompare(b.name));
-const notebooksIn = (p: string | null) => liveNotebooks().filter((b) => b.folderId === p).sort((a, b) => a.name.localeCompare(b.name));
+const notebooksIn = (p: string | null) => liveNotebooks().filter((b) => b.folderId === p).sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name));
 const loosePages = (p: string | null) => livePages().filter((n) => n.notebookId === null && n.folderId === p);
 const pagesOf = (nb: string) => livePages().filter((n) => n.notebookId === nb).sort((a, b) => a.createdAt - b.createdAt);
 const sortRecent = (a: Note, b: Note) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt;
@@ -326,6 +328,7 @@ function refreshReminders() {
         .flatMap((n) => tasksIn(n.id, n.body).map((t) => ({ ...t, noteTitle: pageTitle(n), space: sp.id })));
     }));
     await scheduleReminders(upcoming(lists.flat()));
+    await pushWidget(lists.flat());
   }, 1500);
 }
 addEventListener("bw-edited", refreshReminders);
@@ -473,6 +476,42 @@ const folderCard = (f: Folder) =>
 const notebookCard = (b: Notebook) =>
   `<div class="card notebook cover-${b.cover ?? "plain"}" style="--nb:${b.color}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' role="button" tabindex="0"><div class="cover"></div><div class="ctext"><strong>${esc(b.name)}</strong><small>${pagesOf(b.id).length} pages</small></div><button class="dots" data-menu="notebook:${b.id}">⋯</button></div>`;
 
+function tabIndex(strip: HTMLElement | null): { key: string; i: number } | null {
+  if (!strip) return null;
+  const tabs = [...strip.querySelectorAll(".nbtab:not(.add)")];
+  const i = tabs.findIndex((t) => t.classList.contains("on"));
+  return i < 0 ? null : { key: strip.dataset.key ?? "", i };
+}
+/** Swipe the page list sideways to move between notebook tabs. */
+function enableTabSwipe() {
+  let s: { id: number; x: number; y: number; t: number } | null = null;
+  root.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !(e.target as HTMLElement).closest("#list .cards") || !document.querySelector("#list .nbtabs")) return;
+    s = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  root.addEventListener("pointerup", (e) => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y, dt = performance.now() - s.t;
+    s = null;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || dt > 600) return;
+    const tabs = [...document.querySelectorAll<HTMLElement>("#list .nbtab:not(.add)")];
+    const i = tabs.findIndex((t) => t.classList.contains("on"));
+    const next = tabs[i + (dx < 0 ? 1 : -1)];
+    if (next?.dataset.go) go(JSON.parse(next.dataset.go));
+  });
+  root.addEventListener("pointercancel", () => { s = null; });
+}
+
+/** A folder's notebooks as binder tabs, shown over the folder and over each of its notebooks. */
+function tabsHtml(folderId: string | null, activeNb: string | null): string {
+  const nbs = notebooksIn(folderId);
+  if (!nbs.length) return "";
+  const f = folderId ? folderOf(folderId) : null;
+  const over = `<button class="nbtab over${activeNb ? "" : " on"}" role="tab" aria-selected="${!activeNb}" data-go='${esc(JSON.stringify({ kind: "folder", id: folderId }))}' style="--nb:${f?.color ?? "var(--accent)"}">${icon("folder", 15)}<span>${esc(f?.name ?? "Library")}</span></button>`;
+  const tabs = nbs.map((b) => `<button class="nbtab${b.id === activeNb ? " on" : ""}" role="tab" aria-selected="${b.id === activeNb}" data-tab="${b.id}" data-go='${esc(JSON.stringify({ kind: "notebook", id: b.id }))}' style="--nb:${b.color}"><i class="dot"></i><span>${esc(b.name)}</span><em>${pagesOf(b.id).length}</em></button>`).join("");
+  return `<div class="nbtabs" role="tablist" aria-label="Notebooks" data-key="${folderId ?? "root"}"><span class="ind" aria-hidden="true"></span>${over}${tabs}<button class="nbtab add" id="addtab" data-folder="${folderId ?? ""}" title="New notebook in this folder" aria-label="New notebook">${icon("plus", 15)}</button></div>`;
+}
+
 function listHtml(): string {
   const q = state.query.trim().toLowerCase();
   const s = state.scope;
@@ -499,6 +538,7 @@ function listHtml(): string {
       ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : `<button class="icon-btn quickbtn" id="quicknote" title="Quick note (Ctrl+Shift+N)" aria-label="Quick note">${icon("quick", 18)}</button><button class="primary" id="new" title="New (Ctrl+N)">${icon("plus", 16)}<span>New</span></button>`}
     </div>
     <div class="crumb"><strong>${esc(scopeTitle())}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>
+    ${flat ? "" : s.kind === "folder" ? tabsHtml(s.id, null) : s.kind === "notebook" ? tabsHtml(notebookOf(s.id)?.folderId ?? null, s.id) : ""}
     <div class="cards">${cards || '<div class="empty">Nothing here yet.<br>Tap + New to start.</div>'}</div>`;
 }
 
@@ -652,7 +692,15 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
     // Keep the quick-add box exactly as it is (text, caret, focus) across re-renders.
     const qa = document.getElementById("qadd") as HTMLInputElement | null;
     const qaKeep = qa ? { v: qa.value, a: qa.selectionStart, b: qa.selectionEnd, f: document.activeElement === qa } : null;
+    const prevTab = tabIndex(document.querySelector<HTMLElement>("#list .nbtabs"));
     document.getElementById("list")!.innerHTML = listHtml();
+    const strip = document.querySelector<HTMLElement>("#list .nbtabs");
+    syncIndicator(strip);
+    // Spatial consistency: the next tab's pages arrive from the side that tab sits on.
+    const nextTab = tabIndex(strip);
+    if (prevTab && nextTab && prevTab.key === nextTab.key && prevTab.i !== nextTab.i) {
+      document.querySelector("#list .cards")?.classList.add(nextTab.i > prevTab.i ? "from-r" : "from-l");
+    }
     if (searching) {
       const s = document.getElementById("search") as HTMLInputElement;
       s.focus();
@@ -767,10 +815,10 @@ async function importPdfPage() {
   await newPage("ink", true, { title: f.name.replace(/\.pdf$/i, ""), ink: { ...newInkDoc("paged", undefined, loadPrefs().flow), sheets } });
 }
 
-async function newNotebook() {
+async function newNotebook(folderId: string | null = currentFolderId()) {
   const name = await askText("New notebook", "", { placeholder: "Notebook name" });
   if (!name) return;
-  const b: Notebook = { id: uid(), name, color: NB_COLORS[state.notebooks.length % NB_COLORS.length], folderId: currentFolderId(), updatedAt: now(), deletedAt: null };
+  const b: Notebook = { id: uid(), name, color: NB_COLORS[state.notebooks.length % NB_COLORS.length], folderId, order: notebooksIn(folderId).length, updatedAt: now(), deletedAt: null };
   state.notebooks.push(b);
   await saveNotebook(b);
   state.scope = { kind: "notebook", id: b.id };
@@ -806,6 +854,7 @@ function quickTask() {
 async function runQuick(a: QuickAction | null) {
   if (!a) return;
   if (a.kind === "task") quickTask();
+  else if (a.kind === "tasks") { document.querySelector(".shell")?.classList.remove("drawer"); state.activeId = null; go({ kind: "tasks", view: "today" }); }
   else await quickNote(a.as);
 }
 
@@ -1309,6 +1358,8 @@ root.addEventListener("click", async (e) => {
     state.activeId = el.dataset.open;
     state.preview = false;
     render(["list", "bar", "body"]);
+  } else if (el.id === "addtab") {
+    void newNotebook(el.dataset.folder || null);
   } else if (el.id === "quicknote") {
     void quickNote();
   } else if (el.id === "new") {
@@ -1403,6 +1454,14 @@ onBackButton(() => {
 
 applyTheme();
 watchSystemTheme();
+enableTabSwipe();
+enableTabDrag(root, async (ids) => {
+  for (const [i, id] of ids.entries()) {
+    const b = notebookOf(id);
+    if (b && b.order !== i) { b.order = i; b.updatedAt = now(); await saveNotebook(b); }
+  }
+  render(["list"]);
+}, (id, x, y) => void notebookMenu(id, x, y));
 
 (async () => {
   [state.notes, state.folders, state.notebooks] = await Promise.all([loadNotes(), loadFolders(), loadNotebooks()]);

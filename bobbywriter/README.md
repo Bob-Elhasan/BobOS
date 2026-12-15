@@ -17,7 +17,7 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.8)
+## Status (v0.9)
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):
@@ -41,6 +41,10 @@ npm run build    # typecheck + production build into dist/
 - **Quick notes**: the bolt button next to New (or Ctrl+Shift+N) opens a fresh page in a Quick Notes folder. Long-press the app icon on Android for Quick note and New task; the installed web app has the same shortcuts. Settings, Quick notes picks handwriting or text.
 - **Folder covers**: any folder can have a color and a texture (folder menu, Cover). 14 colors and 14 textures, shared with notebook covers: plain, leather, linen, polka dots, stripes, graph, canvas, marble, waves, carbon, gradient, chevron, terrazzo, kraft fiber.
 - **Paper**: 23 page templates in four groups (Basics, Grids, Writing, Planning), including college and wide ruled, margins, two columns, small grid, engineering graph, fine dots, hexagon, handwriting practice, calligraphy slant, storyboard, daily planner, month calendar and meeting notes. 13 paper colors, among them Fog, Kraft, Mint, Blush, Sky, Lavender, and dark Slate, Navy and Chalkboard.
+- **Notebook tabs**: a folder's notebooks sit as tabs over its pages, like a binder. Tap to switch (the pages slide in from that side), swipe the page list to move between tabs, long-press a tab to drag it into a new order (or release it in place for its menu), and + adds a notebook to the same folder.
+- **Sticky notes**: the Sticky note tool drops a paper note in Lemon, Rose, Sky, Mint, Peach or Lilac. Type on it, or write on it with the pen; the lasso moves a note together with its ink. Notes stay paper-colored on dark pages, and their text is searchable.
+- **Movable toolbar**: drag the ink toolbar by its grip and throw it to any edge. It follows the finger, rubber-bands at the edges, lands with the flick's momentum, turns into a column on the left or right (tablet widths), and remembers where you put it. Double-tap the grip to send it home. Popovers open on the side that faces the page.
+- **Home screen widget** (Android): NoteBob Today lists today's and overdue tasks from every space, with Quick note and New task buttons. It follows light and dark mode and resizes. Add it from Settings, Quick notes, or the launcher's widget list.
 - **Spaces**: separate libraries on one device (Personal and Lynkrs to start; add, rename or delete more in Settings), each with its own pages, folders, notebooks, sync settings and Google account, so each syncs to a different Drive. Switch from the top of the side panel. ⋯ on a page, Move to <space>, carries it over with its images, PDF pages and recordings. Notes from before spaces existed are in Personal.
 - **Sync and backup**: Settings (⚙): Google Drive sync through the hidden app folder, optional end-to-end encryption passphrase, and a one-file backup export and import. Auto sync runs shortly after edits, when the app opens or goes to the background, when the network returns and every 5 minutes; the sidebar pill shows its state. If one page was edited on two devices between syncs, this device's version is kept as a "conflict copy" instead of being overwritten. Setup steps are inside Settings and in `docs/SYNC.md`.
 - **Dialogs**: one sheet design everywhere (close button, Escape, backdrop, Android back), bottom sheets on phones.

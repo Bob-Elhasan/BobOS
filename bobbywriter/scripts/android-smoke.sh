@@ -24,6 +24,10 @@ sleep 4
 adb shell screencap -p /sdcard/quick.png && adb pull /sdcard/quick.png quick.png || true
 adb shell am start -W -a android.intent.action.VIEW -d "notebob://task" "$PKG" || true
 sleep 4
+adb shell am start -W -a android.intent.action.VIEW -d "notebob://tasks" "$PKG" || true
+sleep 2
+echo "---- home screen widget registered ----"
+adb shell dumpsys appwidget 2>/dev/null | grep -i "bobbywriter" | head -5 || true
 adb shell cmd shortcut get-shortcuts --flags 2 "$PKG" 2>/dev/null | grep -o "id=[a-z_]*" | sort -u || true
 adb shell screencap -p /sdcard/smoke.png && adb pull /sdcard/smoke.png smoke.png || true
 # Handwriting self-test: download the English model and read one stroke.

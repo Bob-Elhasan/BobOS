@@ -1,7 +1,7 @@
 import { brushDef, drawStroke, withAlpha, type BrushId, type Stroke } from "./brushes";
 import {
   GRID, PAPERS, SHEET_GAP, blobIds, contentBox, drawObject, fitEndless, hasSheets, layerOf, objBox, renderScene,
-  renderToCanvas, sheetFrom, sheetIndexAt, sheetRects, sizeFor, strokeBox, textFont, wrapText,
+  STICKY_INK, STICKY_PAD, renderToCanvas, sheetFrom, sheetIndexAt, sheetRects, sizeFor, strokeBox, textFont, wrapText,
   type Flow, type InkDoc, type Layer, type PageObject, type PageSetup, type Sheet,
 } from "./doc";
 import {
@@ -20,7 +20,7 @@ import { icon } from "../icons";
 import { onPenSignal } from "../penbus";
 import { isScratch, normalizeStylus, scratchedIds, DEFAULT_STYLUS, type HoldTool, type PenCommand, type StylusPrefs } from "./stylus";
 
-export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "check" | "hand" | "laser";
+export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "sticky" | "check" | "hand" | "laser";
 export interface Favorite { brush: BrushId; color: string; color2: string; size: number }
 
 export interface Prefs {
@@ -43,6 +43,8 @@ export interface Prefs {
   curve: "soft" | "linear" | "firm";
   favorites: Favorite[];
   sticker: string;
+  /** Color id of new sticky notes. */
+  sticky: string;
   textSize: number;
   /** Page setup for new notebook pages and new sheets. */
   pageFormat: string;
@@ -58,7 +60,7 @@ const PREF_KEY = "bobbywriter-ink";
 const DEFAULTS: Prefs = {
   tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22, eraserMode: "stroke",
   shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true, squareCheck: true,
-  curve: "linear", favorites: [], sticker: "⭐", textSize: 22,
+  curve: "linear", favorites: [], sticker: "⭐", sticky: "yellow", textSize: 22,
   pageFormat: "a4", landscape: false, customMm: [210, 297], pageTemplate: "ruled", flow: "vertical",
   stylus: DEFAULT_STYLUS,
 };
@@ -1100,6 +1102,14 @@ export class InkEditor {
     if (!ed) return;
     const v = this.doc.view, o = ed.obj, ta = ed.ta;
     const f = (o.font ?? 20) * v.s;
+    if (o.kind === "sticky") {
+      ta.classList.add("sticky");
+      Object.assign(ta.style, {
+        left: `${(o.x + STICKY_PAD) * v.s + v.x - 4}px`, top: `${(o.y + STICKY_PAD) * v.s + v.y - 4}px`, width: `${(o.w - STICKY_PAD * 2) * v.s + 8}px`,
+        height: `${(o.h - STICKY_PAD * 2) * v.s + 8}px`, fontSize: `${f}px`, lineHeight: "1.35", color: STICKY_INK,
+      });
+      return;
+    }
     Object.assign(ta.style, {
       left: `${o.x * v.s + v.x - 4}px`, top: `${o.y * v.s + v.y - 4}px`, width: `${o.w * v.s + 8}px`,
       fontSize: `${f}px`, lineHeight: "1.35", color: o.color ?? "#14213d",
@@ -1114,6 +1124,12 @@ export class InkEditor {
     ed.ta.remove();
     const o = ed.obj;
     const exists = this.doc.objects.some((x) => x.id === o.id);
+    if (o.kind === "sticky") {
+      // A blank sticky stays: it can be written on with the pen.
+      const objects = exists ? this.doc.objects.map((x) => (x.id === o.id ? o : x)) : [...this.doc.objects, o];
+      this.commit({ objects });
+      return;
+    }
     if (!(o.text ?? "").trim()) {
       if (exists) this.commit({ objects: this.doc.objects.filter((x) => x.id !== o.id) });
       else this.queueBase();
@@ -1338,13 +1354,28 @@ export class InkEditor {
       this.eraseAt(w);
     } else if (tool === "lasso") {
       const hit = this.objectAt(w);
-      if (hit) { this.selectIds(new Set([hit.id])); this.action = { kind: "selmove", id: e.pointerId, lx: sx, ly: sy }; return; }
+      if (hit) {
+        const ids = new Set([hit.id]);
+        // A sticky note carries the ink written on it.
+        if (hit.kind === "sticky") for (const st of this.doc.strokes) {
+          const b = strokeBox(st);
+          if (this.editable(st) && b.x0 >= hit.x - 2 && b.y0 >= hit.y - 2 && b.x1 <= hit.x + hit.w + 2 && b.y1 <= hit.y + hit.h + 2) ids.add(st.id);
+        }
+        this.selectIds(ids); this.action = { kind: "selmove", id: e.pointerId, lx: sx, ly: sy }; return;
+      }
       this.action = { kind: "lasso", id: e.pointerId, poly: [w] };
     } else if (tool === "shape") {
       const p = this.snapPt(w);
       this.action = { kind: "shape", id: e.pointerId, a: p, b: p };
+    } else if (tool === "sticky") {
+      const hit = this.objectAt(w, "sticky");
+      if (hit) this.editText(hit, false);
+      else {
+        const size = 200;
+        this.editText({ id: uid(), kind: "sticky", x: w.x - size / 2, y: w.y - 24, w: size, h: size, font: 18, color: this.prefs.sticky, text: "", layer: this.doc.activeLayer, t: Date.now() }, true);
+      }
     } else if (tool === "text") {
-      const hit = this.objectAt(w, "text");
+      const hit = this.objectAt(w, "text") ?? this.objectAt(w, "sticky");
       if (hit) this.editText(hit, false);
       else {
         const f = this.prefs.textSize;

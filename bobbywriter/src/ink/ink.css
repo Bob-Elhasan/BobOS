@@ -19,9 +19,24 @@
 .ink.dark .ink-bar button, .ink.dark .ink-pop button, .ink.dark .ink-selbar button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-bar button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-selbar button { color: #e6e9ef; }
 .ink.dark .ink-pop button:not(.on):not(.c), .ink.dark .ink-pop select, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop button:not(.on):not(.c), :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop select { background-color: rgba(255, 255, 255, 0.07); color: #e6e9ef; }
 
-.ink-ui { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; padding: 0 12px; }
+.ink-ui { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .ink-ui > * { pointer-events: auto; }
-.ink-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 14px; padding: 5px; border-radius: 18px; max-width: 100%; }
+.ink-bar {
+  position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 14px;
+  padding: 5px; border-radius: 18px; max-width: calc(100% - 28px); will-change: transform;
+  transition: box-shadow 0.2s var(--ease), scale 0.2s var(--ease);
+}
+/* Lifted while dragged: it grows a touch and its shadow deepens, like picking it up. */
+.ink-bar.lifted { scale: 1.03; box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 28px 60px -16px rgba(15, 23, 42, 0.42); }
+.ink-grip { min-width: 22px !important; padding: 0 !important; cursor: grab; touch-action: none; display: grid; place-items: center; }
+.ink-grip:active { cursor: grabbing; }
+.ink-grip i { display: block; width: 6px; height: 20px; border-radius: 3px; background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 6px 6.6px; opacity: 0.45; }
+.ink-bar.vert { flex-direction: column; flex-wrap: wrap; max-height: calc(100% - 28px); max-width: none; gap: 10px 2px; align-content: flex-start; }
+.ink-bar.vert .ink-group { flex-direction: column; flex-wrap: nowrap; }
+.ink-bar.vert .ink-grip i { width: 20px; height: 6px; background-size: 6.6px 6px; }
+.ink-bar.vert .lbl { display: none; }
+.ink-bar.vert .size { writing-mode: vertical-lr; direction: rtl; width: auto; height: 92px; }
+.ink-bar.vert .sep { width: 22px; height: 1px; margin: 4px 0; }
 .ink-group { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; }
 .ink-group:empty { display: none; }
 .ink-bar .sep { width: 1px; height: 22px; margin: 0 4px; background: rgba(15, 23, 42, 0.1); }
@@ -37,7 +52,7 @@
 
 /* Popovers */
 .ink-pop {
-  position: absolute; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); max-height: min(62vh, 560px); overflow-y: auto;
+  position: absolute; left: 12px; top: 12px; width: min(420px, calc(100% - 24px)); max-height: min(62vh, 560px); overflow-y: auto;
   border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 10px; z-index: 5; animation: pop-in 0.16s var(--ease);
 }
 .ink-pop .pop-title { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin-top: 4px; }
@@ -103,7 +118,7 @@
 .ink-zoom canvas { display: block; touch-action: none; }
 .zb-btns { position: absolute; top: 8px; inset-inline-end: 8px; display: flex; gap: 4px; }
 .zb-btns button { width: 36px; min-height: 34px; padding: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.08); }
-.ink.zooming .ink-ui { bottom: 214px; }
+.ink.zooming .ink-ui { bottom: 200px; }
 
 /* Favorites */
 .favs { display: flex; gap: 2px; align-items: center; }
@@ -182,3 +197,12 @@
 .papers button.on { background: var(--sel, rgba(58,112,184,0.12)); }
 .papers button.on i { box-shadow: 0 0 0 2px var(--accent, #3a70b8), 0 1px 3px rgba(15,23,42,0.12); }
 .papers span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* Sticky notes */
+.ink-text.sticky { background: transparent; border: 1.5px dashed rgba(42, 42, 46, 0.35); color: #2a2a2e; overflow: auto; }
+.sticky-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.sticky-colors button { min-height: 0; padding: 6px 0; background: transparent; border-radius: 12px; display: grid; place-items: center; }
+.sticky-colors i { width: 40px; height: 40px; border-radius: 3px 3px 12px 3px; box-shadow: inset 0 6px 0 -1px color-mix(in srgb, var(--edge) 45%, transparent), 0 3px 8px -2px rgba(15, 23, 42, 0.25); transition: transform 0.15s var(--ease); }
+.sticky-colors button:active i { transform: scale(0.92); }
+.sticky-colors button.on { background: var(--accent-soft); }
+.sticky-colors button.on i { transform: rotate(-4deg) translateY(-2px); }

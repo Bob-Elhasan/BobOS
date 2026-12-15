@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="w_ground">#F6F7F9</color>
+    <color name="w_box">#FFFFFF</color>
+    <color name="w_ink">#151A24</color>
+    <color name="w_dim">#5C6577</color>
+    <color name="w_line">#E3E6EC</color>
+    <color name="w_accent">#2F62A8</color>
+    <color name="w_amber">#A86400</color>
+    <color name="w_amber_soft">#FFF1D6</color>
+    <color name="w_late">#C02D3A</color>
+    <string name="widget_name">NoteBob Today</string>
+    <string name="widget_desc">Today\'s tasks, a quick note and a new task in one tap.</string>
+</resources>

@@ -3,6 +3,7 @@
 // OAuth client ID is shared by all spaces.
 import { allDayAt, remindersOn, setAllDayAt, setRemindersOn } from "./tasks/reminders";
 import { quickKind, setQuickKind, type QuickKind } from "./quick";
+import { pinWidget } from "./widget";
 import { darkPaper, setDarkPaper, setThemePref, themePref, type ThemePref } from "./theme";
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
@@ -190,6 +191,7 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
           <button data-quickkind="ink" class="${quickKind() === "ink" ? "on" : ""}">Handwriting page</button>
           <button data-quickkind="text" class="${quickKind() === "text" ? "on" : ""}">Text note</button>
         </div>
+        ${isNative() ? `<div class="seg"><button data-pinwidget>Add the Today widget to the home screen</button></div><p class="hint" data-widgethint>Shows today's tasks with Quick note and New task. You can also long-press an empty spot on the home screen, then Widgets, then NoteBob.</p>` : ""}
       </div>
       <div class="sec">
         <h4>Tasks</h4>
@@ -251,6 +253,12 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
   });
   wrap.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (b?.hasAttribute("data-pinwidget")) {
+      const r = await pinWidget();
+      const hint = wrap.querySelector<HTMLElement>("[data-widgethint]");
+      if (hint && r && !r.requested) hint.textContent = "This launcher can't add widgets for apps. Long-press an empty spot on the home screen, tap Widgets (or Service widgets), and pick NoteBob Today.";
+      return;
+    }
     if (b?.dataset.quickkind) {
       setQuickKind(b.dataset.quickkind as QuickKind);
       wrap.querySelectorAll("[data-quickkind]").forEach((x) => x.classList.toggle("on", x === b));

@@ -47,6 +47,8 @@ export interface Notebook {
   color: string;
   /** Cover pattern: plain, leather, linen, dots, stripes. */
   cover?: string;
+  /** Position among its folder's notebook tabs. */
+  order?: number;
   folderId: string | null;
   updatedAt: number;
   deletedAt: number | null;
