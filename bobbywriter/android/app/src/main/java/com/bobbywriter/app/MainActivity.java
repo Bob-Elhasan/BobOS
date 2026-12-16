@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PenPlugin.class);
         registerPlugin(InkRecognizerPlugin.class);
         registerPlugin(WidgetPlugin.class);
+        registerPlugin(ScreenPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         showLastCrash();

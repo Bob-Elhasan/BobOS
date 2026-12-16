@@ -105,7 +105,36 @@ export type Recognized =
   | { kind: "line"; a: Pt; b: Pt }
   | { kind: "rect" | "ellipse"; box: Box }
   | { kind: "poly"; pts: Pt[] }
+  | { kind: "polyline"; pts: Pt[] }
   | null;
+
+/** Mean distance from each point to a polyline. */
+function meanDev(pts: Pt[], line: Pt[]): number {
+  let sum = 0;
+  for (const p of pts) {
+    let best = Infinity;
+    for (let i = 1; i < line.length; i++) best = Math.min(best, distToSegment(p.x, p.y, line[i - 1].x, line[i - 1].y, line[i].x, line[i].y));
+    sum += best;
+  }
+  return sum / (pts.length || 1);
+}
+
+/**
+ * Hold at the end of an open stroke: a nearly straight stroke becomes a line,
+ * a stroke made of a few straight runs (an L, a zigzag, a hand-drawn arrow)
+ * becomes those runs cleaned up. Curvy strokes stay as drawn (null).
+ */
+export function recognizeOpen(pts: Pt[]): Recognized {
+  if (pts.length < 4 || pathLength(pts) < 20) return null;
+  if (straightness(pts) > 0.86) return { kind: "line", a: pts[0], b: pts[pts.length - 1] };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  const diag = Math.hypot(x1 - x0, y1 - y0);
+  const s = simplify(pts, diag * 0.06);
+  if (s.length < 3 || s.length > 6) return null;
+  if (meanDev(pts, s) > diag * 0.035) return null;
+  return { kind: "polyline", pts: s };
+}
 
 /** Guess which clean shape a freehand stroke meant. */
 export function recognizeShape(pts: Pt[]): Recognized {
@@ -136,6 +165,12 @@ export function recognizeShape(pts: Pt[]): Recognized {
     });
     if (right && axis) return { kind: "rect", box };
     return { kind: "poly", pts: [...s, s[0]] };
+  }
+  // Nearly round: make it a true circle.
+  const w = x1 - x0, h = y1 - y0;
+  if (w / (h || 1) > 0.8 && w / (h || 1) < 1.25) {
+    const r = (w + h) / 4, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    return { kind: "ellipse", box: { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r } };
   }
   return { kind: "ellipse", box };
 }

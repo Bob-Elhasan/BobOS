@@ -5,10 +5,11 @@ import { importPdf } from "./pdf";
 import { SHAPES } from "./shapes";
 import { ask, askText } from "../dialogs";
 import { icon } from "../icons";
-import { templateOptions, type Template } from "./templates";
+import { TEMPLATES, type Template } from "./templates";
+import { drawTemplateTiles, formatTiles, paperSwatches, templateTiles } from "./pickers";
 import { makeDockable } from "./dock";
 
-export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void }
+export interface Toolbar { sync(): void; closePop(): void; openLayersFor(): void; toggleCollapsed(): void }
 
 export const PALETTE = [
   "#14213d", "#000000", "#ffffff", "#6b7280", "#c4c7cf", "#b3263a", "#e5484d", "#f76b15", "#f5a524", "#ffd60a",
@@ -19,7 +20,7 @@ const TOOLS: [Tool, string, string][] = [
   ["pen", "pen", "Pen"], ["eraser", "eraser", "Eraser"], ["lasso", "lasso", "Lasso"], ["shape", "shapes", "Shapes"],
   ["text", "text", "Text"], ["sticker", "sticker", "Sticker"], ["sticky", "sticky", "Sticky note"], ["check", "checkbox", "Checkbox"], ["hand", "hand", "Pan"], ["laser", "laser", "Laser"],
 ];
-const BGS: [Bg, string][] = [["blank", "Blank"], ["ruled", "Ruled"], ["grid", "Grid"], ["dots", "Dots"]];
+const tplName = (id?: Template) => TEMPLATES.find((t) => t.id === id)?.name ?? "Blank";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
@@ -36,7 +37,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <span class="size-val"></span>
       </div>
       <div class="ink-group favs"></div>
-      <div class="ink-group">
+      <div class="ink-group acts">
         <button data-act="ruler" title="Ruler (R)">${icon("ruler", 20)}</button>
         <button data-act="zoom" title="Zoom box for small writing (Z)">${icon("zoom", 20)}</button>
         <button data-pop="insert" title="Insert image, PDF, recognized text">${icon("plus", 20)}</button>
@@ -45,8 +46,9 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         <span class="sep"></span>
         <button data-act="undo" title="Undo (Ctrl+Z, or tap with two fingers)">${icon("undo", 20)}</button>
         <button data-act="redo" title="Redo (Ctrl+Shift+Z, or tap with three fingers)">${icon("redo", 20)}</button>
-        <button data-pop="menu" title="Page, input and export">${icon("more", 20)}</button>
+        <button data-pop="menu" title="Page, paper, pen and export">${icon("more", 20)}</button>
       </div>
+      <button class="ink-collapse" data-act="collapse" title="Collapse the toolbar" aria-label="Collapse the toolbar">${icon("collapse", 18)}</button>
     </div>
     <input type="file" class="file-img" accept="image/*" hidden>
     <input type="file" class="file-pdf" accept="application/pdf" hidden>`;
@@ -82,6 +84,8 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   let open: string | null = null;
   let slot: 1 | 2 = 1;
   let favHold = 0;
+  let menuTab: "page" | "paper" | "input" | "more" = "page";
+  let tplTarget = 0;
 
   const closePop = () => { open = null; pop.hidden = true; pop.innerHTML = ""; };
 
@@ -110,7 +114,15 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       p.favorites.map((f, i) => `<button class="fav" data-fav="${i}" title="${brushDef(f.brush).name} (hold to remove)"><i style="background:${f.color}; width:${Math.min(6 + f.size, 22)}px; height:${Math.min(6 + f.size, 22)}px"></i></button>`).join("") +
       `<button data-act="addfav" title="Save the current pen as a favorite">${icon("star", 18)}</button>`;
     bar.classList.toggle("locked", ed.locked);
+    const wasCollapsed = bar.classList.contains("collapsed");
+    bar.classList.toggle("collapsed", p.barCollapsed);
+    bar.dataset.size = p.barSize;
+    const cb = wrap.querySelector<HTMLElement>(".ink-collapse")!;
+    cb.innerHTML = icon(p.barCollapsed ? "uncollapse" : "collapse", 18);
+    cb.title = p.barCollapsed ? "Show the full toolbar" : "Collapse the toolbar";
+    if (wasCollapsed !== p.barCollapsed) docker?.place();
   }
+  const toggleCollapsed = () => { closePop(); ed.setPref("barCollapsed", !ed.prefs.barCollapsed); };
 
   size.addEventListener("input", () => {
     const t = ed.prefs.tool;
@@ -126,20 +138,20 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     const cur = ed.sheets[ed.layout === "paged" ? ed.currentSheet() : 0];
     const groups = [...new Set(FORMATS.map((f) => f.group))];
     const fmt = p.pageFormat;
-    return `<div class="pop-title">Page format</div>
-      <select data-fmt>${groups.map((g) => `<optgroup label="${g}">${FORMATS.filter((f) => f.group === g).map((f) =>
-        `<option value="${f.id}" ${f.id === fmt ? "selected" : ""}>${f.name}${f.id === "custom" ? "" : ` (${f.mm[0]} × ${f.mm[1]} mm)`}</option>`).join("")}</optgroup>`).join("")}</select>
-      ${fmt === "custom" ? `<div class="seg custom-mm"><label>W <input type="number" min="30" max="2000" value="${p.customMm[0]}" data-mm="0"> mm</label><label>H <input type="number" min="30" max="2000" value="${p.customMm[1]}" data-mm="1"> mm</label></div>` : ""}
-      <div class="seg"><button data-orient="p" class="${p.landscape ? "" : "on"}">${icon("portrait")} Portrait</button><button data-orient="l" class="${p.landscape ? "on" : ""}">${icon("landscape")} Landscape</button></div>
+    void groups;
+    return `<div class="pop-title">Page size</div>
+      ${formatTiles(fmt, p.landscape, p.customMm)}
+      ${fmt === "custom" ? `<div class="custom-mm"><label>Width <input type="number" min="30" max="2000" value="${p.customMm[0]}" data-mm="0"> mm</label><label>Height <input type="number" min="30" max="2000" value="${p.customMm[1]}" data-mm="1"> mm</label></div>` : ""}
+      <div class="segc"><button data-orient="p" class="${p.landscape ? "" : "on"}">${icon("portrait", 18)} Portrait</button><button data-orient="l" class="${p.landscape ? "on" : ""}">${icon("landscape", 18)} Landscape</button></div>
       ${ed.layout === "paged"
-        ? `<div class="seg"><button data-act="fmt-this">Apply to this page</button><button data-act="fmt-all">Apply to all pages</button></div>
-           <div class="note">This page: ${esc(cur ? formatName(cur) : "")}. New pages use the format above.</div>
-           <div class="pop-title">Scroll</div>
-           <div class="seg"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">${icon("flowV")} Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">${icon("flowH")} Horizontal</button></div>`
-        : `<div class="pop-title">Paper template</div><select data-endless-tpl>${templateOptions(cur?.template)}</select>
-           <div class="note">The page is ${esc(cur ? formatName(cur) : "")} wide and adds room below as you write. PDF export cuts it into pages of this format.</div>`}`;
+        ? `<div class="pop-title">Apply size to</div>
+           <div class="segc"><button data-act="fmt-this">This page</button><button data-act="fmt-all">All pages</button></div>
+           <div class="note">This page is ${esc(cur ? formatName(cur) : "")}. New pages use the size above.</div>
+           <div class="pop-title">Scroll direction</div>
+           <div class="segc"><button data-flow="vertical" class="${ed.flow === "vertical" ? "on" : ""}">${icon("flowV", 18)} Vertical</button><button data-flow="horizontal" class="${ed.flow === "horizontal" ? "on" : ""}">${icon("flowH", 18)} Horizontal</button></div>`
+        : `<div class="note">The page is ${esc(cur ? formatName(cur) : "")} wide and grows down as you write. It scrolls up and down only. PDF export cuts it into pages of this size.</div>`}`;
   };
-  const toggleRow = (key: string, on: boolean, label: string) => `<label class="row"><input type="checkbox" data-toggle="${key}" ${on ? "checked" : ""}> ${label}</label>`;
+  const toggleRow = (key: string, on: boolean, label: string, sub = "") => `<label class="row sw"><span>${label}${sub ? `<small>${sub}</small>` : ""}</span><input type="checkbox" class="switch" data-toggle="${key}" ${on ? "checked" : ""}></label>`;
 
   function render(kind: string) {
     const p = ed.prefs;
@@ -202,39 +214,62 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
           <button data-sheet-act="go" data-i="${i}" class="sthumb"><canvas data-sheet="${i}"></canvas><span>${i + 1}</span></button>
           <div class="sheet-btns">
             <small class="fmt">${esc(formatName(s))}</small>
-            <select data-sheet-tpl="${i}" ${s.pdf ? "disabled" : ""}>${templateOptions(s.template)}</select>
+            ${s.pdf ? "" : `<button class="tplbtn" data-sheet-act="tpl" data-i="${i}">${icon("pages", 15)}<span>${esc(tplName(s.template))}</span>${icon("right", 14)}</button>`}
             <div class="seg"><button data-sheet-act="up" data-i="${i}" title="Move up">${icon("up", 16)}</button><button data-sheet-act="down" data-i="${i}" title="Move down">${icon("down", 16)}</button><button data-sheet-act="add" data-i="${i}" title="Add a page after this one">${icon("plus", 16)}</button><button data-sheet-act="del" data-i="${i}" class="danger" title="Delete page">${icon("trash", 16)}</button></div>
           </div>
         </div>`).join("")}</div>
-        <div class="note">New pages: ${esc(FORMATS.find((f) => f.id === p.pageFormat)?.name ?? "A4")} ${p.landscape ? "landscape" : "portrait"}. Change it under More, Page layout.</div>`;
+        <div class="note">New pages: ${esc(FORMATS.find((f) => f.id === p.pageFormat)?.name ?? "A4")} ${p.landscape ? "landscape" : "portrait"}. Change it under More, Page.</div>`;
+    } else if (kind === "tplsheet") {
+      const s = ed.sheets[tplTarget];
+      html = `<div class="pop-head"><button class="backbtn" data-pop="sheets">${icon("back", 16)} Pages</button><b>Paper for page ${tplTarget + 1}</b></div>
+        ${templateTiles(s?.template, "data-sheettpl")}`;
     } else if (kind === "menu") {
-      html = `
-        <div class="pop-title">Page layout</div>
-        <div class="seg layouts">
-          <button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}">${icon("infinite", 22)}<b>Infinite canvas</b><small>No edges, any direction</small></button>
-          <button data-layout="endless" class="${ed.layout === "endless" ? "on" : ""}">${icon("endless", 22)}<b>Endless page</b><small>Page width, grows as you write</small></button>
-          <button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}">${icon("paged", 22)}<b>Pages</b><small>Separate sheets, PDF ready</small></button>
-        </div>
-        ${hasSheets(ed.document) ? pageSetupHtml() : ""}
-        ${ed.layout === "infinite" ? `<div class="pop-title">Background</div><div class="seg">${BGS.map(([id, n]) => `<button data-bg="${id}" class="${ed.bg === id ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
-        <div class="pop-title">Paper</div>
-        <div class="papers">${(Object.keys(PAPERS) as Paper[]).map((id) => `<button data-paper="${id}" class="${ed.paper === id ? "on" : ""}" title="${PAPERS[id].name}" aria-label="${PAPERS[id].name} paper"><i style="background:${PAPERS[id].bg}"></i><span>${PAPERS[id].name}</span></button>`).join("")}</div>
-        <div class="pop-title">Input</div>
-        ${toggleRow("fingerDraws", p.fingerDraws, "Finger draws (off: finger pans, pen draws)")}
-        ${toggleRow("holdSelect", p.holdSelect, "Circle and hold to select")}
-        ${toggleRow("holdLine", p.holdLine, "Hold at the end to straighten lines and shapes")}
-        ${toggleRow("squareCheck", p.squareCheck, "Draw a small square to make a checkbox")}
-        <label class="row">Smoothing <input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab></label>
-        <div class="seg"><button data-act="stylus">${icon("stylus")} Stylus, gestures and Pen Lab</button></div>
-        <div class="pop-title">View</div>
-        <div class="seg"><button data-act="zout">−</button><button data-act="zin">+</button><button data-act="z100">Reset</button><button data-act="fit">Fit</button></div>
-        <div class="pop-title">Page</div>
-        <div class="seg">
-          <button data-act="lock">${ed.locked ? `${icon("unlock")} Unlock page` : `${icon("lock")} Lock page`}</button>
-          <button data-act="paste" ${ed.clipboardSize ? "" : "disabled"}>Paste</button>
-          <button data-act="png">Export PNG</button><button data-act="pdfout">Export PDF</button>
-          <button data-act="clear" class="danger">Clear page</button></div>
-        <div class="note">Gestures: two-finger tap undoes, three-finger tap redoes, pinch zooms, one finger pans. Circle ink and hold to select. Two fingers on the ruler rotate it. Keys: P pen, E eraser, L lasso, S shape, T text, H pan, R ruler, Z zoom box, Space+drag pans, Ctrl+A selects all.</div>`;
+      const cur = ed.sheets[ed.layout === "paged" ? ed.currentSheet() : 0];
+      const tabs: [typeof menuTab, string][] = [["page", "Page"], ["paper", "Paper"], ["input", "Pen & touch"], ["more", "More"]];
+      html = `<div class="segc tabs" role="tablist">${tabs.map(([id, n]) => `<button role="tab" data-mtab="${id}" class="${menuTab === id ? "on" : ""}" aria-selected="${menuTab === id}">${n}</button>`).join("")}</div>`;
+      if (menuTab === "page") {
+        html += `<div class="pop-title">Layout</div>
+          <div class="layouts">
+            <button data-layout="paged" class="${ed.layout === "paged" ? "on" : ""}">${icon("paged", 24)}<b>Pages</b><small>Separate sheets</small></button>
+            <button data-layout="endless" class="${ed.layout === "endless" ? "on" : ""}">${icon("endless", 24)}<b>Endless</b><small>Scrolls down</small></button>
+            <button data-layout="infinite" class="${ed.layout === "infinite" ? "on" : ""}">${icon("infinite", 24)}<b>Infinite</b><small>Any direction</small></button>
+          </div>
+          ${hasSheets(ed.document) ? pageSetupHtml() : `<div class="note">The infinite canvas has no edges. Pick its background under Paper.</div>`}
+          <div class="pop-title">Zoom</div>
+          <div class="segc"><button data-act="zout" aria-label="Zoom out">−</button><button data-act="z100">Reset</button><button data-act="fit">Fit</button><button data-act="zin" aria-label="Zoom in">+</button></div>`;
+      } else if (menuTab === "paper") {
+        html += `<div class="pop-title">Color</div>${paperSwatches(ed.paper)}`;
+        if (ed.layout === "infinite") html += `<div class="pop-title">Background</div>${templateTiles(ed.bg as Template, "data-bg", ["blank", "ruled", "grid", "dots"])}`;
+        else {
+          html += `<div class="pop-title">${ed.layout === "paged" ? "Template for this page" : "Template"}</div>${templateTiles(cur?.template, "data-tpl")}`;
+          if (ed.layout === "paged" && ed.sheets.length > 1) html += `<div class="segc"><button data-act="tpl-all">Use ${esc(tplName(cur?.template))} on all pages</button></div>`;
+        }
+      } else if (menuTab === "input") {
+        html += `<div class="grp">
+            ${toggleRow("holdLine", p.holdLine, "Hold to make shapes", "Draw, then keep the pen still: lines go straight, loops become circles, boxes and triangles")}
+            ${toggleRow("squareCheck", p.squareCheck, "Small squares become checkboxes")}
+            ${toggleRow("fingerDraws", p.fingerDraws, "Finger draws", "Off: one finger scrolls and only the pen draws")}
+          </div>
+          <div class="pop-title">Circle something and hold</div>
+          <div class="segc"><button data-loop="shape" class="${p.loopHold === "shape" ? "on" : ""}">Makes a shape</button><button data-loop="select" class="${p.loopHold === "select" ? "on" : ""}">Selects it</button></div>
+          <div class="note">${p.loopHold === "shape" ? "If the loop goes around ink, a Select instead button shows up for a few seconds. The Lasso tool always selects." : "Loops you hold select what is inside. Hold other strokes to clean them up."}</div>
+          <div class="pop-title">Smoothing</div>
+          <label class="row slider"><small>Raw</small><input type="range" min="0" max="0.8" step="0.05" value="${p.stabilizer}" data-stab><small>Smooth</small></label>
+          <button class="rowbtn" data-act="stylus">${icon("stylus", 18)}<span>Pen buttons, gestures and Pen Lab</span>${icon("right", 16)}</button>`;
+      } else {
+        html += `<div class="pop-title">Toolbar size</div>
+          <div class="segc">${(["s", "m", "l"] as const).map((z) => `<button data-barsize="${z}" class="${p.barSize === z ? "on" : ""}">${z === "s" ? "Small" : z === "m" ? "Medium" : "Large"}</button>`).join("")}</div>
+          <button class="rowbtn" data-act="collapse">${icon(p.barCollapsed ? "uncollapse" : "collapse", 18)}<span>${p.barCollapsed ? "Show the full toolbar" : "Collapse the toolbar"}</span></button>
+          <div class="pop-title">Page</div>
+          <div class="grp list">
+            <button class="rowbtn" data-act="lock">${icon(ed.locked ? "unlock" : "lock", 18)}<span>${ed.locked ? "Unlock page" : "Lock page"}</span></button>
+            <button class="rowbtn" data-act="paste" ${ed.clipboardSize ? "" : "disabled"}>${icon("copy", 18)}<span>Paste</span></button>
+            <button class="rowbtn" data-act="png">${icon("image", 18)}<span>Export image</span></button>
+            <button class="rowbtn" data-act="pdfout">${icon("file", 18)}<span>Export PDF</span></button>
+            <button class="rowbtn danger" data-act="clear">${icon("trash", 18)}<span>Clear page</span></button>
+          </div>
+          <div class="note">Two-finger tap undoes, three-finger tap redoes, pinch zooms. Keys: P pen, E eraser, L lasso, S shape, T text, H pan, R ruler, Z zoom box.</div>`;
+      }
     }
     pop.innerHTML = html;
     pop.hidden = false;
@@ -251,6 +286,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
         drawStroke(ctx, sampleStroke(id, dark && col === "#14213d" ? "#ffffff" : col, p.color2, Math.min(d.size, 11), 130, 28), { scale: 2, dark });
       });
     }
+    if (kind === "menu" || kind === "tplsheet") drawTemplateTiles(pop, ed.paper);
     if (kind === "sheets") {
       pop.querySelectorAll<HTMLCanvasElement>("canvas[data-sheet]").forEach((c) => {
         const i = +c.dataset.sheet!;
@@ -300,7 +336,22 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (t === "sticky") toggle("stickies");
       else if (t === "eraser") was ? toggle("eraser") : closePop();
       else closePop();
-    } else if (d.pop) toggle(d.pop);
+    } else if (d.pop) { if (el.classList.contains("backbtn")) { open = d.pop; render(d.pop); } else toggle(d.pop); }
+    else if (d.mtab) { menuTab = d.mtab as typeof menuTab; render("menu"); pop.scrollTop = 0; }
+    else if (d.fmt) {
+      ed.setPref("pageFormat", d.fmt);
+      if (ed.layout === "endless") ed.setSheetFormat(-1, d.fmt, ed.prefs.landscape);
+      rerender();
+    }
+    else if (d.tpl) {
+      const t = d.tpl as Template;
+      if (ed.layout === "paged") ed.setSheetTemplate(ed.currentSheet(), t);
+      else { ed.setSheetTemplate(0, t); ed.setPref("pageTemplate", t); }
+      rerender();
+    }
+    else if (d.sheettpl) { ed.setSheetTemplate(tplTarget, d.sheettpl as Template); open = "sheets"; render("sheets"); }
+    else if (d.loop) { ed.setPref("loopHold", d.loop as "shape"); rerender(); }
+    else if (d.barsize) { ed.setPref("barSize", d.barsize as "m"); docker?.place(); rerender(); }
     else if (d.fav) {
       if (favHold === -1) { favHold = 0; return; }
       ed.useFavorite(+d.fav);
@@ -340,6 +391,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       const i = +d.i!;
       const a = d.sheetAct;
       if (a === "go") { ed.jumpToSheet(i); closePop(); return; }
+      if (a === "tpl") { tplTarget = i; open = "tplsheet"; render("tplsheet"); return; }
       if (a === "up") ed.moveSheet(i, -1);
       else if (a === "down") ed.moveSheet(i, 1);
       else if (a === "add") {
@@ -353,6 +405,8 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
       else if (a === "ruler") ed.toggleRuler();
       else if (a === "zoom") ed.toggleZoom();
       else if (a === "addfav") ed.addFavorite();
+      else if (a === "collapse") toggleCollapsed();
+      else if (a === "tpl-all") { const t = ed.sheets[ed.currentSheet()]?.template ?? "blank"; ed.sheets.forEach((_, k) => ed.setSheetTemplate(k, t)); ed.toast("Applied to all pages"); rerender(); }
       else if (a === "addlayer") { ed.addLayer(); rerender(); }
       else if (a === "zin") ed.zoomBy(1.25);
       else if (a === "zout") ed.zoomBy(0.8);
@@ -373,13 +427,7 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
   });
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLSelectElement;
-    if (el.dataset.sheetTpl) { ed.setSheetTemplate(+el.dataset.sheetTpl, el.value as Template); rerender(); }
-    else if (el.dataset.endlessTpl !== undefined) { ed.setSheetTemplate(0, el.value as Template); ed.setPref("pageTemplate", el.value as Template); }
-    else if (el.dataset.fmt !== undefined) {
-      ed.setPref("pageFormat", el.value);
-      if (ed.layout === "endless") ed.setSheetFormat(-1, el.value, ed.prefs.landscape);
-      rerender();
-    } else if (el.dataset.mm !== undefined) {
+    if (el.dataset.mm !== undefined) {
       const mm = ed.prefs.customMm.slice() as [number, number];
       mm[+el.dataset.mm] = Math.min(2000, Math.max(30, +el.value || 30));
       ed.setPref("customMm", mm);
@@ -416,5 +464,5 @@ export function buildToolbar(root: HTMLElement, ed: InkEditor): Toolbar {
     }
   });
 
-  return { sync, closePop, openLayersFor: () => { open = "layers"; render("layers"); } };
+  return { sync, closePop, toggleCollapsed, openLayersFor: () => { open = "layers"; render("layers"); } };
 }

@@ -17,7 +17,9 @@ npm test         # unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
-## Status (v0.9)
+## Status (v1.0)
+
+- **v1.0**: hold a stroke to clean it into a shape (closed loops become circles, rectangles and polygons; open strokes become straight lines or polylines; a loop around ink offers "Select instead"), endless pages scroll up and down only, smoother infinite canvas (overscan, coalesced redraws, momentum), lower pen latency (desynchronized canvas, predicted tip), collapsible and resizable toolbar, a redesigned quick tools ring, Apple-style paper size, color and template pickers, more pen button commands (including a hover click), full screen (Always, While writing, Off, plus a per-page full screen button), and organizing tools: sort, cards/grid/compact views, color labels with a filter, multi-select (move, pin, label, trash) and duplicate.
 
 - **Organization**: nested folders, notebooks with colors and cover styles, loose pages anywhere, move, rename, pin (with a Pinned view), trash and restore, `#tags` in text notes. On phones the side panel opens from the ☰ button.
 - **Pages**: Markdown text notes with checklists and RTL, and ink pages in three layouts, switchable any time from ⋯ (content moves with its page, and undo reverts a switch):

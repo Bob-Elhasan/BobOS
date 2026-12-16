@@ -41,6 +41,7 @@ export function cleanUp(r: Recognized, t: Template): Stroke | null {
   if (!r) return null;
   if (r.kind === "line") return shapeStroke("line", r.a, r.b, t);
   if (r.kind === "poly") return polyStroke(r.pts, t, true);
+  if (r.kind === "polyline") return polyStroke(r.pts, t, false);
   return shapeStroke(r.kind, { x: r.box.x0, y: r.box.y0 }, { x: r.box.x1, y: r.box.y1 }, t);
 }
 

@@ -206,3 +206,133 @@
 .sticky-colors button:active i { transform: scale(0.92); }
 .sticky-colors button.on { background: var(--accent-soft); }
 .sticky-colors button.on i { transform: rotate(-4deg) translateY(-2px); }
+
+/* ================= v1.0: Apple HIG pass ================= */
+/* Toolbar sizes: Small, Medium, Large. Icons and targets scale together. */
+.ink-bar { --tb: 40px; --ti: 20px; gap: 2px 10px; border-radius: calc(var(--tb) * 0.45 + 4px); }
+.ink-bar[data-size="s"] { --tb: 34px; --ti: 17px; }
+.ink-bar[data-size="l"] { --tb: 50px; --ti: 25px; }
+.ink-bar button { min-height: var(--tb); min-width: var(--tb); border-radius: calc(var(--tb) * 0.3); transition: background-color 0.15s var(--ease), transform 0.12s var(--ease); }
+.ink-bar button:active:not(:disabled) { transform: scale(0.92); }
+.ink-bar button svg { width: var(--ti); height: var(--ti); }
+.ink-bar .tools button.on, .ink-bar button.on { background: var(--accent); color: #fff; box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 70%, transparent); }
+.ink-bar .swatch-btn .sw { width: calc(var(--ti) + 4px); height: calc(var(--ti) + 4px); }
+.ink-bar[data-size="l"] .size { width: 130px; }
+.ink-bar[data-size="s"] .size { width: 84px; }
+.ink-collapse { color: var(--faint) !important; min-width: calc(var(--tb) * 0.8) !important; padding: 0 !important; }
+.ink-bar.vert .ink-collapse svg { transform: rotate(-90deg); }
+
+/* Collapsed: a small pill with the grip, the tool in use, its color, undo, and the expand chevron. */
+.ink-bar.collapsed { gap: 2px; flex-wrap: nowrap; }
+.ink-bar.collapsed .tools button:not(.on), .ink-bar.collapsed .favs, .ink-bar.collapsed .size, .ink-bar.collapsed .size-val,
+.ink-bar.collapsed .acts > :not([data-act="undo"]), .ink-bar.collapsed .lbl { display: none !important; }
+.ink-bar.collapsed .ink-collapse { color: var(--accent) !important; }
+
+/* Popovers: grouped like iOS settings. */
+.ink-pop { width: min(460px, calc(100% - 24px)); padding: 12px; gap: 8px; border-radius: 22px; scrollbar-width: none; }
+.ink-pop::-webkit-scrollbar { display: none; }
+.ink-pop .pop-title { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--dim); margin: 8px 4px 0; }
+.ink-pop .note { padding: 0 4px; font-size: 12.5px; }
+.ink-pop .row.sw { justify-content: space-between; gap: 14px; padding: 10px 14px; min-height: 48px; cursor: pointer; }
+.ink-pop .row.sw > span { display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; font-weight: 500; }
+.ink-pop .row.sw small { font-size: 12px; color: var(--dim); font-weight: 400; line-height: 1.35; }
+.ink-pop .grp { display: flex; flex-direction: column; background: rgba(118, 118, 128, 0.08); border-radius: 14px; overflow: hidden; }
+.ink-pop .grp > * + * { border-top: 0.5px solid rgba(60, 60, 67, 0.16); }
+.ink-pop .grp.list .rowbtn { border-radius: 0; background: transparent; }
+.ink-pop .slider { padding: 4px 6px; gap: 10px; }
+.ink-pop .slider small { color: var(--dim); font-size: 12px; }
+
+/* iOS switch */
+input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 51px !important; height: 31px !important; border-radius: 999px; background: rgba(120, 120, 128, 0.24); position: relative; cursor: pointer; transition: background-color 0.22s var(--ease); margin: 0; }
+input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16); transition: transform 0.25s cubic-bezier(0.3, 1.3, 0.5, 1); }
+input.switch:checked { background: #34c759; }
+input.switch:checked::after { transform: translateX(20px); }
+
+/* Segmented control */
+.segc { display: flex; padding: 2px; gap: 2px; border-radius: 10px; background: rgba(118, 118, 128, 0.12); }
+.segc button { flex: 1; min-height: 34px; min-width: 0; padding: 0 8px; gap: 6px; border-radius: 8px; background: transparent; font-size: 13.5px; font-weight: 550; color: inherit; white-space: nowrap; }
+.segc button.on { background: #fff; color: var(--ink); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); }
+.segc.tabs { position: sticky; top: -12px; z-index: 2; margin: -2px -2px 4px; }
+.segc.tabs button { min-height: 32px; }
+
+.rowbtn { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; background: rgba(118, 118, 128, 0.08); font-size: 14.5px; font-weight: 500; color: inherit; text-align: start; }
+.rowbtn span { flex: 1; }
+.rowbtn svg:last-child:not(:first-child) { color: var(--faint); }
+.rowbtn:active { background: rgba(118, 118, 128, 0.18); }
+.rowbtn.danger { color: var(--danger); }
+.rowbtn:disabled { opacity: 0.4; }
+
+.ink-pop .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ink-pop .layouts button { flex-direction: column; gap: 4px; padding: 12px 6px 10px; min-height: 0; border-radius: 14px; background: rgba(118, 118, 128, 0.08); color: inherit; }
+.ink-pop .layouts button small { font-size: 11.5px; color: var(--dim); font-weight: 450; }
+.ink-pop .layouts button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.ink-pop .layouts button.on small { color: var(--accent); opacity: 0.8; }
+.pop-head { display: flex; align-items: center; gap: 8px; }
+.pop-head b { font-size: 15px; }
+.backbtn { min-height: 34px; padding: 0 10px 0 6px; gap: 4px; background: transparent; color: var(--accent); font-weight: 550; }
+.custom-mm { display: flex; gap: 10px; }
+.custom-mm label { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.custom-mm input { flex: 1; min-width: 0; }
+
+/* Pickers: sizes, paper colors, templates */
+.pk-group { display: flex; flex-direction: column; gap: 6px; }
+.pk-label { font-size: 11.5px; font-weight: 600; color: var(--faint); margin: 4px 4px 0; }
+.pk-formats { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.pk-fmt { flex-direction: column; gap: 2px; padding: 8px 4px; min-height: 0; border-radius: 12px; background: transparent; color: inherit; }
+.pk-fmt .pk-sheet { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 4px; }
+.pk-fmt .pk-sheet i { display: block; background: #fff; border-radius: 3px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(15, 23, 42, 0.14); transition: transform 0.2s var(--ease); }
+.pk-fmt b { font-size: 12.5px; font-weight: 600; line-height: 1.2; text-align: center; }
+.pk-fmt small { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pk-fmt:active .pk-sheet i { transform: scale(0.92); }
+.pk-fmt.on { background: var(--accent-soft); color: var(--accent); }
+.pk-fmt.on .pk-sheet i { box-shadow: 0 0 0 2px var(--accent), 0 4px 10px -2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.pk-papers { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px 6px; }
+.pk-paper { flex-direction: column; gap: 6px; padding: 6px 0; min-height: 0; background: transparent; color: inherit; border-radius: 12px; }
+.pk-paper i { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(15, 23, 42, 0.12); transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease); }
+.pk-paper span { font-size: 11.5px; font-weight: 500; color: var(--dim); }
+.pk-paper:active i { transform: scale(0.9); }
+.pk-paper.on i { box-shadow: 0 0 0 2.5px var(--surface, #fff), 0 0 0 4.5px var(--accent); }
+.pk-paper.on span { color: var(--accent); font-weight: 600; }
+.pk-tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
+.pk-tpl { flex-direction: column; gap: 6px; padding: 0; min-height: 0; background: transparent; color: inherit; }
+.pk-tpl canvas { width: 100%; max-width: 78px; aspect-ratio: 104 / 136; height: auto; border-radius: 6px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 2px 8px -2px rgba(15, 23, 42, 0.2); transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease); }
+.pk-tpl span { font-size: 11.5px; font-weight: 500; color: var(--dim); text-align: center; line-height: 1.2; }
+.pk-tpl:active canvas { transform: scale(0.94); }
+.pk-tpl.on canvas { box-shadow: 0 0 0 2.5px var(--accent), 0 6px 14px -4px color-mix(in srgb, var(--accent) 45%, transparent); }
+.pk-tpl.on span { color: var(--accent); font-weight: 600; }
+.tplbtn { justify-content: flex-start; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 9px; background: rgba(118, 118, 128, 0.1); font-size: 13px; font-weight: 500; color: inherit; }
+.tplbtn span { flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Quick tools ring: a frosted disc around the pen tip */
+.ink-ring .ring-disc { position: absolute; left: 0; top: 0; width: 228px; height: 228px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(248, 249, 251, 0.72); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.1), 0 24px 60px -18px rgba(15, 23, 42, 0.45); animation: ring-in 0.22s cubic-bezier(0.3, 1.25, 0.5, 1) both; }
+.ink-ring .ring-hub { width: 92px; height: 92px; background: transparent !important; border: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.ink-ring .ring-label { font-size: 12px; font-weight: 600; color: var(--dim); text-align: center; line-height: 1.2; }
+.ink-ring button { width: 50px; height: 50px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); border: 0; animation: ring-in 0.24s cubic-bezier(0.3, 1.3, 0.5, 1) both; transition: transform 0.14s var(--ease), background-color 0.14s; }
+.ink-ring button svg { width: 22px; height: 22px; }
+.ink-ring button i { width: 24px; height: 24px; }
+.ink-ring button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.ink-ring button.hot, .ink-ring button:hover { transform: translate(-50%, -50%) scale(1.16); }
+.ink.dark .ink-ring .ring-disc, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-ring .ring-disc { background: rgba(30, 33, 40, 0.74); }
+.ink.dark .ink-ring button, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-ring button { background: rgba(58, 62, 72, 0.92); }
+
+/* "Select instead" chip after a loop becomes a shape */
+.ink-chip { position: absolute; z-index: 6; min-height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+  background: rgba(24, 28, 36, 0.86); color: #fff; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.45); animation: pop-in 0.18s var(--ease); }
+
+/* Dark chrome for the new controls */
+:root:is([data-theme="dark"],[data-theme="black"]) .segc button.on, .ink.dark .segc button.on { background: #636366; color: #fff; }
+:root:is([data-theme="dark"],[data-theme="black"]) .ink-pop .grp > * + * { border-top-color: rgba(255, 255, 255, 0.1); }
+:root:is([data-theme="dark"],[data-theme="black"]) .pk-fmt .pk-sheet i { background: #e8e8ec; }
+:root:is([data-theme="dark"],[data-theme="black"]) .pk-paper.on i, .ink.dark .pk-paper.on i { box-shadow: 0 0 0 2.5px #1c1f26, 0 0 0 4.5px var(--accent); }
+.ink.dark .ink-pop .rowbtn, .ink.dark .ink-pop .layouts button:not(.on), :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop .rowbtn, :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop .layouts button:not(.on) { background-color: rgba(255, 255, 255, 0.07); }
+.ink.dark .ink-pop .segc button:not(.on), :root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop .segc button:not(.on),
+.ink.dark .ink-pop .pk-fmt:not(.on), .ink.dark .ink-pop .pk-paper, .ink.dark .ink-pop .pk-tpl,
+:root:is([data-theme="dark"],[data-theme="black"]) .ink .ink-pop :is(.pk-fmt:not(.on), .pk-paper, .pk-tpl) { background-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .ink-ring .ring-disc, .ink-ring button, .ink-chip { animation: none; } input.switch::after { transition: none; } }
+.pk-tpl, .pk-tpl.on, .pk-paper, .pk-paper.on { background: transparent !important; box-shadow: none !important; }
+.pk-tpls { align-items: start; }
+.pk-tpl { justify-content: flex-start; }
+.pk-tpl span { min-height: 2.4em; }

@@ -4,6 +4,7 @@
 import { allDayAt, remindersOn, setAllDayAt, setRemindersOn } from "./tasks/reminders";
 import { quickKind, setQuickKind, type QuickKind } from "./quick";
 import { pinWidget } from "./widget";
+import { fullPref, setFullPref, type FullPref } from "./screen";
 import { darkPaper, setDarkPaper, setThemePref, themePref, type ThemePref } from "./theme";
 import { icon } from "./icons";
 import { sheet } from "./dialogs";
@@ -157,6 +158,10 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
             <span class="tprev tp-${id}"><i></i><i></i><i></i></span><b>${label}</b></button>`).join("")}</div>
         <p class="hint">System follows the tablet's light or dark setting. Black uses true black, which saves battery on OLED screens.</p>
         <label class="row"><input type="checkbox" data-darkpaper ${darkPaper() ? "checked" : ""}> New ink pages use black paper while the app is dark</label>
+        <h5 class="subh">Full screen</h5>
+        <div class="segc" role="radiogroup" aria-label="Full screen">${([["always", "Always"], ["writing", "While writing"], ["off", "Off"]] as const).map(([id, label]) =>
+          `<button role="radio" aria-checked="${fullPref() === id}" class="${fullPref() === id ? "on" : ""}" data-full-pick="${id}">${label}</button>`).join("")}</div>
+        <p class="hint">Hides the tablet's status and navigation bars. Swipe in from the top or bottom edge to see them for a moment.</p>
       </div>
       <div class="sec">
         <h4>Google Drive for <span class="sp-name" style="color:${sp.color}">${esc(sp.name)}</span></h4>
@@ -271,6 +276,7 @@ export function openSettings(changed: () => void, spaces: SpaceHooks) {
       try { await downloadModel(l); dispatchEvent(new Event("bw-reindex")); } catch (err) { b.textContent = `Failed: ${(err as Error).message}`; return; }
       return void models();
     }
+    if (b?.dataset.fullPick) { setFullPref(b.dataset.fullPick as FullPref); return draw(); }
     if (b?.dataset.themePick) { setThemePref(b.dataset.themePick as ThemePref); return draw(); }
     if (b?.dataset.sw) { await spaces.switchTo(b.dataset.sw); return draw(); }
     if (b?.dataset.ren) {

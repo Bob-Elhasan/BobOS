@@ -18,11 +18,12 @@ import { askPageSetup } from "./pagesetup";
 import { accountOf, openSettings, resetSyncInfo, runSync, startAutoSync, syncInfo, whenSyncIdle, type SpaceHooks } from "./settings";
 import { fileName, pdfOf } from "./share/exporter";
 import { openStylus } from "./stylus-ui";
-import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell } from "./dialogs";
+import { ask, askText, busy, choose, chooseTiles, closeTop, sheet, tell, toast } from "./dialogs";
 import type { Folder, Note, Notebook } from "./types";
 import { completeLink, firstLine, openLinkAt, sameTitle, snippet, suggestTitles, wikiLinks } from "./smart/links";
 import { Indexer } from "./smart/indexer";
 import { applyTheme, darkPaper, isDark, watchSystemTheme } from "./theme";
+import { clearForced, initScreen, setWriting, toggleFull, isFull } from "./screen";
 import { completeTask, formatFields, parseQuick, removeTask, tasksIn, updateTask, ymd, type Quick, type Repeat, type TaskFields } from "./tasks/parse";
 import { listHtml as tasksListHtml, quickChips, sheetHtml as taskSheetHtml, grouped, type ListedTask, type TaskView } from "./tasks/view";
 import { onReminderTap, schedule as scheduleReminders, upcoming } from "./tasks/reminders";
@@ -40,10 +41,29 @@ const state = {
   activeId: null as string | null,
   preview: false,
   focus: false,
+  full: false,
   tapes: false,
   /** Page shown beside the active one (wide screens). */
   splitId: null as string | null,
+  /** Pages picked in select mode (null when not selecting). */
+  sel: null as Set<string> | null,
+  /** Show only pages with this color label. */
+  label: null as string | null,
 };
+
+/* ---------- organizing: sort, view, labels ---------- */
+type SortBy = "edited" | "created" | "title";
+type ViewMode = "cards" | "grid" | "compact";
+const LABELS = [["red", "Red", "#ff3b30"], ["orange", "Orange", "#ff9500"], ["yellow", "Yellow", "#ffcc00"], ["green", "Green", "#34c759"], ["blue", "Blue", "#007aff"], ["purple", "Purple", "#af52de"], ["gray", "Gray", "#8e8e93"]] as const;
+const labelColor = (l?: string) => LABELS.find((x) => x[0] === l)?.[2];
+const sortBy = (): SortBy => { const v = localStorage.getItem("bobbywriter.sort"); return v === "created" || v === "title" ? v : "edited"; };
+const viewMode = (): ViewMode => { const v = localStorage.getItem("bobbywriter.view"); return v === "grid" || v === "compact" ? v : "cards"; };
+const sortPages = (a: Note, b: Note) => {
+  const by = sortBy();
+  return Number(b.pinned) - Number(a.pinned) ||
+    (by === "title" ? pageTitle(a).localeCompare(pageTitle(b), undefined, { numeric: true, sensitivity: "base" }) : by === "created" ? b.createdAt - a.createdAt : b.updatedAt - a.updatedAt);
+};
+const byLabel = (n: Note) => !state.label || n.label === state.label;
 
 const COVERS = [
   ["plain", "Plain"], ["leather", "Leather"], ["linen", "Linen"], ["dots", "Polka dots"], ["stripes", "Stripes"], ["grid", "Graph"],
@@ -269,6 +289,32 @@ function openTaskSheet(key: string) {
   });
 }
 
+/* ---------- full screen: just the page ---------- */
+function setFull(on: boolean) {
+  if (!state.activeId) on = false;
+  state.full = on;
+  // Full screen also hides Android's bars, whatever the general setting says.
+  if (on !== isFull()) toggleFull();
+  if (!on) clearForced();
+  render(["bar"]);
+  window.dispatchEvent(new Event("resize"));
+}
+function syncFullPill() {
+  let pill = document.getElementById("fullpill");
+  if (state.full && state.activeId) {
+    if (!pill) {
+      pill = document.createElement("button");
+      pill.id = "fullpill";
+      pill.className = "fullpill";
+      (pill as HTMLButtonElement).type = "button";
+      pill.title = "Leave full screen";
+      pill.innerHTML = `${icon("shrink", 16)}<span>Done</span>`;
+      pill.addEventListener("click", () => setFull(false));
+      document.body.append(pill);
+    }
+  } else pill?.remove();
+}
+
 /* ---------- focus timer ---------- */
 function focusPill(): string {
   const f = focusState();
@@ -372,8 +418,11 @@ function pageCard(n: Note, showWhere: boolean): string {
     n.kind === "ink"
       ? `<img class="thumb" alt="" src="${inkThumb(n.id + ":" + n.updatedAt, normalizeInk(n.ink))}">`
       : `<span class="prev" dir="auto">${esc(n.body.split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim().slice(0, 110))}</span>`;
-  return `<div class="card${n.id === state.activeId ? " on" : ""}" data-open="${n.id}" role="button" tabindex="0">
-      <div class="ctext"><strong dir="auto">${esc(pageTitle(n))}<span class="badges">${n.pinned ? icon("pin", 14) : ""}${n.audio?.length ? icon("mic", 14) : ""}</span></strong>${visual}${matchHtml(n)}
+  const lc = labelColor(n.label);
+  const picked = state.sel?.has(n.id);
+  return `<div class="card page${n.id === state.activeId && !state.sel ? " on" : ""}${picked ? " picked" : ""}" data-open="${n.id}" role="button" tabindex="0"${state.sel ? ` aria-pressed="${!!picked}"` : ""}>
+      ${state.sel ? `<i class="pick" aria-hidden="true">${picked ? icon("check", 14) : ""}</i>` : ""}
+      <div class="ctext"><strong dir="auto">${lc ? `<i class="ldot" style="background:${lc}" title="${LABELS.find((x) => x[0] === n.label)![1]} label"></i>` : ""}${esc(pageTitle(n))}<span class="badges">${n.pinned ? icon("pin", 14) : ""}${n.audio?.length ? icon("mic", 14) : ""}</span></strong>${visual}${matchHtml(n)}
       <small>${where ? esc(where) + " · " : ""}${new Date(n.updatedAt).toLocaleDateString()}</small></div>
       <button class="dots" data-menu="page:${n.id}" title="More">${icon("more")}</button></div>`;
 }
@@ -519,15 +568,31 @@ function listHtml(): string {
   let cards = "";
   let flat: Note[] | null = null;
   if (q || state.tag) {
-    flat = livePages().filter((n) => (!q || searchText(n).includes(q)) && (!state.tag || (n.kind === "text" && extractTags(n.body).includes(state.tag)))).sort(sortRecent);
-  } else if (s.kind === "all") flat = livePages().sort(sortRecent);
-  else if (s.kind === "pinned") flat = livePages().filter((n) => n.pinned).sort(sortRecent);
+    flat = livePages().filter((n) => (!q || searchText(n).includes(q)) && (!state.tag || (n.kind === "text" && extractTags(n.body).includes(state.tag))) && byLabel(n)).sort(sortPages);
+  } else if (s.kind === "all") flat = livePages().filter(byLabel).sort(sortPages);
+  else if (s.kind === "pinned") flat = livePages().filter((n) => n.pinned && byLabel(n)).sort(sortPages);
   else if (s.kind === "trash") flat = trashed().sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   if (flat) cards = flat.map((n) => pageCard(n, true)).join("");
-  else if (s.kind === "notebook") cards = pagesOf(s.id).map((n) => pageCard(n, false)).join("");
+  else if (s.kind === "notebook") cards = pagesOf(s.id).filter(byLabel).map((n) => pageCard(n, false)).join("");
   else if (s.kind === "folder") {
-    cards = childFolders(s.id).map(folderCard).join("") + notebooksIn(s.id).map(notebookCard).join("") + loosePages(s.id).sort(sortRecent).map((n) => pageCard(n, false)).join("");
+    cards = (state.label ? "" : childFolders(s.id).map(folderCard).join("") + notebooksIn(s.id).map(notebookCard).join("")) + loosePages(s.id).filter(byLabel).sort(sortPages).map((n) => pageCard(n, false)).join("");
   }
+  const organize = s.kind !== "trash";
+  const used = new Set(livePages().map((n) => n.label).filter(Boolean));
+  const chips = organize && (used.size || state.label) ? `<div class="lchips" role="radiogroup" aria-label="Filter by label">
+      <button role="radio" aria-checked="${!state.label}" class="lchip${state.label ? "" : " on"}" data-label-filter="">All</button>
+      ${LABELS.filter(([id]) => used.has(id) || state.label === id).map(([id, name, c]) => `<button role="radio" aria-checked="${state.label === id}" class="lchip${state.label === id ? " on" : ""}" data-label-filter="${id}" style="--lc:${c}"><i></i>${name}</button>`).join("")}</div>` : "";
+  const tools = organize ? `<span class="crumb-acts">
+      <button class="icon-btn${state.sel ? " on" : ""}" id="selmode" title="${state.sel ? "Stop selecting" : "Select pages"}">${icon("select", 18)}</button>
+      <button class="icon-btn" id="viewopts" title="Sort and view">${icon("sort", 18)}</button></span>` : "";
+  const sel = state.sel;
+  const selbar = sel ? `<div class="selbar" role="toolbar" aria-label="Selected pages">
+      <div class="selhead"><b>${sel.size ? `${sel.size} selected` : "Tap pages to select"}</b><button data-sel="all" class="link">Select all</button><button data-sel="done" class="primary">Done</button></div>
+      <div class="selacts">
+      <button data-sel="move" ${sel.size ? "" : "disabled"}>${icon("moveTo", 20)}<span>Move</span></button>
+      <button data-sel="pin" ${sel.size ? "" : "disabled"}>${icon("pin", 20)}<span>Pin</span></button>
+      <button data-sel="label" ${sel.size ? "" : "disabled"}>${icon("label", 20)}<span>Label</span></button>
+      <button data-sel="trash" class="danger" ${sel.size ? "" : "disabled"}>${icon("trash", 20)}<span>Trash</span></button></div></div>` : "";
   const up = parentScope();
   const sub = s.kind === "folder" ? path(s.id) : s.kind === "notebook" ? `Notebook in ${path(notebookOf(s.id)?.folderId ?? null)}` : "";
   return `
@@ -537,9 +602,11 @@ function listHtml(): string {
       <input id="search" type="search" dir="auto" placeholder="Search all pages" value="${esc(state.query)}" />
       ${s.kind === "trash" ? '<button class="danger" id="empty-trash">Empty</button>' : `<button class="icon-btn quickbtn" id="quicknote" title="Quick note (Ctrl+Shift+N)" aria-label="Quick note">${icon("quick", 18)}</button><button class="primary" id="new" title="New (Ctrl+N)">${icon("plus", 16)}<span>New</span></button>`}
     </div>
-    <div class="crumb"><strong>${esc(scopeTitle())}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>
+    <div class="crumb"><div><strong>${esc(scopeTitle())}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>${tools}</div>
+    ${chips}
     ${flat ? "" : s.kind === "folder" ? tabsHtml(s.id, null) : s.kind === "notebook" ? tabsHtml(notebookOf(s.id)?.folderId ?? null, s.id) : ""}
-    <div class="cards">${cards || '<div class="empty">Nothing here yet.<br>Tap + New to start.</div>'}</div>`;
+    <div class="cards v-${viewMode()}${sel ? " selecting" : ""}">${cards || (state.label ? '<div class="empty">No pages with this label here.</div>' : '<div class="empty">Nothing here yet.<br>Tap + New to start.</div>')}</div>
+    ${selbar}`;
 }
 
 /* ---------- editor ---------- */
@@ -557,7 +624,8 @@ function editorBarHtml(): string {
     <button id="rec" class="${rec.recording ? "rec-on" : ""}" title="${rec.recording ? "Stop recording" : "Record audio"}">${rec.recording ? `${icon("stop", 16)}<span>${fmtTime(rec.elapsed)}</span>` : icon("mic")}</button>
     ${n.audio?.length ? `<button id="tapes" class="${state.tapes ? "on" : ""}" title="Recordings">${icon("headphones")}<span>${n.audio.length}</span></button>` : ""}
     <button id="split" class="icon-btn wide-only ${state.splitId ? "on" : ""}" title="${state.splitId ? "Close split view" : "Split view: open a second page beside this one"}">${icon("split")}</button>
-    <button id="focus" class="icon-btn ${state.focus ? "on" : ""}" title="Focus: hide the side panels">${icon("expand")}</button>
+    <button id="focus" class="icon-btn wide-only ${state.focus ? "on" : ""}" title="Focus: hide the side panels">${icon("sidebar")}</button>
+    <button id="fullbtn" class="icon-btn" title="Full screen: just the page">${icon("expand")}</button>
     <button id="share" class="icon-btn" title="Share as PDF">${icon("share")}</button>
     <button id="move" class="icon-btn" title="Move to a notebook or folder">${icon("folder")}</button>
     <button id="pin" class="icon-btn ${n.pinned ? "on" : ""}" title="${n.pinned ? "Unpin" : "Pin"}">${icon("pin")}</button>
@@ -683,7 +751,11 @@ function render(parts: Part[] = ["side", "list", "bar", "body"]) {
   }
   const shell = root.firstElementChild as HTMLElement;
   shell.classList.toggle("has-note", !!state.activeId);
-  shell.classList.toggle("focus", (state.focus || !!splitPage()) && !!state.activeId);
+  shell.classList.toggle("focus", (state.focus || state.full || !!splitPage()) && !!state.activeId);
+  shell.classList.toggle("full", state.full && !!state.activeId);
+  setWriting(!!state.activeId);
+  if (!state.activeId && state.full) { state.full = false; clearForced(); }
+  syncFullPill();
   shell.classList.toggle("split", !!splitPage() && !!state.activeId);
   const has = (p: Part) => parts.includes(p);
   if (has("side")) document.getElementById("side")!.innerHTML = sidebarHtml();
@@ -872,6 +944,67 @@ async function touchPage(n: Note, patch: Partial<Note>) {
   await persist(n);
 }
 
+function labelMenu(pages: Note[], x: number, y: number) {
+  const cur = pages.length === 1 ? pages[0].label : undefined;
+  popMenu(x, y, [
+    ...LABELS.map(([id, name]): MenuItem => [name + (cur === id ? " ✓" : ""), () => setLabel(pages, id), false, `label-${id}`]),
+    ["No label", () => setLabel(pages, undefined), false, "close"],
+  ]);
+}
+async function setLabel(pages: Note[], label: string | undefined) {
+  for (const n of pages) await touchPage(n, { label });
+  render(["list"]);
+}
+async function duplicatePage(n: Note) {
+  const t = now();
+  const copy: Note = { ...structuredClone(n), id: uid(), title: `${pageTitle(n)} copy`, pinned: false, createdAt: t, updatedAt: t, deletedAt: null, autoKey: undefined };
+  if (copy.kind === "text") { const lines = copy.body.split("\n"); if (/^#\s/.test(lines[0] ?? "")) { lines[0] = `# ${pageTitle(n)} copy`; copy.body = lines.join("\n"); copy.title = undefined; } }
+  state.notes.push(copy);
+  await persist(copy);
+  render(["side", "list"]);
+  toast(`Duplicated as “${pageTitle(copy)}”`);
+}
+async function selectionAct(act: string, anchor: HTMLElement) {
+  const sel = state.sel!;
+  const pages = state.notes.filter((n) => sel.has(n.id));
+  if (act === "done") state.sel = null;
+  else if (act === "all") {
+    const ids = [...document.querySelectorAll<HTMLElement>("#list .card.page[data-open]")].map((c) => c.dataset.open!);
+    state.sel = ids.every((id) => sel.has(id)) ? new Set() : new Set(ids);
+  } else if (act === "move") {
+    const d = await pickDestination({ notebooks: true });
+    if (!d) return;
+    for (const n of pages) await touchPage(n, { folderId: d.folderId, notebookId: d.notebookId });
+    state.sel = null;
+    toast(`Moved ${pages.length} page${pages.length === 1 ? "" : "s"}`);
+  } else if (act === "pin") {
+    const pin = pages.some((n) => !n.pinned);
+    for (const n of pages) await touchPage(n, { pinned: pin });
+  } else if (act === "label") {
+    const r = anchor.getBoundingClientRect();
+    return labelMenu(pages, r.left, r.top - 8 - 8 * 36);
+  } else if (act === "trash") {
+    if (!(await ask(`Move ${pages.length} page${pages.length === 1 ? "" : "s"} to the trash?`, { message: "You can restore them from Trash.", ok: "Move to trash", danger: true }))) return;
+    for (const n of pages) await touchPage(n, { deletedAt: now() });
+    if (state.activeId && sel.has(state.activeId)) state.activeId = null;
+    state.sel = null;
+    return render();
+  }
+  render(["side", "list"]);
+}
+function viewMenu(x: number, y: number) {
+  const mark = (on: boolean) => (on ? "check" : "blank");
+  popMenu(x, y, [
+    ["Sort by date edited", () => { localStorage.setItem("bobbywriter.sort", "edited"); render(["list"]); }, false, mark(sortBy() === "edited")],
+    ["Sort by date created", () => { localStorage.setItem("bobbywriter.sort", "created"); render(["list"]); }, false, mark(sortBy() === "created")],
+    ["Sort by title", () => { localStorage.setItem("bobbywriter.sort", "title"); render(["list"]); }, false, mark(sortBy() === "title")],
+    ["Cards", () => { localStorage.setItem("bobbywriter.view", "cards"); render(["list"]); }, false, viewMode() === "cards" ? "check" : "listView"],
+    ["Grid", () => { localStorage.setItem("bobbywriter.view", "grid"); render(["list"]); }, false, viewMode() === "grid" ? "check" : "grid"],
+    ["Compact list", () => { localStorage.setItem("bobbywriter.view", "compact"); render(["list"]); }, false, viewMode() === "compact" ? "check" : "menu"],
+  ]);
+  document.querySelector(".ctx button:nth-child(4)")?.classList.add("sep");
+}
+
 async function movePage(n: Note) {
   const d = await pickDestination({ notebooks: true });
   if (!d) return;
@@ -888,6 +1021,9 @@ async function pageMenu(id: string, x: number, y: number) {
   ] : [
     ["Rename", async () => { const t = await askText("Rename page", n.title ?? pageTitle(n), { ok: "Rename" }); if (t !== null) { await touchPage(n, { title: t }); render(["list", "bar"]); } }],
     [n.pinned ? "Unpin" : "Pin", async () => { await touchPage(n, { pinned: !n.pinned }); render(["list", "bar"]); }],
+    ["Label…", () => labelMenu([n], x, y), false, "label"],
+    ["Duplicate", () => duplicatePage(n), false, "duplicate"],
+    ["Select", () => { state.sel = new Set([n.id]); render(["list"]); }, false, "select"],
     ["Move…", () => movePage(n)],
     ...listSpaces().filter((sp) => sp.id !== activeSpace().id).map((sp): MenuItem => [`Move to ${sp.name}`, () => moveToSpace(n, sp)]),
     ["Share as PDF", () => sharePdf([n], pageTitle(n)), false, "share"],
@@ -1331,6 +1467,19 @@ root.addEventListener("click", async (e) => {
   const tline = target.closest<HTMLElement>(".md [data-tline]");
   if (tline && state.activeId && !(target instanceof HTMLInputElement)) { openTaskSheet(`${state.activeId}:${tline.dataset.tline}`); return; }
   if (target.closest("#focuspill")) { openFocusSheet(); return; }
+  const selBtn = target.closest<HTMLElement>("[data-sel]");
+  if (selBtn && state.sel) { await selectionAct(selBtn.dataset.sel!, selBtn); return; }
+  const lf = target.closest<HTMLElement>("[data-label-filter]");
+  if (lf) { state.label = lf.dataset.labelFilter || null; render(["list"]); return; }
+  if (target.closest("#viewopts")) { const r = target.closest("#viewopts")!.getBoundingClientRect(); viewMenu(r.right - 220, r.bottom + 4); return; }
+  if (target.closest("#selmode")) { state.sel = state.sel ? null : new Set(); render(["list"]); return; }
+  const pickCard = state.sel && target.closest<HTMLElement>("#list .card.page[data-open]");
+  if (pickCard && !target.closest("[data-menu]")) {
+    const id = pickCard.dataset.open!;
+    if (state.sel!.has(id)) state.sel!.delete(id); else state.sel!.add(id);
+    render(["list"]);
+    return;
+  }
   const menuBtn = target.closest<HTMLElement>("[data-menu]");
   if (menuBtn) {
     e.stopPropagation();
@@ -1375,6 +1524,8 @@ root.addEventListener("click", async (e) => {
   } else if (el.id === "back") {
     state.activeId = null;
     render(["list", "bar", "body"]);
+  } else if (el.id === "fullbtn" || el.id === "fullpill") {
+    setFull(!state.full);
   } else if (el.id === "focus") {
     state.focus = !state.focus;
     render(["bar"]);
@@ -1454,6 +1605,9 @@ onBackButton(() => {
 
 applyTheme();
 watchSystemTheme();
+initScreen();
+addEventListener("ink-fullscreen", () => setFull(!state.full));
+addEventListener("keydown", (e) => { if (e.key === "Escape" && state.full && !document.querySelector(".sheet, .ink-pop:not([hidden])")) setFull(false); });
 enableTabSwipe();
 enableTabDrag(root, async (ids) => {
   for (const [i, id] of ids.entries()) {

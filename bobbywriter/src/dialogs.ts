@@ -255,3 +255,14 @@ export async function busy<T>(title: string, work: (say: (m: string) => void) =>
     s.close();
   }
 }
+
+/** A short, non-blocking confirmation that fades away on its own (like an iOS HUD banner). */
+export function toast(text: string, ms = 2200) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.setAttribute("role", "status");
+  t.textContent = text;
+  document.body.append(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms);
+}

@@ -5,7 +5,7 @@ import {
   type Flow, type InkDoc, type Layer, type PageObject, type PageSetup, type Sheet,
 } from "./doc";
 import {
-  bboxOf, boxesOverlap, circleHitsStroke, eraseSplit, isClosedLoop, pointInPoly, recognizeShape, shareInside,
+  bboxOf, boxesOverlap, circleHitsStroke, eraseSplit, isClosedLoop, pointInPoly, recognizeOpen, recognizeShape, shareInside,
   straightness, unionBox, type Box, type Pt,
 } from "./geometry";
 import { onImagesReady, preloadImages } from "./images";
@@ -18,6 +18,7 @@ import { buildToolbar, type Toolbar } from "./toolbar";
 import { storeFile } from "../db";
 import { icon } from "../icons";
 import { onPenSignal } from "../penbus";
+import { Tracker, project, reducedMotion, rubberband, spring } from "../motion";
 import { isScratch, normalizeStylus, scratchedIds, DEFAULT_STYLUS, type HoldTool, type PenCommand, type StylusPrefs } from "./stylus";
 
 export type Tool = "pen" | "eraser" | "lasso" | "shape" | "text" | "sticker" | "sticky" | "check" | "hand" | "laser";
@@ -37,7 +38,12 @@ export interface Prefs {
   fingerDraws: boolean;
   stabilizer: number;
   holdSelect: boolean;
+  /** Circle something and hold: "shape" cleans the loop into a shape (with a Select instead chip), "select" selects what it circles. */
+  loopHold: "shape" | "select";
   holdLine: boolean;
+  /** Toolbar: collapsed to a small pill, and its size. */
+  barCollapsed: boolean;
+  barSize: "s" | "m" | "l";
   /** A small square drawn with the pen becomes a checkbox. */
   squareCheck: boolean;
   curve: "soft" | "linear" | "firm";
@@ -59,7 +65,8 @@ export interface Prefs {
 const PREF_KEY = "bobbywriter-ink";
 const DEFAULTS: Prefs = {
   tool: "pen", brush: "fountain", color: "#14213d", color2: "#e93d82", sizes: {}, eraser: 22, eraserMode: "stroke",
-  shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.25, holdSelect: true, holdLine: true, squareCheck: true,
+  shape: "auto", shapeFill: false, snap: false, fingerDraws: false, stabilizer: 0.15, holdSelect: true, loopHold: "shape", holdLine: true, squareCheck: true,
+  barCollapsed: false, barSize: "m",
   curve: "linear", favorites: [], sticker: "⭐", sticky: "yellow", textSize: 22,
   pageFormat: "a4", landscape: false, customMm: [210, 297], pageTemplate: "ruled", flow: "vertical",
   stylus: DEFAULT_STYLUS,
@@ -88,6 +95,10 @@ interface ZoomBox { x: number; y: number; w: number; h: number; lineX: number }
 type DrawAction = {
   kind: "draw"; id: number; stroke: Stroke; screen: Pt[]; anchor: Pt; timer: number; held: boolean; snap: boolean;
   sx: number; sy: number; ruler: number | null; auto: boolean;
+  /** Where the pen really is (world), drawn past the smoothed points so ink never trails the tip. */
+  tip: number[];
+  /** A loop turned into a shape: what it circled, for "Select instead". */
+  inside?: Set<string>;
 };
 type Action =
   | DrawAction
@@ -95,7 +106,7 @@ type Action =
   | { kind: "lasso"; id: number; poly: Pt[] }
   | { kind: "shape"; id: number; a: Pt; b: Pt }
   | { kind: "laser"; id: number }
-  | { kind: "pan"; id: number; lx: number; ly: number }
+  | { kind: "pan"; id: number; x0: number; y0: number; v0: InkDoc["view"]; axis: "" | "x" | "y" | "free"; tx: Tracker; ty: Tracker }
   | { kind: "pinch"; cx: number; cy: number; d: number; view: InkDoc["view"] }
   | { kind: "selmove"; id: number; lx: number; ly: number }
   | { kind: "selscale"; id: number; ox: number; oy: number; d0: number; sc0: number }
@@ -125,6 +136,13 @@ const HIGHLIGHT = "#ffd43b";
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const RULER_W = 72;
+/** A straight line as evenly spaced points, so pressure-shaped inks draw it at an even width. */
+function lineAt(x0: number, y0: number, x1: number, y1: number, step: number): number[] {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / Math.max(step, 0.5)));
+  const out: number[] = [];
+  for (let k = 0; k <= n; k++) out.push(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, 0.5);
+  return out;
+}
 const STRIP_H = 190;
 
 export class InkEditor {
@@ -182,6 +200,14 @@ export class InkEditor {
   private editing: { obj: PageObject; isNew: boolean; ta: HTMLTextAreaElement } | null = null;
   private replay: { from: number; t: number | null } | null = null;
   private lockToastAt = 0;
+  /** Base canvas overscan (CSS px) on every side, so panning shows ink that is already drawn. */
+  private M = 0;
+  private viewQueued = false;
+  private flingStop: (() => void) | null = null;
+  private prevColor: string | null = null;
+  private hoverBtn: { touched: boolean } | null = null;
+  private chip: HTMLElement;
+  private chipTimer = 0;
 
   /** With two pages side by side, the one last touched gets keys and pencil gestures. */
   static focused: InkEditor | null = null;
@@ -200,7 +226,7 @@ export class InkEditor {
       <div class="ink-zoom" hidden><canvas></canvas><div class="zb-btns">
         <button data-zb="left" title="Move left">${icon("left")}</button><button data-zb="right" title="Move right">${icon("right")}</button>
         <button data-zb="newline" title="Next line">${icon("enter")}</button><button data-zb="close" title="Close zoom box">${icon("close")}</button></div></div>
-      <div class="ink-selbar" hidden></div><div class="ink-ring" hidden></div><div class="ink-toast" hidden></div>`;
+      <div class="ink-selbar" hidden></div><div class="ink-ring" hidden></div><div class="ink-toast" hidden></div><button class="ink-chip" hidden></button>`;
     host.appendChild(this.el);
     InkEditor.focused = this;
     this.el.addEventListener("pointerdown", () => { InkEditor.focused = this; }, true);
@@ -209,6 +235,8 @@ export class InkEditor {
     this.over = this.el.querySelector(".ink-over")!;
     this.selbar = this.el.querySelector(".ink-selbar")!;
     this.ring = this.el.querySelector(".ink-ring")!;
+    this.chip = this.el.querySelector(".ink-chip")!;
+    this.chip.addEventListener("pointerdown", (e) => e.stopPropagation());
     this.ring.addEventListener("pointerdown", (e) => e.stopPropagation());
     this.ring.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ring]");
@@ -217,7 +245,8 @@ export class InkEditor {
     this.strip = this.el.querySelector(".ink-zoom")!;
     this.stripCanvas = this.strip.querySelector("canvas")!;
     this.bctx = this.base.getContext("2d")!;
-    this.octx = this.over.getContext("2d")!;
+    // Low-latency canvas: ink reaches the screen without waiting on the compositor.
+    this.octx = (this.over.getContext("2d", { desynchronized: true }) ?? this.over.getContext("2d"))!;
     this.bar = buildToolbar(this.el, this);
     this.buildSelbar();
 
@@ -285,6 +314,7 @@ export class InkEditor {
   get size() { return this.prefs.sizes[this.prefs.brush] ?? brushDef(this.prefs.brush).size; }
 
   setPref<K extends keyof Prefs>(k: K, v: Prefs[K]) {
+    if (k === "color" && v !== this.prefs.color) this.prevColor = this.prefs.color;
     this.prefs[k] = v;
     localStorage.setItem(PREF_KEY, JSON.stringify(this.prefs));
     if (k === "stylus") dispatchEvent(new Event("bw-prefs"));
@@ -360,6 +390,27 @@ export class InkEditor {
         this.openRing(h.x, h.y);
         break;
       }
+      case "pen": if (p.brush === "highlighter") this.toggleHighlighter(); else { this.setTool("pen"); say("pen"); } break;
+      case "shapes": this.setTool("shape"); this.toast("Shapes"); break;
+      case "text": this.setTool("text"); say("text"); break;
+      case "sticky": this.setTool("sticky"); this.toast("Sticky note"); break;
+      case "colorSwap": {
+        if (!this.prevColor) { this.toast("Pick another color first"); break; }
+        this.setPref("color", this.prevColor);
+        this.toast("Last color");
+        break;
+      }
+      case "sizeUp": case "sizeDown": {
+        const b = brushDef(p.brush);
+        const v = clamp(+(this.size * (c === "sizeUp" ? 1.25 : 0.8)).toFixed(1), b.min, b.max);
+        this.setSize(v);
+        this.toast(`Size ${v}`);
+        break;
+      }
+      case "ruler": this.toggleRuler(); break;
+      case "zoomBox": this.toggleZoom(); break;
+      case "toolbar": this.bar.toggleCollapsed(); break;
+      case "fullscreen": this.el.dispatchEvent(new CustomEvent("ink-fullscreen", { bubbles: true })); break;
       case "none": break;
     }
   }
@@ -373,22 +424,24 @@ export class InkEditor {
       { ic: "eraser", label: "Eraser", run: () => this.setTool("eraser"), on: p.tool === "eraser" },
       { ic: "lasso", label: "Lasso", run: () => this.setTool("lasso"), on: p.tool === "lasso" },
       { ic: "highlighter", label: "Highlighter", run: () => this.toggleHighlighter(), on: p.tool === "pen" && p.brush === "highlighter" },
+      { ic: "shapes", label: "Shapes", run: () => this.setTool("shape"), on: p.tool === "shape" },
       { ic: "text", label: "Text", run: () => this.setTool("text"), on: p.tool === "text" },
       { ic: "swap", label: "Previous tool", run: () => this.runCommand("prevTool") },
     ];
-    p.favorites.slice(0, 3).forEach((f, i) => items.push({ ic: "", label: `${brushDef(f.brush).name}`, color: f.color, run: () => this.useFavorite(i) }));
+    if (this.prevColor) items.push({ ic: "", label: "Last color", color: this.prevColor, run: () => this.runCommand("colorSwap") });
+    p.favorites.slice(0, 2).forEach((f, i) => items.push({ ic: "", label: `${brushDef(f.brush).name}`, color: f.color, run: () => this.useFavorite(i) }));
     if (p.tool !== "pen" || p.brush === "highlighter") items.splice(2, 0, { ic: "pen", label: "Pen", run: () => { if (p.brush === "highlighter") this.toggleHighlighter(); else this.setTool("pen"); } });
     this.ringItems = items;
     this.ringHot = -1;
-    const R0 = 74, n = items.length;
+    const R0 = 86, n = items.length;
     const w = this.stage.clientWidth, h = this.stage.clientHeight;
     const cx = clamp(x, R0 + 26, w - R0 - 26), cy = clamp(y, R0 + 26, h - R0 - 26);
     this.ringAt = { x: cx, y: cy };
     this.ring.style.left = `${cx}px`; this.ring.style.top = `${cy}px`;
-    this.ring.innerHTML = `<div class="ring-hub">${icon("close", 16)}</div>` + items.map((it, i) => {
+    this.ring.innerHTML = `<div class="ring-disc"></div><div class="ring-hub"><span class="ring-label">Quick tools</span></div>` + items.map((it, i) => {
       const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
       const inner = it.color ? `<i style="background:${it.color}"></i>` : icon(it.ic, 20);
-      return `<button data-ring="${i}" title="${it.label}" class="${it.on ? "on" : ""}" style="left:${Math.cos(a) * R0}px;top:${Math.sin(a) * R0}px">${inner}</button>`;
+      return `<button data-ring="${i}" title="${it.label}" aria-label="${it.label}" class="${it.on ? "on" : ""}" style="left:${Math.cos(a) * R0}px;top:${Math.sin(a) * R0}px;animation-delay:${i * 14}ms">${inner}</button>`;
     }).join("");
     this.ring.querySelector(".ring-hub")!.addEventListener("click", () => this.closeRing());
     this.ring.hidden = false;
@@ -405,6 +458,9 @@ export class InkEditor {
     if (hot === this.ringHot) return;
     this.ringHot = hot;
     this.ring.querySelectorAll<HTMLElement>("[data-ring]").forEach((b) => b.classList.toggle("hot", +b.dataset.ring! === hot));
+    const lbl = this.ring.querySelector<HTMLElement>(".ring-label");
+    if (lbl) lbl.textContent = hot >= 0 ? this.ringItems[hot].label : "Quick tools";
+    if (hot >= 0) navigator.vibrate?.(4);
   }
   private runRing(i: number) {
     const it = this.ringItems[i];
@@ -749,10 +805,71 @@ export class InkEditor {
   }
 
   /* ================= view ================= */
-  private setView(v: InkDoc["view"]) {
-    this.doc.view = v;
-    this.deferRender();
+  /**
+   * Scroll limits for sheet layouts. Vertical pages: the column stays
+   * centered while it fits the width (so a one-finger scroll only goes up and
+   * down) and can't be thrown off screen. The infinite canvas has none.
+   */
+  private bounds(s: number): { x: [number, number]; y: [number, number] } | null {
+    if (!hasSheets(this.doc)) return null;
+    const rs = sheetRects(this.doc);
+    if (!rs.length) return null;
+    const W = this.stage.clientWidth, H = this.stage.clientHeight;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of rs) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
+    const side = this.doc.layout === "paged" && this.flow === "horizontal";
+    const pad = 24;
+    const axis = (lo: number, hi: number, dim: number, head: number, tail: number): [number, number] => {
+      const len = (hi - lo) * s;
+      if (len + 2 * pad <= dim) { const c = (dim - len) / 2 - lo * s; return [c, c]; }
+      return [Math.min(dim - tail - hi * s, head - lo * s), head - lo * s];
+    };
+    return side
+      ? { x: axis(x0, x1, W, 30, 30), y: axis(y0, y1, H, 30, 120) }
+      : { x: axis(x0, x1, W, pad, pad), y: axis(y0, y1, H, 30, Math.round(H * 0.4)) };
+  }
+  private clampView(v: InkDoc["view"]): InkDoc["view"] {
+    const b = this.bounds(v.s);
+    return b ? { s: v.s, x: clamp(v.x, b.x[0], b.x[1]), y: clamp(v.y, b.y[0], b.y[1]) } : v;
+  }
+  /** Like clampView, but past an edge the page follows with growing resistance (a pinned axis stays pinned). */
+  private softView(v: InkDoc["view"]): InkDoc["view"] {
+    const b = this.bounds(v.s);
+    if (!b) return v;
+    const soft = (x: number, [lo, hi]: [number, number], dim: number) =>
+      lo === hi ? lo : x < lo ? lo + rubberband(x - lo, dim) : x > hi ? hi + rubberband(x - hi, dim) : x;
+    return { s: v.s, x: soft(v.x, b.x, this.stage.clientWidth), y: soft(v.y, b.y, this.stage.clientHeight) };
+  }
+  private setView(v: InkDoc["view"], hard = true) {
+    this.doc.view = hard ? this.clampView(v) : v;
+    // One screen update per frame, however many pointer events arrive.
+    if (!this.viewQueued) {
+      this.viewQueued = true;
+      requestAnimationFrame(() => { this.viewQueued = false; this.deferRender(); });
+    }
     this.touched();
+  }
+  private stopFling() { this.flingStop?.(); this.flingStop = null; }
+  /** A released scroll keeps its momentum, then settles inside the limits. */
+  private fling(vx: number, vy: number, axis: string) {
+    this.stopFling();
+    if (axis === "y") vx = 0; else if (axis === "x") vy = 0;
+    const v = this.doc.view;
+    const fast = Math.hypot(vx, vy) > 160;
+    const goal = this.clampView(fast ? { ...v, x: v.x + project(vx), y: v.y + project(vy) } : v);
+    if (Math.abs(goal.x - v.x) < 0.5 && Math.abs(goal.y - v.y) < 0.5) return;
+    if (reducedMotion()) return this.setView(goal);
+    let left = 2;
+    const end = () => { if (--left === 0) { this.flingStop = null; this.queueBase(); } };
+    const cx = spring(v.x, goal.x, fast ? vx : 0, { response: 0.55, damping: 1 }, (x) => this.setView({ ...this.doc.view, x }, false), end);
+    const cy = spring(v.y, goal.y, fast ? vy : 0, { response: 0.55, damping: 1 }, (y) => this.setView({ ...this.doc.view, y }, false), end);
+    this.flingStop = () => { cx(); cy(); };
+  }
+  private startPan(id: number, x: number, y: number) {
+    this.stopFling();
+    const tx = new Tracker(), ty = new Tracker();
+    tx.add(x); ty.add(y);
+    this.action = { kind: "pan", id, x0: x, y0: y, v0: { ...this.doc.view }, axis: hasSheets(this.doc) ? "" : "free", tx, ty };
   }
   private zoomAt(sx: number, sy: number, f: number) {
     const v = this.doc.view;
@@ -762,15 +879,21 @@ export class InkEditor {
   }
   /** Cheap during gestures: move the cached bitmap with CSS, repaint when settled. */
   private deferRender() {
-    const v = this.doc.view, R = this.R;
+    const v = this.doc.view, R = this.R, M = this.M;
     const k = v.s / R.s;
+    const tx = v.x + M - k * (M + R.x), ty = v.y + M - k * (M + R.y);
     this.base.style.transformOrigin = "0 0";
-    this.base.style.transform = `translate(${v.x - R.x * k}px, ${v.y - R.y * k}px) scale(${k})`;
+    this.base.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
     this.applyBackground();
     this.queueOver();
     this.placeTextEditor();
     clearTimeout(this.settle);
-    this.settle = window.setTimeout(() => this.queueBase(), 120);
+    // Repaint right away when the view nears the edge of what is drawn or the zoom drifts,
+    // so content never pops in; otherwise wait for the gesture to rest.
+    const W = this.stage.clientWidth, H = this.stage.clientHeight, slack = M * 0.3;
+    const covered = tx - M <= -slack && ty - M <= -slack && tx - M + k * (W + 2 * M) >= W + slack && ty - M + k * (H + 2 * M) >= H + slack;
+    if (!covered || k < 0.75 || k > 1.35) this.queueBase();
+    else this.settle = window.setTimeout(() => this.queueBase(), 140);
   }
   private applyBackground() {
     const { view: v, bg, paper } = this.doc;
@@ -804,11 +927,18 @@ export class InkEditor {
   private resize() {
     const dpr = devicePixelRatio || 1;
     const w = this.stage.clientWidth, h = this.stage.clientHeight;
+    // Overscan: as much margin as fits a ~12 megapixel budget, at most 420px a side.
+    const B = 12e6 / (dpr * dpr);
+    const m = (-(2 * (w + h)) + Math.sqrt(4 * (w + h) ** 2 - 16 * (w * h - B))) / 8;
+    this.M = Math.round(clamp(isFinite(m) ? m : 0, 0, 420));
+    const M = this.M;
     for (const c of [this.base, this.over]) {
-      c.width = Math.max(1, Math.round(w * dpr));
-      c.height = Math.max(1, Math.round(h * dpr));
-      c.style.width = w + "px";
-      c.style.height = h + "px";
+      const o = c === this.base ? M : 0;
+      c.width = Math.max(1, Math.round((w + 2 * o) * dpr));
+      c.height = Math.max(1, Math.round((h + 2 * o) * dpr));
+      c.style.width = w + 2 * o + "px";
+      c.style.height = h + 2 * o + "px";
+      c.style.left = c.style.top = -o + "px";
     }
     if (hasSheets(this.doc) && this.doc.view.x === 40 && this.doc.view.y === 40 && this.doc.view.s === 1) this.resetView();
     this.sizeStrip();
@@ -839,15 +969,16 @@ export class InkEditor {
     const ctx = this.bctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.base.width, this.base.height);
-    ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y);
-    const vp: Box = { x0: -v.x / v.s, y0: -v.y / v.s, x1: (this.stage.clientWidth - v.x) / v.s, y1: (this.stage.clientHeight - v.y) / v.s };
+    const M = this.M;
+    ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * (v.x + M), dpr * (v.y + M));
+    const vp: Box = { x0: (-M - v.x) / v.s, y0: (-M - v.y) / v.s, x1: (this.stage.clientWidth + M - v.x) / v.s, y1: (this.stage.clientHeight + M - v.y) / v.s };
     renderScene(ctx, this.doc, { scale: v.s, vp, hide: this.hideSet(), replayFrom: this.replay?.from, replayT: this.replay ? this.replay.t : null });
     this.R = { ...v };
     this.base.style.transform = "";
   }
   private liveStroke(): Stroke | null {
     const a = this.action;
-    if (a?.kind === "draw") return a.stroke;
+    if (a?.kind === "draw") return a.tip.length && !a.snap && a.ruler == null && !a.held ? { ...a.stroke, pts: a.stroke.pts.concat(a.tip) } : a.stroke;
     if (a?.kind === "shape") return shapeStroke(this.prefs.shape === "auto" ? "line" : this.prefs.shape, a.a, a.b, this.template());
     return null;
   }
@@ -1143,7 +1274,7 @@ export class InkEditor {
   /* ================= input ================= */
   private effectiveTool(): Tool {
     const h = this.hold;
-    return h === "eraser" ? "eraser" : h === "lasso" ? "lasso" : h === "highlighter" ? "pen" : this.prefs.tool;
+    return h === "eraser" ? "eraser" : h === "lasso" ? "lasso" : h === "hand" ? "hand" : h === "laser" ? "laser" : h === "highlighter" || h === "line" ? "pen" : this.prefs.tool;
   }
   private pos(e: PointerEvent) {
     const r = this.over.getBoundingClientRect();
@@ -1213,6 +1344,9 @@ export class InkEditor {
 
   private down(e: PointerEvent) {
     this.bar.closePop();
+    this.stopFling();
+    this.hideChip();
+    if (e.pointerType === "pen" && this.hoverBtn) this.hoverBtn.touched = true;
     const { x, y } = this.pos(e);
     const now = performance.now();
     try { this.over.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
@@ -1243,7 +1377,7 @@ export class InkEditor {
       if (cb) this.action = { kind: "check", id: e.pointerId, obj: cb.id, sx: x, sy: y, moved: 0 };
       else if (fingersDraw && this.prefs.tool !== "hand") this.begin(e, x, y, false);
       else {
-        this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
+        this.startPan(e.pointerId, x, y);
         this.panStart = { id: e.pointerId, t: now, view: { ...this.doc.view } };
       }
       return;
@@ -1256,7 +1390,7 @@ export class InkEditor {
     }
     this.ptrs.set(e.pointerId, { type: e.pointerType, x, y, sx: x, sy: y, t0: now, size });
     if (e.pointerType === "mouse" && (e.button === 1 || this.space)) {
-      this.action = { kind: "pan", id: e.pointerId, lx: x, ly: y };
+      this.startPan(e.pointerId, x, y);
       return;
     }
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -1314,7 +1448,7 @@ export class InkEditor {
     this.finishText();
     if (this.doc.locked && tool !== "hand" && tool !== "laser") {
       if (performance.now() - this.lockToastAt > 2500) { this.toast("Page is locked. Unlock it from the ⋯ menu."); this.lockToastAt = performance.now(); }
-      this.action = { kind: "pan", id: e.pointerId, lx: sx, ly: sy };
+      this.startPan(e.pointerId, sx, sy);
       return;
     }
     if (this.sel && tool !== "eraser") {
@@ -1347,8 +1481,9 @@ export class InkEditor {
         }
       }
       const stroke = this.newStroke(start, this.press(e));
-      this.action = { kind: "draw", id: e.pointerId, stroke, screen: [{ x: sx, y: sy }], anchor: { x: sx, y: sy }, timer: 0, held: false, snap: false, sx, sy, ruler, auto: tool === "shape" };
-      if (ruler == null && tool === "pen") this.armHold();
+      const line = this.hold === "line" && ruler == null;
+      this.action = { kind: "draw", id: e.pointerId, stroke, screen: [{ x: sx, y: sy }], anchor: { x: sx, y: sy }, timer: 0, held: line, snap: line, sx, sy, ruler, auto: tool === "shape", tip: [] };
+      if (ruler == null && tool === "pen" && !line) this.armHold();
     } else if (tool === "eraser") {
       this.action = { kind: "erase", id: e.pointerId, removed: new Set(), work: this.prefs.eraserMode === "pixel" ? this.doc.strokes.slice() : null };
       this.eraseAt(w);
@@ -1395,7 +1530,7 @@ export class InkEditor {
       this.action = { kind: "laser", id: e.pointerId };
       this.trail.push({ x: sx, y: sy, t: performance.now() });
     } else {
-      this.action = { kind: "pan", id: e.pointerId, lx: sx, ly: sy };
+      this.startPan(e.pointerId, sx, sy);
     }
     this.queueOver();
   }
@@ -1414,6 +1549,16 @@ export class InkEditor {
     const { x, y } = this.pos(e);
     if (e.pointerType === "pen") this.lastPen = performance.now();
     if (!known) {
+      if (e.pointerType === "pen") {
+        const btn = (e.buttons & 2) !== 0;
+        if (btn && !this.hoverBtn) this.hoverBtn = { touched: false };
+        else if (!btn && this.hoverBtn) {
+          const hb = this.hoverBtn;
+          this.hoverBtn = null;
+          const cmd = this.prefs.stylus.buttonTap;
+          if (!hb.touched && cmd && cmd !== "none") this.runCommand(cmd);
+        }
+      }
       if (e.pointerType !== "touch") {
         this.hover = { x, y };
         this.hold = e.pointerType === "pen" && (e.buttons & 32) !== 0 ? "eraser" : null;
@@ -1447,16 +1592,39 @@ export class InkEditor {
     const evs = e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e];
     switch (a.kind) {
       case "pan": {
-        const v = this.doc.view;
-        this.setView({ ...v, x: v.x + x - a.lx, y: v.y + y - a.ly });
-        a.lx = x; a.ly = y;
+        a.tx.add(x); a.ty.add(y);
+        let dx = x - a.x0, dy = y - a.y0;
+        // Pages lock to the direction the scroll started in, like a scroll view.
+        if (!a.axis) {
+          if (Math.hypot(dx, dy) < 8) break;
+          a.axis = Math.abs(dy) > Math.abs(dx) * 1.15 ? "y" : Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "free";
+          a.x0 = x - (a.axis === "y" ? 0 : dx); a.y0 = y - (a.axis === "x" ? 0 : dy);
+          dx = x - a.x0; dy = y - a.y0;
+        }
+        if (a.axis === "y") dx = 0; else if (a.axis === "x") dy = 0;
+        this.setView(this.softView({ ...a.v0, x: a.v0.x + dx, y: a.v0.y + dy }), false);
         break;
       }
-      case "draw":
+      case "draw": {
         this.hover = { x, y };
         for (const ce of evs) this.extend(a, ce);
+        const w = this.world(x, y), pr = this.press(e);
+        a.tip = [w.x, w.y, pr];
+        // Predicted points carry the line a little ahead of the tip (capped, so it never overshoots far).
+        const pe = e.getPredictedEvents?.();
+        const last = pe?.length ? pe[pe.length - 1] : null;
+        if (last) {
+          const q = this.pos(last);
+          const d = Math.hypot(q.x - x, q.y - y);
+          if (d > 0.5 && d < 40) {
+            const k = Math.min(1, 14 / d);
+            const qw = this.world(x + (q.x - x) * k, y + (q.y - y) * k);
+            a.tip.push(qw.x, qw.y, pr);
+          }
+        }
         this.queueOver();
         break;
+      }
       case "erase":
         for (const ce of evs) { const p = this.pos(ce); this.eraseAt(this.world(p.x, p.y)); }
         this.hover = { x, y };
@@ -1517,13 +1685,13 @@ export class InkEditor {
     }
     const w = this.world(p.x, p.y);
     if (a.snap) {
-      const pts = a.stroke.pts;
-      a.stroke.pts = [pts[0], pts[1], 0.5, w.x, w.y, 0.5];
+      a.stroke.pts = lineAt(a.stroke.pts[0], a.stroke.pts[1], w.x, w.y, 4 / this.doc.view.s);
       return;
     }
+    if (a.held) return; // already cleaned into a shape: keep it as it is
     if (!this.addPoint(a.stroke, w, this.press(e), this.doc.view.s)) return;
     a.screen.push({ x: p.x, y: p.y });
-    if (!a.auto && Math.hypot(p.x - a.anchor.x, p.y - a.anchor.y) > 5) {
+    if (!a.auto && Math.hypot(p.x - a.anchor.x, p.y - a.anchor.y) > 7) {
       a.anchor = { x: p.x, y: p.y };
       this.armHold();
     }
@@ -1532,7 +1700,7 @@ export class InkEditor {
     const a = this.action;
     if (a?.kind !== "draw") return;
     clearTimeout(a.timer);
-    a.timer = window.setTimeout(() => this.onHold(), 560);
+    a.timer = window.setTimeout(() => this.onHold(), 480);
   }
   private strokePoly(s: Stroke): Pt[] {
     const poly: Pt[] = [];
@@ -1553,7 +1721,7 @@ export class InkEditor {
       return;
     }
     const closed = isClosedLoop(a.screen);
-    if (this.prefs.holdSelect && closed) {
+    if (this.prefs.loopHold === "select" && closed) {
       const ids = this.idsInside(this.strokePoly(a.stroke));
       a.held = true;
       a.stroke.pts = [];
@@ -1563,19 +1731,40 @@ export class InkEditor {
       this.queueOver();
       return;
     }
-    if (this.prefs.holdLine && a.screen.length > 6 && straightness(a.screen) > 0.88) {
+    if (this.prefs.holdLine && a.screen.length > 4 && straightness(a.screen) > 0.86) {
       a.snap = true; a.held = true;
       const n = pts.length / 3;
-      a.stroke.pts = [pts[0], pts[1], 0.5, pts[(n - 1) * 3], pts[(n - 1) * 3 + 1], 0.5];
+      a.stroke.pts = lineAt(pts[0], pts[1], pts[(n - 1) * 3], pts[(n - 1) * 3 + 1], 4 / this.doc.view.s);
       navigator.vibrate?.(10);
       this.queueOver();
       return;
     }
-    if (this.prefs.holdLine && closed) {
-      const clean = cleanUp(recognizeShape(this.strokePoly(a.stroke)), this.template());
-      if (clean) { a.stroke = { ...clean, id: a.stroke.id }; a.held = true; a.snap = false; navigator.vibrate?.(10); this.queueOver(); }
+    if (!this.prefs.holdLine) return;
+    const poly = this.strokePoly(a.stroke);
+    const clean = cleanUp(closed ? recognizeShape(poly) : recognizeOpen(poly), this.template());
+    if (!clean) return;
+    // Keep the pen's own ink, color and size: only the geometry is cleaned.
+    a.stroke = { ...clean, id: a.stroke.id, brush: a.stroke.brush, color: a.stroke.color, size: a.stroke.size, t: a.stroke.t };
+    a.held = true; a.snap = false;
+    if (closed) {
+      const ids = this.idsInside(poly);
+      if (ids.size) a.inside = ids;
     }
+    navigator.vibrate?.(10);
+    this.queueOver();
   }
+  private showChip(label: string, at: Pt, run: () => void) {
+    const c = this.chip;
+    c.textContent = label;
+    c.hidden = false;
+    const w = c.offsetWidth || 120;
+    c.style.left = `${clamp(at.x - w / 2, 8, this.stage.clientWidth - w - 8)}px`;
+    c.style.top = `${clamp(at.y, 8, this.stage.clientHeight - 48)}px`;
+    c.onclick = () => { this.hideChip(); run(); };
+    clearTimeout(this.chipTimer);
+    this.chipTimer = window.setTimeout(() => this.hideChip(), 4500);
+  }
+  private hideChip() { if (!this.chip.hidden) { this.chip.hidden = true; this.chip.onclick = null; } }
 
   private cancelAction() {
     const a = this.action;
@@ -1633,11 +1822,23 @@ export class InkEditor {
         }
       }
       if (a.stroke.pts.length) {
+        // End exactly where the pen lifted, not where the smoothing had got to.
+        if (!a.snap && !a.held && a.ruler == null && a.tip.length >= 3) a.stroke.pts.push(a.tip[0], a.tip[1], a.tip[2]);
         let s: Stroke = { ...a.stroke, pts: a.stroke.pts.slice() };
         if (a.auto && !a.held) s = cleanUp(recognizeShape(this.strokePoly(s)), this.template()) ?? s;
         const cb = a.ruler == null && (this.prefs.squareCheck || a.auto || a.held) && this.effectiveTool() !== "eraser" ? this.checkFrom(s) : null;
         if (cb) { this.commit({ objects: [...this.doc.objects, cb] }); navigator.vibrate?.(10); }
-        else this.commit({ strokes: [...this.doc.strokes, s] });
+        else {
+          this.commit({ strokes: [...this.doc.strokes, s] });
+          const inside = a.inside;
+          if (inside?.size) {
+            const b = strokeBox(s), v = this.doc.view;
+            this.showChip(`Select ${inside.size === 1 ? "1 item" : `${inside.size} items`} instead`, { x: ((b.x0 + b.x1) / 2) * v.s + v.x, y: b.y1 * v.s + v.y + 12 }, () => {
+              this.commit({ strokes: this.doc.strokes.filter((x) => x.id !== s.id) });
+              this.selectIds(inside);
+            });
+          }
+        }
       }
     } else if (a.kind === "erase") {
       this.hidden.clear();
@@ -1652,6 +1853,8 @@ export class InkEditor {
       if (Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y) * this.doc.view.s > 6) this.commit({ strokes: [...this.doc.strokes, shapeStroke(this.prefs.shape, a.a, a.b, this.template())] });
     } else if (a.kind === "selmove" || a.kind === "selscale") {
       this.applySel();
+    } else if (a.kind === "pan") {
+      this.fling(a.tx.velocity(), a.ty.velocity(), a.axis);
     }
     this.queueOver();
   }

@@ -14,7 +14,7 @@ export const TEMPLATES: { id: Template; name: string }[] = [
   { id: "meeting", name: "Meeting notes" }, { id: "columns", name: "Two columns" },
 ];
 
-const GROUPS: [string, Template[]][] = [
+export const GROUPS: [string, Template[]][] = [
   ["Basics", ["blank", "ruled", "narrow", "wide", "margin", "columns"]],
   ["Grids", ["grid", "smallgrid", "engineering", "dots", "finedots", "isometric", "hex"]],
   ["Writing", ["handwriting", "calligraphy", "staff", "cornell"]],

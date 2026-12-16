@@ -14,6 +14,8 @@ export interface Note {
   folderId: string | null;
   notebookId: string | null;
   pinned: boolean;
+  /** Color label (Finder style): red, orange, yellow, green, blue, purple or gray. */
+  label?: string;
   createdAt: number;
   updatedAt: number;
   /** Tombstone for sync: set when moved to trash, cleared on restore. */

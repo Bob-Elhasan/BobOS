@@ -42,7 +42,8 @@ export function openStylus() {
       <label class="row"><input type="checkbox" data-opt="scratchOut" ${st.scratchOut ? "checked" : ""}> Scribble back and forth over ink to erase it</label>
       <label class="row"><input type="checkbox" data-opt="penOnly" ${st.penOnly ? "checked" : ""}> Once I use the pen, one finger only scrolls (palm safety)</label>
       <label class="pick">Rest a finger away from the pen while writing ${holdSel("fingerHold")}</label>
-      <label class="pick">While the pen's side button is held ${holdSel("penButton")}</label>`;
+      <label class="pick">While the pen's side button is held ${holdSel("penButton")}</label>
+      <label class="pick">Click the side button while the pen hovers <select data-tapcmd>${COMMANDS.map(([id, n]) => `<option value="${id}" ${st.buttonTap === id ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
   };
   const cmdSel = (b: PenBinding, i: number) =>
     `<select data-cmd="${i}">${COMMANDS.map(([id, n]) => `<option value="${id}" ${b.cmd === id ? "selected" : ""}>${n}</option>`).join("")}</select>`;
@@ -59,6 +60,7 @@ export function openStylus() {
   wrap.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement & HTMLSelectElement;
     if (el.dataset.opt) save({ [el.dataset.opt]: el.checked } as Partial<StylusPrefs>);
+    else if (el.dataset.tapcmd !== undefined) save({ buttonTap: el.value as StylusPrefs["buttonTap"] });
     else if (el.dataset.hold) save({ [el.dataset.hold]: el.value } as Partial<StylusPrefs>);
     else if (el.dataset.cmd) save({ bindings: st.bindings.map((b, i) => (i === +el.dataset.cmd! ? { ...b, cmd: el.value as PenBinding["cmd"] } : b)) });
     else if (el.dataset.name) save({ bindings: st.bindings.map((b, i) => (i === +el.dataset.name! ? { ...b, label: el.value.trim() || b.label } : b)) });

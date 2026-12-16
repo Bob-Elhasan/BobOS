@@ -8,7 +8,8 @@ export interface Pt { x: number; y: number }
 
 /** Something a learned pencil gesture (double-tap, squeeze, a key) can do. */
 export type PenCommand =
-  | "none" | "toggleEraser" | "prevTool" | "lasso" | "highlighter" | "undo" | "redo" | "ring" | "nextFav" | "hand" | "laser";
+  | "none" | "toggleEraser" | "prevTool" | "lasso" | "highlighter" | "undo" | "redo" | "ring" | "nextFav" | "hand" | "laser"
+  | "pen" | "shapes" | "text" | "sticky" | "colorSwap" | "ruler" | "zoomBox" | "toolbar" | "fullscreen" | "sizeUp" | "sizeDown";
 
 export const COMMANDS: [PenCommand, string][] = [
   ["toggleEraser", "Switch pen and eraser"],
@@ -21,15 +22,29 @@ export const COMMANDS: [PenCommand, string][] = [
   ["nextFav", "Next favorite pen"],
   ["hand", "Pan tool"],
   ["laser", "Laser pointer"],
+  ["pen", "Pen"],
+  ["shapes", "Shapes"],
+  ["text", "Text"],
+  ["sticky", "Sticky note"],
+  ["colorSwap", "Swap to the last color"],
+  ["sizeUp", "Thicker pen"],
+  ["sizeDown", "Thinner pen"],
+  ["ruler", "Ruler on or off"],
+  ["zoomBox", "Zoom box on or off"],
+  ["toolbar", "Hide or show the toolbar"],
+  ["fullscreen", "Full screen on or off"],
   ["none", "Do nothing"],
 ];
 
 /** A tool that is active only while a finger or a pen button is held. */
-export type HoldTool = "none" | "eraser" | "lasso" | "highlighter";
+export type HoldTool = "none" | "eraser" | "lasso" | "highlighter" | "line" | "hand" | "laser";
 export const HOLD_TOOLS: [HoldTool, string][] = [
   ["eraser", "Eraser"],
-  ["lasso", "Lasso"],
+  ["lasso", "Lasso (select)"],
   ["highlighter", "Highlighter"],
+  ["line", "Straight lines"],
+  ["hand", "Scroll the page"],
+  ["laser", "Laser pointer"],
   ["none", "Nothing"],
 ];
 
@@ -48,10 +63,12 @@ export interface StylusPrefs {
   penButton: HoldTool;
   /** Learned pencil gestures and keys. */
   bindings: PenBinding[];
+  /** Click the side button while the pen hovers (without touching). */
+  buttonTap: PenCommand;
 }
 
 export const DEFAULT_STYLUS: StylusPrefs = {
-  holdRing: true, scratchOut: true, penOnly: true, fingerHold: "none", penButton: "eraser", bindings: [],
+  holdRing: true, scratchOut: true, penOnly: true, fingerHold: "none", penButton: "eraser", bindings: [], buttonTap: "none",
 };
 
 /** Fill in fields added after the prefs were first saved. */
